@@ -168,8 +168,8 @@ test('renders both Gemini pricing groups with token prices at 1.1x and fixed per
     const expected = [
       ['gemini-4-neon', ['¥3.30', '¥16.50', '¥0.17', '¥19.80'], ['¥21.00', '¥105.00', '¥1.05', '¥126.00']],
       ['gemini-4-hydrogen', ['¥1.65', '¥8.25', '¥0.0825', '¥9.90'], ['¥10.50', '¥52.50', '¥0.53', '¥63.00']],
-      ['gemini-4-carbon', ['¥2.20', '¥11.00', '¥0.11', '¥13.20'], ['¥14.00', '¥70.00', '¥0.70', '¥84.00']],
-      ['gemini-4-argon', ['¥2.20', '¥11.00', '¥0.11', '¥13.20'], ['¥14.00', '¥70.00', '¥0.70', '¥84.00']],
+      ['gemini-4-carbon', ['¥2.20', '¥11.00', '¥0.11', '¥13.20'], ['¥28.00', '¥140.00', '¥1.40', '¥168.00']],
+      ['gemini-4-argon', ['¥2.20', '¥11.00', '¥0.11', '¥13.20'], ['¥28.00', '¥140.00', '¥1.40', '¥168.00']],
       ['gemini-4-barium', ['¥2.20', '¥11.00', '¥0.11', '¥13.20'], ['¥14.00', '¥70.00', '¥0.70', '¥84.00']],
     ]
 
@@ -209,6 +209,14 @@ test('renders both Gemini pricing groups with token prices at 1.1x and fixed per
         const amounts = [...rows[index].matchAll(new RegExp(`<strong class="${priceClass}">([^<]+)<`, 'g'))]
           .map((match) => match[1])
         assert.deepEqual(amounts, priceMode === 'group' ? groupAmounts : officialAmounts, id)
+        if (id === 'gemini-4-carbon' || id === 'gemini-4-argon') {
+          assert.doesNotMatch(rows[index], /实测|首发价/)
+          if (priceMode === 'group') {
+            assert.match(rows[index], /分组报价基准 \$2 × 1\.1/)
+          } else {
+            assert.match(rows[index], /Google 官方 API 参考价/)
+          }
+        }
       }
       if (priceMode === 'group') {
         const cards = [...html.matchAll(/<button\b[^>]*class="[^"]*pricing-group-card[^"]*"[^>]*>[\s\S]*?<\/button>/g)]

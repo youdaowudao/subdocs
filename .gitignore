@@ -51,3 +51,6 @@ local-scripts/
 
 # Local document version records; kept on this machine, never committed.
 /CHANGELOG.md
+
+# Local upstream snapshots and paid video acceptance runs; local only, never pushed.
+/testing/

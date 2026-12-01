@@ -111,7 +111,7 @@ if (Array.isArray(sidebar)) {
     sidebar.splice(codexIndex, 0, antigravity)
   }
 
-  // 视频模型入口紧跟在 Antigravity 后面，位于左侧栏第 7 位。
+  // 视频生成入口紧跟在 Antigravity 接入后面，位于左侧栏第 7 位。
   const videoIndex = sidebar.findIndex(item => item.link === '/video')
   if (videoIndex >= 0) {
     const [video] = sidebar.splice(videoIndex, 1)

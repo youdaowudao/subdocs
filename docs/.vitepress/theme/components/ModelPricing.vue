@@ -207,7 +207,7 @@ const PRICE_FIELDS = [
         <span v-else-if="!isFixedPriceCategory">官方美元价格按 $1 = ¥{{ EXCHANGE_RATE }} 换算</span>
         <span v-if="isGptCategory">一般模型按官方价 × 分组倍率；GPT-6 Astra 缓存读取按实测 $2 计费</span>
         <span v-else-if="isRmbTextCategory">分组价格 = 官方人民币价格 × 分组倍率</span>
-        <span v-else-if="!isFixedPriceCategory && !isPerRequestGroup">分组价格 = 官方美元价格 × 分组倍率</span>
+        <span v-else-if="!isFixedPriceCategory && !isPerRequestGroup">分组价格 = 美元计费基准 × 分组倍率</span>
         <span v-else-if="isImageCategory">生图分组价格按人民币固定价计费</span>
         <span v-else-if="isVideoCategory">按秒型号按输出秒数计费，按条型号按每条固定价格计费</span>
       </div>
@@ -334,7 +334,7 @@ const PRICE_FIELDS = [
                         <span v-if="model.featured" class="featured-model-badge">
                           {{ model.featuredLabel ?? '主推' }}
                         </span>
-                        <span v-if="model.billingOverridesUsd" class="billing-model-badge">缓存读取按实测</span>
+                        <span v-if="model.billingOverridesUsd && !model.billingOverrideLabel" class="billing-model-badge">缓存读取按实测</span>
                       </div>
                       <span v-if="model.description">{{ model.description }}</span>
                       <span v-if="model.priceTiers" class="model-context-note">
@@ -383,7 +383,7 @@ const PRICE_FIELDS = [
                         <span
                           v-if="hasBillingOverride(tier, field) && tier.priceCurrency === 'usd'"
                           class="astra-price-basis"
-                        >实测基准 ${{ formatUsd(tier.billingOverridesUsd[field]) }} × {{ activeGroup.multiplier }}</span>
+                        >{{ tier.billingOverrideLabel ?? '实测基准' }} ${{ formatUsd(tier.billingOverridesUsd[field]) }} × {{ activeGroup.multiplier }}</span>
                         <del v-else>{{ tier.priceBasisLabel ?? '官方' }} {{ formatCny(tier.prices.official[field]) }}</del>
                       </template>
                       <template v-else>

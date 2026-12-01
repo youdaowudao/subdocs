@@ -595,7 +595,7 @@ test('puts the new Gemini 4 models first and preserves the remaining models in t
   )
 })
 
-test('calculates Gemini Neon, Hydrogen, Carbon and Argon token prices at 1.1x', () => {
+test('calculates Gemini group prices from their applicable bases at 1.1x', () => {
   const group = TEXT_GROUPS.find((item) => item.id === 'gemini-antigravity')
   const models = getTextModelsForGroup(group.id)
 
@@ -609,7 +609,7 @@ test('calculates Gemini Neon, Hydrogen, Carbon and Argon token prices at 1.1x', 
     ['gemini-4-argon', { input: 2.2, output: 11, cachedInput: 0.11, total: 13.2 }],
   ]) {
     const model = models.find((item) => item.id === id)
-    const price = calculateTextPrice(model.officialUsd, group.multiplier)
+    const price = calculateTextPrice(model.officialUsd, group.multiplier, 'usd', model.billingOverridesUsd)
     for (const [field, amount] of Object.entries(expected)) {
       assert.ok(isClose(price.group[field], amount), `${id} ${field}`)
     }
@@ -884,8 +884,8 @@ test('includes verified Gemini 4 price baselines and preserves the published Bar
     [
       { id: 'gemini-4-neon', officialUsd: { input: 3, output: 15, cachedInput: 0.15 } },
       { id: 'gemini-4-hydrogen', officialUsd: { input: 1.5, output: 7.5, cachedInput: 0.075 } },
-      { id: 'gemini-4-carbon', officialUsd: { input: 2, output: 10, cachedInput: 0.1 } },
-      { id: 'gemini-4-argon', officialUsd: { input: 2, output: 10, cachedInput: 0.1 } },
+      { id: 'gemini-4-carbon', officialUsd: { input: 4, output: 20, cachedInput: 0.2 } },
+      { id: 'gemini-4-argon', officialUsd: { input: 4, output: 20, cachedInput: 0.2 } },
       { id: 'gemini-4-barium', officialUsd: { input: 2, output: 10, cachedInput: 0.1 } },
       { id: 'gemini-3.8-flash', officialUsd: { input: 0.75, output: 3.75, cachedInput: 0.075 } },
       { id: 'gemini-3.7-flash', officialUsd: { input: 0.75, output: 3.75, cachedInput: 0.075 } },

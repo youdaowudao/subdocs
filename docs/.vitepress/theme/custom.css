@@ -149,7 +149,9 @@ body {
 .VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-cc-switch.html']),
 .VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/image-video-group-image.html']),
 .VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-models.html']),
-.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-chinese.html']) {
+.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-chinese.html']),
+.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/clients/antigravity.html']),
+.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/video.html']) {
   margin: 0 0 8px;
 }
 
@@ -157,7 +159,9 @@ body {
 .VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-cc-switch.html']) > .item,
 .VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/image-video-group-image.html']) > .item,
 .VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-models.html']) > .item,
-.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-chinese.html']) > .item {
+.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-chinese.html']) > .item,
+.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/clients/antigravity.html']) > .item,
+.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/video.html']) > .item {
   min-height: 54px;
   padding: 0;
 }
@@ -166,7 +170,9 @@ body {
 .VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-cc-switch.html']) .indicator,
 .VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/image-video-group-image.html']) .indicator,
 .VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-models.html']) .indicator,
-.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-chinese.html']) .indicator {
+.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/codex-chinese.html']) .indicator,
+.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/clients/antigravity.html']) .indicator,
+.VPSidebar .VPSidebarItem.level-1:has(> .item > .link[href='/video.html']) .indicator {
   display: none;
 }
 
@@ -174,7 +180,9 @@ body {
 .VPSidebar .link[href='/codex-cc-switch.html'],
 .VPSidebar .link[href='/image-video-group-image.html'],
 .VPSidebar .link[href='/codex-models.html'],
-.VPSidebar .link[href='/codex-chinese.html'] {
+.VPSidebar .link[href='/codex-chinese.html'],
+.VPSidebar .link[href='/clients/antigravity.html'],
+.VPSidebar .link[href='/video.html'] {
   display: grid;
   width: 100%;
   min-height: 54px;
@@ -193,7 +201,9 @@ body {
 .VPSidebar .link[href='/codex-cc-switch.html']::before,
 .VPSidebar .link[href='/image-video-group-image.html']::before,
 .VPSidebar .link[href='/codex-models.html']::before,
-.VPSidebar .link[href='/codex-chinese.html']::before {
+.VPSidebar .link[href='/codex-chinese.html']::before,
+.VPSidebar .link[href='/clients/antigravity.html']::before,
+.VPSidebar .link[href='/video.html']::before {
   display: inline-flex;
   width: 30px;
   height: 30px;
@@ -209,7 +219,9 @@ body {
 .VPSidebar .link[href='/codex-cc-switch.html'] .text,
 .VPSidebar .link[href='/image-video-group-image.html'] .text,
 .VPSidebar .link[href='/codex-models.html'] .text,
-.VPSidebar .link[href='/codex-chinese.html'] .text {
+.VPSidebar .link[href='/codex-chinese.html'] .text,
+.VPSidebar .link[href='/clients/antigravity.html'] .text,
+.VPSidebar .link[href='/video.html'] .text {
   margin: 0;
   font-size: 17px;
   font-weight: 780;
@@ -332,7 +344,9 @@ body {
 .VPSidebar .link[href='/codex-cc-switch.html']:focus-visible,
 .VPSidebar .link[href='/image-video-group-image.html']:focus-visible,
 .VPSidebar .link[href='/codex-models.html']:focus-visible,
-.VPSidebar .link[href='/codex-chinese.html']:focus-visible {
+.VPSidebar .link[href='/codex-chinese.html']:focus-visible,
+.VPSidebar .link[href='/clients/antigravity.html']:focus-visible,
+.VPSidebar .link[href='/video.html']:focus-visible {
   outline: 3px solid rgba(154, 79, 22, 0.22);
   outline-offset: 3px;
 }
@@ -422,6 +436,89 @@ body {
 .dark .VPSidebar .link[href='/codex-chinese.html'] .text,
 .dark .VPSidebar .VPSidebarItem.is-active > .item > .link[href='/codex-chinese.html'] .text {
   color: #eadff6 !important;
+}
+
+/* 左侧第 6、7 个快捷入口：Antigravity 接入、视频生成，与前 5 个同款卡片。 */
+.VPSidebar .link[href='/clients/antigravity.html'] {
+  border-color: rgba(30, 112, 120, 0.3);
+  background: #eaf6f7;
+  box-shadow: 0 4px 12px rgba(30, 112, 120, 0.07);
+}
+
+.VPSidebar .link[href='/clients/antigravity.html']::before {
+  content: '6.';
+  background: #1e7078;
+  color: #fff;
+}
+
+.VPSidebar .link[href='/clients/antigravity.html'] .text {
+  color: #17565c;
+}
+
+.VPSidebar .link[href='/video.html'] {
+  border-color: rgba(160, 58, 76, 0.3);
+  background: #fbeff1;
+  box-shadow: 0 4px 12px rgba(160, 58, 76, 0.07);
+}
+
+.VPSidebar .link[href='/video.html']::before {
+  content: '7.';
+  background: #a03a4c;
+  color: #fff;
+}
+
+.VPSidebar .link[href='/video.html'] .text {
+  color: #7d2c3b;
+}
+
+.VPSidebar .link[href='/clients/antigravity.html']:hover {
+  border-color: rgba(30, 112, 120, 0.56);
+  background: #dcf0f2;
+  transform: translateX(2px);
+}
+
+.VPSidebar .link[href='/video.html']:hover {
+  border-color: rgba(160, 58, 76, 0.56);
+  background: #f6e1e5;
+  transform: translateX(2px);
+}
+
+.VPSidebar .VPSidebarItem.is-active > .item > .link[href='/clients/antigravity.html'] {
+  border-color: #1e7078;
+  box-shadow: 0 0 0 2px rgba(30, 112, 120, 0.13);
+}
+
+.VPSidebar .VPSidebarItem.is-active > .item > .link[href='/clients/antigravity.html'] .text {
+  color: #17565c !important;
+}
+
+.VPSidebar .VPSidebarItem.is-active > .item > .link[href='/video.html'] {
+  border-color: #a03a4c;
+  box-shadow: 0 0 0 2px rgba(160, 58, 76, 0.13);
+}
+
+.VPSidebar .VPSidebarItem.is-active > .item > .link[href='/video.html'] .text {
+  color: #7d2c3b !important;
+}
+
+.dark .VPSidebar .link[href='/clients/antigravity.html'] {
+  border-color: rgba(110, 190, 198, 0.4);
+  background: rgba(26, 54, 58, 0.92);
+}
+
+.dark .VPSidebar .link[href='/clients/antigravity.html'] .text,
+.dark .VPSidebar .VPSidebarItem.is-active > .item > .link[href='/clients/antigravity.html'] .text {
+  color: #d3eef1 !important;
+}
+
+.dark .VPSidebar .link[href='/video.html'] {
+  border-color: rgba(214, 140, 154, 0.4);
+  background: rgba(66, 34, 42, 0.92);
+}
+
+.dark .VPSidebar .link[href='/video.html'] .text,
+.dark .VPSidebar .VPSidebarItem.is-active > .item > .link[href='/video.html'] .text {
+  color: #f5dde2 !important;
 }
 
 .VPDoc {

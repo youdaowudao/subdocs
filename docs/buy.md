@@ -1,6 +1,6 @@
 ---
-title: 临时购买兑换码
-description: 前往链动小铺购买兑换码，再返回本站粘贴兑换。
+title: 账户充值
+description: 登录 UseGoodAI，选择充值金额和支付方式，为账户余额充值。
 navbar: false
 sidebar: false
 aside: false
@@ -10,46 +10,38 @@ next: false
 ---
 
 <div class="purchase-page">
-  <p class="purchase-label">临时购买方式</p>
-  <h1>购买兑换码</h1>
-  <p class="purchase-lead">链动小铺目前无法在本页面用框架嵌入，所以需要临时跳转过去购买。</p>
+  <h1>账户充值</h1>
+  <p class="purchase-lead">在 UseGoodAI 主站为账户余额充值。</p>
 
-  <a class="purchase-button" href="https://pay.ldxp.cn/shop/CCXNR097" target="_blank" rel="noopener noreferrer">前往链动小铺购买兑换码 ↗</a>
+  <a class="purchase-button" href="https://api.usegoodai.com/purchase">打开充值页面</a>
 
-  <div class="purchase-url-box">
-    <p>也可以复制下面的网址，在浏览器地址栏打开：</p>
-    <a href="https://pay.ldxp.cn/shop/CCXNR097" target="_blank" rel="noopener noreferrer">https://pay.ldxp.cn/shop/CCXNR097</a>
-  </div>
-
-  <section class="purchase-steps" aria-labelledby="purchase-steps-title">
-    <h2 id="purchase-steps-title">购买和兑换只需三步</h2>
-    <ol>
+  <div class="purchase-steps">
+    <ol role="list">
       <li>
-        <span>1</span>
+        <span aria-hidden="true">1</span>
         <div>
-          <strong>前往链动小铺购买</strong>
-          <p>点击上方按钮，打开链动小铺并购买需要的兑换码。</p>
+          <strong>打开左侧「充值」</strong>
+          <p>登录 UseGoodAI，在左侧菜单点击「充值」。</p>
         </div>
       </li>
       <li>
-        <span>2</span>
+        <span aria-hidden="true">2</span>
         <div>
-          <strong>付款后复制兑换码</strong>
-          <p>付款完成后，找到订单里的兑换码并完整复制。</p>
+          <strong>选择金额和支付方式</strong>
+          <p>在右侧点击一个「快捷金额」，或在「自定义金额」里输入。再选下方的支付方式，图中是支付宝。</p>
         </div>
       </li>
       <li>
-        <span>3</span>
+        <span aria-hidden="true">3</span>
         <div>
-          <strong>返回本站兑换</strong>
-          <p>回到本站，在左侧打开兑换页面，粘贴兑换码，然后点击兑换。</p>
+          <strong>确认支付</strong>
+          <p>核对金额后点击「确认支付」，按页面提示付款。付款结果可在左侧「我的订单」查看。</p>
         </div>
       </li>
     </ol>
-  </section>
-
-  <div class="purchase-reminder">
-    <strong>购买后一定要复制兑换码</strong>
-    <p>链动小铺购买完成后不会自动兑换，必须复制兑换码并返回本站操作。</p>
   </div>
+
+  <a class="doc-image-link" href="/images/quick-start/recharge.png" target="_blank" rel="noopener">
+    <img src="/images/quick-start/recharge.png" alt="主站充值步骤。1 点左侧充值，2 在右侧选金额，3 点底部确认支付。点击查看大图。" width="2232" height="1149">
+  </a>
 </div>

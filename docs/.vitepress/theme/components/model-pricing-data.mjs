@@ -725,23 +725,27 @@ export const TEXT_MODELS = [
   {
     id: 'gemini-4-carbon',
     name: 'Gemini 4 Carbon',
-    description: '适合复杂软件开发、数学与科学推理、长程代理任务；首发价到 2026-11-30',
-    // 2026-11-14 核实：https://aistudio.google.com/docs/pricing#gemini-4-carbon
-    // 标准实时调用首发价；2026-12-01 起输入 $4、输出 $20、缓存读取 $0.20。
-    officialUsd: { input: 2, output: 10, cachedInput: 0.1 },
+    description: '适合复杂软件开发、数学与科学推理、长程代理任务',
+    // 2026-12-01 起的 Google 标准 API 价：https://aistudio.google.com/docs/pricing#gemini-4-carbon
+    officialUsd: { input: 4, output: 20, cachedInput: 0.2 },
+    priceBasisLabel: 'Google 官方 API 参考价',
+    billingOverridesUsd: { input: 2, output: 10, cachedInput: 0.1 },
+    billingOverrideLabel: '分组报价基准',
   },
   {
     id: 'gemini-4-argon',
     name: 'Gemini 4 Argon',
-    description: '2026-09 发布，适合复杂软件开发、长任务推理和企业知识工作；首发价到 2026-11-30',
-    // 2026-11-14 核实：https://aistudio.google.com/docs/pricing#gemini-4-argon
-    // 标准实时调用首发价；2026-12-01 起输入 $4、输出 $20、缓存读取 $0.20。
-    officialUsd: { input: 2, output: 10, cachedInput: 0.1 },
+    description: '2026-09 发布，适合复杂软件开发、长任务推理和企业知识工作',
+    // 2026-12-01 起的 Google 标准 API 价：https://aistudio.google.com/docs/pricing#gemini-4-argon
+    officialUsd: { input: 4, output: 20, cachedInput: 0.2 },
+    priceBasisLabel: 'Google 官方 API 参考价',
+    billingOverridesUsd: { input: 2, output: 10, cachedInput: 0.1 },
+    billingOverrideLabel: '分组报价基准',
   },
   {
     id: 'gemini-4-barium',
     name: 'Gemini 4 Barium',
-    description: '已上线，与 Argon 同价，按渠道公开基准价展示',
+    description: '按渠道公开基准价展示',
     // 2026-10-13 核实：https://yourapi.cn/api/pricing
     // 模型倍率 1、输出倍率 5、缓存倍率 0.05；按每美元 500,000 配额点折算。
     officialUsd: { input: 2, output: 10, cachedInput: 0.1 },
