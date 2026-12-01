@@ -7,6 +7,8 @@ import {
   IMAGE_MODELS,
   MODEL_CATEGORIES,
   TEXT_GROUPS,
+  VIDEO_GROUP,
+  VIDEO_MODELS,
   calculateImagePriceCny,
   calculateTextPrice,
   formatCny,
@@ -44,6 +46,9 @@ const activeGroups = computed(() =>
 )
 
 const isImageCategory = computed(() => activeCategoryConfig.value.kind === 'image')
+const isVideoCategory = computed(() => activeCategoryConfig.value.kind === 'video')
+// 生图、视频都是人民币固定价，没有官方价和分组倍率。
+const isFixedPriceCategory = computed(() => isImageCategory.value || isVideoCategory.value)
 
 const activeGroup = computed(
   () => activeGroups.value.find((group) => group.id === activeGroupId.value) ?? activeGroups.value[0] ?? TEXT_GROUPS[0],
@@ -51,7 +56,7 @@ const activeGroup = computed(
 
 const activeCurrency = computed(() => activeGroup.value.currency ?? 'usd')
 const isPerRequestGroup = computed(() => Boolean(activeGroup.value.perRequestModels))
-const isRmbTextCategory = computed(() => !isImageCategory.value && activeCurrency.value === 'cny')
+const isRmbTextCategory = computed(() => !isFixedPriceCategory.value && activeCurrency.value === 'cny')
 const isDeepSeekCategory = computed(() => activeCategoryConfig.value.id === 'deepseek')
 const isGptCategory = computed(() => activeCategoryConfig.value.id === 'gpt')
 
@@ -105,6 +110,11 @@ const pricingRuleExample = computed(() => {
   if (isImageCategory.value) {
     const imageModel = IMAGE_MODELS.find((model) => model.id === 'gpt-image-2.6-flare')
     return `示例：GPT Image 2.6 Flare 当前分组价 ${formatCny(calculateImagePriceCny(imageModel.groupCnyPerImage))} / 张`
+  }
+
+  if (isVideoCategory.value) {
+    const price = VIDEO_MODELS[0].resolutionPricesCny[0]
+    return `示例：Seedance 2.0 Fast ${price.resolution} 生成 5 秒，${formatCny(price.cnyPerSecond)} × 5 = ${formatCny(price.cnyPerSecond * 5)}`
   }
 
   const exampleModel = activeTextModels.value[0]
@@ -194,11 +204,12 @@ const PRICE_FIELDS = [
         <span v-if="isPerRequestGroup">{{ activeGroup.description }}</span>
         <span v-else-if="isDeepSeekCategory">DeepSeek 采用峰谷计价，高峰时段为北京时间周一至周五 09:00-12:00、14:00-18:00，其余为空闲时段</span>
         <span v-else-if="isRmbTextCategory">官方人民币价格直接显示</span>
-        <span v-else-if="!isImageCategory">官方美元价格按 $1 = ¥{{ EXCHANGE_RATE }} 换算</span>
+        <span v-else-if="!isFixedPriceCategory">官方美元价格按 $1 = ¥{{ EXCHANGE_RATE }} 换算</span>
         <span v-if="isGptCategory">一般模型按官方价 × 分组倍率；GPT-6 Astra 缓存读取按实测 $2 计费</span>
         <span v-else-if="isRmbTextCategory">分组价格 = 官方人民币价格 × 分组倍率</span>
-        <span v-else-if="!isImageCategory && !isPerRequestGroup">分组价格 = 官方美元价格 × 分组倍率</span>
+        <span v-else-if="!isFixedPriceCategory && !isPerRequestGroup">分组价格 = 官方美元价格 × 分组倍率</span>
         <span v-else-if="isImageCategory">生图分组价格按人民币固定价计费</span>
+        <span v-else-if="isVideoCategory">按秒型号按输出秒数计费，按条型号按每条固定价格计费</span>
       </div>
       <span v-if="!isPerRequestGroup" class="pricing-rule-example">
         {{ pricingRuleExample }}
@@ -212,11 +223,12 @@ const PRICE_FIELDS = [
           <h2>价格列表</h2>
         </div>
         <div v-if="!isPerRequestGroup" class="price-mode-wrap">
-          <span v-if="!isImageCategory">{{ isRmbTextCategory
+          <span v-if="!isFixedPriceCategory">{{ isRmbTextCategory
             ? (priceMode === 'group' ? (isDeepSeekCategory ? '分组峰谷价格按人民币计算' : '分组价按人民币计算') : (isDeepSeekCategory ? '官方峰谷价格按人民币显示' : '官方价按人民币显示'))
             : (priceMode === 'group' ? '分组价已按人民币计算' : '官方价按固定汇率换算') }}</span>
-          <span v-else>分组价按人民币 / 张显示</span>
-          <div v-if="!isImageCategory" class="price-mode-switch" role="group" aria-label="价格类型">
+          <span v-else-if="isImageCategory">分组价按人民币 / 张显示</span>
+          <span v-else>分组价按人民币 / 秒或人民币 / 条显示</span>
+          <div v-if="!isFixedPriceCategory" class="price-mode-switch" role="group" aria-label="价格类型">
             <button
               type="button"
               :class="{ 'is-active': priceMode === 'group' }"
@@ -233,7 +245,7 @@ const PRICE_FIELDS = [
         </div>
       </header>
 
-      <div v-if="!isImageCategory" class="pricing-content">
+      <div v-if="!isFixedPriceCategory" class="pricing-content">
         <div
           v-if="priceMode === 'group'"
           class="pricing-groups"
@@ -405,7 +417,7 @@ const PRICE_FIELDS = [
         </p>
       </div>
 
-      <div v-else class="pricing-content">
+      <div v-else-if="isImageCategory" class="pricing-content">
         <div v-if="priceMode === 'group'" class="pricing-groups pricing-groups--image">
           <div class="pricing-group-card pricing-group-static is-active">
             <span class="pricing-group-title">
@@ -476,6 +488,69 @@ const PRICE_FIELDS = [
                     <span class="price-unit">/ 张</span>
                     <span class="table-subvalue">{{ model.priceNote ?? '当前分组默认价' }}</span>
                   </template>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div v-else class="pricing-content">
+        <div class="pricing-groups pricing-groups--image">
+          <div class="pricing-group-card pricing-group-static is-active">
+            <span class="pricing-group-title">
+              <strong>{{ VIDEO_GROUP.name }}</strong>
+              <em>按模型计价</em>
+            </span>
+          </div>
+        </div>
+
+        <div class="pricing-description">
+          <strong>视频价格：</strong>
+          <span>{{ VIDEO_GROUP.description }}</span>
+          <a href="/video">查看视频生成教程</a>
+        </div>
+
+        <div class="pricing-table-scroll">
+          <table class="pricing-table pricing-table--image">
+            <thead>
+              <tr>
+                <th scope="col">模型 ID</th>
+                <th scope="col">模型介绍</th>
+                <th scope="col">时长 / 参考素材</th>
+                <th scope="col">当前分组价（人民币）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="model in VIDEO_MODELS" :key="model.id">
+                <td class="pricing-cell-model">
+                  <div class="model-id-cell">
+                    <span class="video-model-id">{{ model.id }}</span>
+                    <button
+                      type="button"
+                      class="copy-model-button"
+                      :aria-label="`复制 ${model.id}`"
+                      :title="copiedModel === model.id ? '已复制' : '复制模型 ID'"
+                      @click="copyModelId(model.id)"
+                    ><span aria-hidden="true"></span></button>
+                  </div>
+                </td>
+                <td class="pricing-cell-wide" data-label="模型介绍"><span class="model-description">{{ model.description }}</span></td>
+                <td class="pricing-cell-wide" data-label="时长 / 参考素材">
+                  <span class="table-plain-value">{{ model.spec }}</span>
+                </td>
+                <td class="pricing-cell-wide" data-label="当前分组价">
+                  <div class="image-size-prices image-size-prices--video">
+                    <span
+                      v-for="item in model.resolutionPricesCny"
+                      :key="item.resolution"
+                      class="image-size-price"
+                    >
+                      <span class="image-size-label">{{ item.resolution }}</span>
+                      <strong class="group-price">{{ formatCny(model.billingUnit === 'per_item' ? item.cnyPerItem : item.cnyPerSecond) }}</strong>
+                      <span class="price-unit">{{ model.billingUnit === 'per_item' ? '/ 条' : '/ 秒' }}</span>
+                    </span>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -1115,6 +1190,21 @@ const PRICE_FIELDS = [
 
 .model-id-cell .image-model-id--recommended {
   color: #2f6fca;
+}
+
+/* 视频模型 ID 很长，允许换行，不撑开表格。 */
+.model-id-cell .video-model-id {
+  min-width: 0;
+  color: var(--vp-c-text-1);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.image-size-prices--video .image-size-price {
+  grid-template-columns: 52px 64px auto;
 }
 
 .copy-model-button {

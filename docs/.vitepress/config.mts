@@ -14,6 +14,7 @@ const config = defineConfig({
         { text: '国产工具', link: '/domestic/' },
         { text: '其他工具', link: '/clients/' },
         { text: '生图', link: '/images/' },
+        { text: '视频', link: '/video' },
         { text: '遇到问题', link: '/errors/' },
         { text: '联系客服', link: '/contact' }
     ],
@@ -108,6 +109,14 @@ if (Array.isArray(sidebar)) {
   if (clients?.items && entryIndex >= 0 && codexIndex >= 0) {
     const [antigravity] = clients.items.splice(entryIndex, 1)
     sidebar.splice(codexIndex, 0, antigravity)
+  }
+
+  // 视频模型入口紧跟在 Antigravity 后面，位于左侧栏第 7 位。
+  const videoIndex = sidebar.findIndex(item => item.link === '/video')
+  if (videoIndex >= 0) {
+    const [video] = sidebar.splice(videoIndex, 1)
+    const antigravityIndex = sidebar.findIndex(item => item.link === '/clients/antigravity')
+    sidebar.splice(antigravityIndex >= 0 ? antigravityIndex + 1 : videoIndex, 0, video)
   }
 }
 

@@ -67,8 +67,8 @@ test('keeps the model category tabs in the requested order', () => {
       { id: 'kimi', name: 'Kimi', kind: 'text', groupIds: ['kimi'], defaultGroupId: undefined },
       { id: 'minimax', name: 'MiniMax', kind: 'text', groupIds: ['minimax'], defaultGroupId: undefined },
       { id: 'mimo', name: '小米 MiMo', kind: 'text', groupIds: ['mimo'], defaultGroupId: undefined },
-      { id: 'hunyuan', name: '腾讯混元', kind: 'text', groupIds: ['hunyuan'], defaultGroupId: undefined },
       { id: 'image', name: '生图', kind: 'image', groupIds: [], defaultGroupId: undefined },
+      { id: 'video', name: '视频', kind: 'video', groupIds: [], defaultGroupId: undefined },
     ],
   )
 })

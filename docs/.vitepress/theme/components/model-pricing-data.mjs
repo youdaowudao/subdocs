@@ -248,6 +248,197 @@ export const TEXT_GROUPS = [
   },
 ]
 
+// 视频价格（2026-12-01，0.1.48）。13 个模型按现行价卡和独立素材规格整理。
+// 独立参考视频时长附加价待主站实现；不把未来0.30/0.40元/参考秒作为当前售价。现价卡按输出秒或固定每条。
+export const VIDEO_GROUP = {
+  id: 'video',
+  name: '画图分组（视频）',
+  description: '按秒的型号按输出秒数计费，按条的型号按每条固定价格计费。表内为当前基础售价（人民币），费用以所用 Key 的实际分组价卡及倍率为准。各类素材上限和合计上限都需满足；主站上限不等于所有组合均已验收。',
+}
+
+export const VIDEO_MODELS = [
+  {
+    "id": "seedance2.0-fast(9图3视频3音频/4-15秒/720P/按秒)",
+    "description": "720P，日常快速出片",
+    "spec": "4–15 秒 · 9 图 3 视频 3 音频 · 合计 ≤12 份（7+3+2 已测试）",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "720p",
+        "cnyPerSecond": 0.53
+      }
+    ]
+  },
+  {
+    "id": "seedance2.0-mini(全参/9图3视频3音频/5-12秒/480P/按秒)",
+    "description": "480P，低成本生成",
+    "spec": "5–12 秒 · 9 图 3 视频 3 音频 · 主站合计 ≤15 份",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "480p",
+        "cnyPerSecond": 0.24
+      }
+    ]
+  },
+  {
+    "id": "seedance2.5(满血/30图10视频10音频/5-30秒/480P、720P/按秒)",
+    "description": "满血 2.5，双画质",
+    "spec": "5–30 秒 · 30 图 10 视频 10 音频 · 主站合计 ≤50 份",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "480p",
+        "cnyPerSecond": 0.5
+      },
+      {
+        "resolution": "720p",
+        "cnyPerSecond": 0.8
+      }
+    ]
+  },
+  {
+    "id": "wan3.0(满血/10图5视频5音频/4-30秒/480P、720P/按秒)",
+    "description": "Wan 3.0，可选画质和画幅",
+    "spec": "4–30 秒 · 10 图 5 视频 5 音频 · 主站合计 ≤20 份",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "480p",
+        "cnyPerSecond": 0.36
+      },
+      {
+        "resolution": "720p",
+        "cnyPerSecond": 0.42
+      }
+    ]
+  },
+  {
+    "id": "seedance2.0(满血/9图3视频3音频/5-15秒/480P、720P/按秒)",
+    "description": "满血 2.0，双画质",
+    "spec": "5–15 秒 · 9 图 3 视频 3 音频 · 主站合计 ≤15 份",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "480p",
+        "cnyPerSecond": 0.36
+      },
+      {
+        "resolution": "720p",
+        "cnyPerSecond": 0.6
+      }
+    ]
+  },
+  {
+    "id": "seedance2.0-mini(满血/9图3视频3音频/5-15秒/720P/按秒)",
+    "description": "满血 Mini，720P",
+    "spec": "5–15 秒 · 9 图 3 视频 3 音频 · 主站合计 ≤15 份",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "720p",
+        "cnyPerSecond": 0.34
+      }
+    ]
+  },
+  {
+    "id": "seedance2.5(原生过真人/30图10视频10音频/5-30秒/480P、720P/按秒)",
+    "description": "2.5 原生过真人档",
+    "spec": "5–30 秒 · 30 图 10 视频 10 音频 · 主站合计 ≤50 份",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "480p",
+        "cnyPerSecond": 0.7
+      },
+      {
+        "resolution": "720p",
+        "cnyPerSecond": 1.04
+      }
+    ]
+  },
+  {
+    "id": "seedance2.0(原生过真人/9图3视频3音频/5-15秒/480P、720P/按秒)",
+    "description": "2.0 原生过真人档，参考视频暂未开放",
+    "spec": "5–15 秒 · 9 图 0 视频 3 音频 · 主站合计 ≤12 份",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "480p",
+        "cnyPerSecond": 0.7
+      },
+      {
+        "resolution": "720p",
+        "cnyPerSecond": 1
+      }
+    ]
+  },
+  {
+    "id": "seedance2.5-flash(满血/10图5视频5音频/5-30秒/480P、720P/按秒)",
+    "description": "2.5 Flash，双画质",
+    "spec": "5–30 秒 · 10 图 5 视频 5 音频 · 主站合计 ≤20 份",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "480p",
+        "cnyPerSecond": 0.37
+      },
+      {
+        "resolution": "720p",
+        "cnyPerSecond": 0.6
+      }
+    ]
+  },
+  {
+    "id": "seedance2.5-pro(全参/过人脸/30图10视频10音频/4-30秒/720P/按秒)",
+    "description": "2.5 Pro，720P",
+    "spec": "4–30 秒 · 30 图 10 视频 10 音频 · 主站合计 ≤50 份",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "720p",
+        "cnyPerSecond": 0.91
+      }
+    ]
+  },
+  {
+    "id": "seedance2.0-fast(满血/9图3视频3音频/5-15秒/480P/按秒)",
+    "description": "满血 Fast，480P",
+    "spec": "5–15 秒 · 9 图 3 视频 3 音频 · 合计 ≤15 份（9+3+3 已测试）",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "480p",
+        "cnyPerSecond": 0.3
+      }
+    ]
+  },
+  {
+    "id": "seedance2.5(满血/30图10视频10音频/5-30秒/1080P/按秒)",
+    "description": "满血 2.5，1080P",
+    "spec": "5–30 秒 · 30 图 10 视频 10 音频 · 主站合计 ≤50 份",
+    "billingUnit": "per_second",
+    "resolutionPricesCny": [
+      {
+        "resolution": "1080p",
+        "cnyPerSecond": 1.3
+      }
+    ]
+  },
+  {
+    "id": "seedance2.0-fast(9图/5秒、10秒、15秒/720P/按次)",
+    "description": "固定每条价格，支持三个时长",
+    "spec": "5 / 10 / 15 秒 · 9 图 0 视频 0 音频 · 主站合计 ≤9 份",
+    "billingUnit": "per_item",
+    "resolutionPricesCny": [
+      {
+        "resolution": "720p",
+        "cnyPerItem": 3.9
+      }
+    ]
+  }
+]
+
 export const MODEL_CATEGORIES = [
   {
     id: 'gpt',
@@ -324,17 +515,17 @@ export const MODEL_CATEGORIES = [
     groupIds: ['mimo'],
   },
   {
-    id: 'hunyuan',
-    name: '腾讯混元',
-    iconSrc: '/brand-icons/hunyuan.png',
-    kind: 'text',
-    groupIds: ['hunyuan'],
-  },
-  {
     id: 'image',
     name: '生图',
     mark: '图',
     kind: 'image',
+    groupIds: [],
+  },
+  {
+    id: 'video',
+    name: '视频',
+    mark: '视',
+    kind: 'video',
     groupIds: [],
   },
 ]
