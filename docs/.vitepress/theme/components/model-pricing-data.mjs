@@ -248,7 +248,7 @@ export const TEXT_GROUPS = [
   },
 ]
 
-// 视频价格（2026-12-01，0.1.48）。13 个模型按现行价卡和独立素材规格整理。
+// 视频价格（2026-12-01，0.1.49）。13 个模型按现行价卡和开放的素材规格整理。
 // 独立参考视频时长附加价待主站实现；不把未来0.30/0.40元/参考秒作为当前售价。现价卡按输出秒或固定每条。
 export const VIDEO_GROUP = {
   id: 'video',
@@ -259,8 +259,8 @@ export const VIDEO_GROUP = {
 export const VIDEO_MODELS = [
   {
     "id": "seedance2.0-fast(9图3视频3音频/4-15秒/720P/按秒)",
-    "description": "720P，日常快速出片",
-    "spec": "4–15 秒 · 9 图 3 视频 3 音频 · 合计 ≤12 份（7+3+2 已测试）",
+    "description": "720P，日常快速出片，参考视频待开放",
+    "spec": "4–15 秒 · 9 图 3 音频 · 合计 ≤12 份",
     "billingUnit": "per_second",
     "resolutionPricesCny": [
       {
