@@ -132,14 +132,15 @@ jobs:
           & $cli --version | Tee-Object "$env:AGY_TEST_EVIDENCE/cli-version.txt"
           go test -count=1 -timeout=3m -run '^TestAntigravityCLI$' -v ./connect
           exit $LASTEXITCODE
-      - name: Windows 11 桌面 x64 App 原生接入
+      - name: Windows 11 最新 App 与 CLI 普通系统入口验收
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version,OSArchitecture,ProductType
           if ((Get-CimInstance Win32_OperatingSystem).ProductType -ne 1) { throw 'Windows Server is prohibited' }
           $installer = Join-Path $env:RUNNER_TEMP 'Antigravity-x64.exe'
-          curl.exe -fL --retry 3 -o $installer 'https://storage.googleapis.com/antigravity-public/antigravity-hub/2.35.2-4585983447007232/windows-x64/Antigravity-x64.exe'
+          curl.exe -fL --retry 3 -o $installer 'https://storage.googleapis.com/antigravity-public/antigravity-hub/2.37.0-6712985268387840/windows-x64/Antigravity-x64.exe'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash $installer | Format-List | Out-File "$env:RUNNER_TEMP/agy-evidence/official-package.sha256"
           $p=Start-Process $installer -ArgumentList '/S' -PassThru
@@ -149,18 +150,29 @@ jobs:
           if (-not $app) { $app=Get-ChildItem "$env:LOCALAPPDATA/Programs" -Filter Antigravity.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName -First 1 }
           if (-not $app) {throw 'Official App not found after installation'}
           Get-Process Antigravity -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
+          Get-Process WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
+          $cli = Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe'
+          New-Item -ItemType Directory -Force (Split-Path $cli) | Out-Null
+          curl.exe -fL --retry 3 -o $cli 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/windows-x64/cli_windows_x64.exe'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash $cli -Algorithm SHA512).Hash.ToLowerInvariant() -ne '635c1024383e3779f3590a0e4462bc9ff1585c2eec4d6090f60ae5652f3a3b72d176449fbb064ec303e8c5df8785f8c7296fa85744ec929af334075b55f9b824') { throw 'Official CLI checksum mismatch' }
+          Unblock-File $cli
+          & $cli --version | Tee-Object "$env:RUNNER_TEMP/agy-evidence/cli-latest-version.txt"
+          (Get-Item $app).VersionInfo.FileVersion | Out-File "$env:RUNNER_TEMP/agy-evidence/app-version.txt"
           $env:AGY_TEST_APP=$app
+          $env:AGY_TEST_CLI=$cli
           $env:AGY_TEST_EVIDENCE="$env:RUNNER_TEMP/agy-evidence"
           $env:AGY_TEST_INTERACT=(Resolve-Path tools/antigravity_ui_windows.ps1).Path
-          $env:AGY_TEST_CDP_SCRIPT=(Resolve-Path tools/antigravity_ui_cdp.js).Path
-          go test -count=1 -timeout=8m -run '^TestAntigravityDesktop$' -v ./connect
+          go test -count=1 -timeout=8m -run '^TestAntigravityWindowsNormalEntry$' -v ./connect
           exit $LASTEXITCODE
       - name: 精确交付 EXE 命令与假 Key 失败保护
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           $exe=(Get-ChildItem "$env:RUNNER_TEMP/candidate" -Filter '*.exe' | Select-Object -First 1).FullName
-          if ((Get-Item $exe).VersionInfo.FileVersion -ne '1.2.5') {throw 'Wrong candidate version'}
+          $version = (Select-String -Path connect/product.go -Pattern 'Version\s+=\s+"([^"]+)"').Matches[0].Groups[1].Value
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne $version) {throw 'Wrong candidate version'}
           $names=@('AGY_LLM_GATEWAY_URL','AGY_LLM_GATEWAY_API_KEY','AGY_LLM_GATEWAY_WIRE_PROTOCOL','AGY_LLM_GATEWAY_MODELS')
           $before=@($names | ForEach-Object {[Environment]::GetEnvironmentVariable($_,'User')}) | ConvertTo-Json
           $inputFile=Join-Path $env:RUNNER_TEMP 'fake-key.txt'

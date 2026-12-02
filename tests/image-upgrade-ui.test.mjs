@@ -107,6 +107,10 @@ test('Antigravity download guidance reflects App detection, not connection statu
   assert.equal(panel.element('get-app').hidden, true);
   assert.equal(panel.element('status-key').textContent, 'sk-masked');
   assert.equal(panel.element('status-title').textContent, '已保存 UseGoodAI 配置');
+  app.AntigravityStatus = async () => ({ state: 'other', appDetected: true, issue: '检测到其他网关配置' });
+  await run('refreshAntigravityStatus()');
+  assert.equal(panel.element('status-title').textContent, '需要检查接入配置');
+  assert.equal(panel.element('status-key').textContent, '检测到其他网关配置');
 });
 
 test('the assistant checks silently and asks before downloading a new Windows version', async () => {

@@ -3,8 +3,11 @@
 package connect
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -93,6 +96,107 @@ func antigravityWindowsRegisteredPaths() []string {
 type windowsAntigravityEnv struct{}
 
 func newAntigravityEnvStore() antigravityEnvStore { return windowsAntigravityEnv{} }
+
+// The official administrator configuration takes priority over the user's
+// environment, and extra gateway variables can be merged field by field.
+// Inspect only configuration presence/names; never expose values or change
+// machine-level or organization-managed settings.
+func (windowsAntigravityEnv) CheckCompatibility() error {
+	programData := os.Getenv("ProgramData")
+	if !filepath.IsAbs(programData) {
+		return errors.New("无法确定 Windows 系统配置目录。")
+	}
+	policy := filepath.Join(programData, "Antigravity", "admin_settings.json")
+	if _, err := os.Lstat(policy); !os.IsNotExist(err) {
+		if err == nil {
+			return errors.New("检测到 Antigravity 系统管理员配置，可能由组织管理。助手不会覆盖它。")
+		}
+		return errors.New("无法检查 Antigravity 系统管理员配置。")
+	}
+	if err := checkAntigravityRegistryGateway(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`, false); err != nil {
+		return err
+	}
+	if err := checkAntigravityRegistryGateway(registry.CURRENT_USER, "Environment", true); err != nil {
+		return err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return errors.New("无法确定当前用户配置目录。")
+	}
+	return checkAntigravityUserSettings(filepath.Join(home, ".antigravity", "settings.json"))
+}
+
+func checkAntigravityRegistryGateway(root registry.Key, path string, allowManaged bool) error {
+	key, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return errors.New("无法检查现有 Antigravity 网关环境变量。")
+	}
+	defer key.Close()
+	names, err := key.ReadValueNames(-1)
+	if err != nil {
+		return errors.New("无法检查现有 Antigravity 网关环境变量。")
+	}
+	for _, name := range names {
+		name = strings.ToUpper(name)
+		if !strings.HasPrefix(name, "AGY_LLM_GATEWAY_") {
+			continue
+		}
+		managed := false
+		for _, owned := range antigravityVariables {
+			if name == owned {
+				managed = true
+				break
+			}
+		}
+		if !allowManaged || !managed {
+			return errors.New("检测到其他 Antigravity 网关环境配置。请先检查现有设置，避免混用不同网关。")
+		}
+	}
+	return nil
+}
+
+func checkAntigravityUserSettings(path string) error {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	const maxSettings = 1 << 20
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxSettings {
+		return errors.New("无法安全检查现有 Antigravity 用户配置。")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return errors.New("无法读取现有 Antigravity 用户配置。")
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxSettings+1))
+	var settings struct {
+		Gateway map[string]json.RawMessage `json:"gateway"`
+		CACert  string                     `json:"caCertPath"`
+	}
+	if err != nil || len(data) > maxSettings || json.Unmarshal(data, &settings) != nil {
+		return errors.New("无法解析现有 Antigravity 用户配置。")
+	}
+	if len(settings.Gateway) != 0 || settings.CACert != "" {
+		return errors.New("检测到 Antigravity 用户文件中的其他网关配置。助手不会覆盖它。")
+	}
+	return nil
+}
+
+func readAntigravityRegistryValue(key registry.Key, name string) (antigravityEnvValue, error) {
+	v, kind, err := key.GetStringValue(name)
+	if errors.Is(err, registry.ErrNotExist) {
+		return antigravityEnvValue{}, nil
+	}
+	if err != nil {
+		return antigravityEnvValue{}, err
+	}
+	return antigravityEnvValue{Value: v, Type: kind, Present: true}, nil
+}
+
 func (windowsAntigravityEnv) Read() (map[string]antigravityEnvValue, error) {
 	values := map[string]antigravityEnvValue{}
 	key, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE)
@@ -104,23 +208,18 @@ func (windowsAntigravityEnv) Read() (map[string]antigravityEnvValue, error) {
 	}
 	defer key.Close()
 	for _, name := range antigravityVariables {
-		v, kind, err := key.GetStringValue(name)
-		if errors.Is(err, registry.ErrNotExist) {
-			continue
-		}
+		v, err := readAntigravityRegistryValue(key, name)
 		if err != nil {
 			return nil, err
 		}
-		values[name] = antigravityEnvValue{Value: v, Type: kind, Present: true}
+		if v.Present {
+			values[name] = v
+		}
 	}
 	return values, nil
 }
-func (w windowsAntigravityEnv) Write(values map[string]antigravityEnvValue) error {
-	previous, err := w.Read()
-	if err != nil {
-		return err
-	}
-	key, _, err := registry.CreateKey(registry.CURRENT_USER, "Environment", registry.SET_VALUE)
+func (w windowsAntigravityEnv) Write(previous, values map[string]antigravityEnvValue) error {
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
@@ -138,17 +237,74 @@ func (w windowsAntigravityEnv) Write(values map[string]antigravityEnvValue) erro
 		}
 		return key.SetStringValue(name, v.Value)
 	}
-	for i, name := range antigravityVariables {
-		if err := set(name, values[name]); err != nil {
-			for _, done := range antigravityVariables[:i] {
-				_ = set(done, previous[done])
-			}
-			return err
+	// Verify the exact snapshot that the caller used for its backup. Do not
+	// silently take a newer snapshot and overwrite another program's edit.
+	for _, name := range antigravityVariables {
+		current, readErr := readAntigravityRegistryValue(key, name)
+		if readErr != nil || current != previous[name] {
+			return errors.New("网关环境变量在写入前发生变化")
 		}
 	}
-	// Explorer refreshes the current user's environment for future processes.
+	var written []string
+	rollback := func(cause error) error {
+		for _, name := range written {
+			current, readErr := readAntigravityRegistryValue(key, name)
+			// Preserve an edit made by another program after our write.
+			if readErr != nil || current != values[name] || set(name, previous[name]) != nil {
+				cause = errors.Join(cause, errAntigravityEnvRollback)
+				continue
+			}
+			restored, readErr := readAntigravityRegistryValue(key, name)
+			if readErr != nil || restored != previous[name] {
+				cause = errors.Join(cause, errAntigravityEnvRollback)
+			}
+		}
+		return cause
+	}
+	for _, name := range antigravityVariables {
+		current, readErr := readAntigravityRegistryValue(key, name)
+		if readErr != nil || current != previous[name] {
+			return rollback(errors.New("网关环境变量在写入前发生变化"))
+		}
+		if current == values[name] {
+			continue
+		}
+		if err := set(name, values[name]); err != nil {
+			return rollback(err)
+		}
+		written = append(written, name)
+	}
+	for _, name := range antigravityVariables {
+		current, readErr := readAntigravityRegistryValue(key, name)
+		if readErr != nil || current != values[name] {
+			return rollback(errors.New("网关环境变量读回不一致"))
+		}
+	}
+	return nil
+}
+
+func (windowsAntigravityEnv) Refresh() error {
+	// Notify Explorer and other shell processes only after persistence and
+	// profile commit. A timeout does not undo the persisted configuration.
 	text, _ := syscall.UTF16PtrFromString("Environment")
 	var result uintptr
-	_, _, _ = syscall.NewLazyDLL("user32.dll").NewProc("SendMessageTimeoutW").Call(0xffff, 0x001a, 0, uintptr(unsafe.Pointer(text)), 0x0002, 1000, uintptr(unsafe.Pointer(&result)))
+	ok, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("SendMessageTimeoutW").Call(0xffff, 0x001a, 0, uintptr(unsafe.Pointer(text)), 0x0002, 1000, uintptr(unsafe.Pointer(&result)))
+	if ok == 0 {
+		return errors.New("Windows 环境变更通知未确认")
+	}
 	return nil
+}
+
+func (windowsAntigravityEnv) OpenApp(path string) error {
+	root := os.Getenv("SystemRoot")
+	if !filepath.IsAbs(root) {
+		return errors.New("找不到 Windows 系统目录")
+	}
+	// Request a normal shell launch; never attach a separate gateway
+	// environment to the official client from the assistant process.
+	cmd := exec.Command(filepath.Join(root, "explorer.exe"), path)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
 }

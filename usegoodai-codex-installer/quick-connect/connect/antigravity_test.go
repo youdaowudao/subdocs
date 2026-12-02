@@ -20,6 +20,192 @@ type agTestEnv struct {
 	fail   bool
 }
 
+type agTestPlatform struct {
+	agTestEnv
+	issue, refreshErr error
+	refreshes         int
+	beforeWrite       func()
+	afterWrite        func()
+	onRefresh         func()
+	opened            string
+}
+
+func (e *agTestPlatform) CheckCompatibility() error { return e.issue }
+func (e *agTestPlatform) Refresh() error {
+	e.refreshes++
+	if e.onRefresh != nil {
+		e.onRefresh()
+	}
+	return e.refreshErr
+}
+func (e *agTestPlatform) Write(expected, v map[string]antigravityEnvValue) error {
+	if e.beforeWrite != nil {
+		e.beforeWrite()
+	}
+	if err := e.agTestEnv.Write(expected, v); err != nil {
+		return err
+	}
+	if e.afterWrite != nil {
+		e.afterWrite()
+	}
+	return nil
+}
+func (e *agTestPlatform) OpenApp(path string) error { e.opened = path; return nil }
+
+func antigravityTestGateway(t *testing.T) (*Antigravity, *agTestPlatform, *int) {
+	t.Helper()
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		_ = json.NewEncoder(w).Encode(map[string]any{"models": []map[string]string{{"name": "models/gemini-3.8-flash"}}})
+	}))
+	t.Cleanup(server.Close)
+	store := &agTestPlatform{agTestEnv: agTestEnv{values: map[string]antigravityEnvValue{}}}
+	return &Antigravity{Dir: t.TempDir(), BaseURL: server.URL, Client: server.Client(), Store: store, Now: time.Now}, store, &requests
+}
+
+func TestAntigravityWindowsRefreshSeparatesPersistence(t *testing.T) {
+	a, store, requests := antigravityTestGateway(t)
+	store.refreshErr = errors.New("notification timeout")
+	store.onRefresh = func() {
+		if a.Status().State != StateUseGoodAI {
+			t.Error("notification occurred before the profile and registry were committed")
+		}
+	}
+	r := a.Connect(context.Background(), "sk-fake-refresh", "", "")
+	if r.Tone != ToneWarning || r.Antigravity.State != StateUseGoodAI || !strings.Contains(r.Message, "注销") || store.refreshes != 1 || *requests != 1 {
+		t.Fatalf("persistence and notification were conflated: %+v", r)
+	}
+	if strings.Contains(r.Message, "接入成功") {
+		t.Fatal("notification failure presented as live connection")
+	}
+	store.onRefresh = func() {
+		if _, err := os.Stat(a.profilePath()); !os.IsNotExist(err) {
+			t.Error("restore notification occurred before the profile was removed")
+		}
+	}
+	r = a.Restore()
+	if r.Tone != ToneWarning || !strings.Contains(r.Message, "注销") || len(store.values) != 0 || store.refreshes != 2 {
+		t.Fatalf("restore notification timeout lost persisted result: %+v", r)
+	}
+}
+
+func TestAntigravityWindowsExternalPolicyBlocksConnect(t *testing.T) {
+	a, store, requests := antigravityTestGateway(t)
+	store.issue = errors.New("检测到 Antigravity 系统管理员配置")
+	r := a.Connect(context.Background(), "sk-fake-policy", "", "")
+	if r.Tone != ToneError || r.Antigravity.State != StateOther || r.Antigravity.Issue == "" || *requests != 0 || len(store.values) != 0 || store.refreshes != 0 {
+		t.Fatalf("external policy was ignored: %+v", r)
+	}
+	store.issue = nil
+	if r := a.Connect(context.Background(), "sk-fake-policy", "", ""); r.Tone != ToneSuccess {
+		t.Fatal(r.Message)
+	}
+	// Restore our own values even if a group policy was installed later.
+	store.issue = errors.New("检测到 Antigravity 系统管理员配置")
+	if r := a.Restore(); r.Tone != ToneSuccess || len(store.values) != 0 || r.Antigravity.Issue == "" {
+		t.Fatal("cannot restore our configuration without touching policy", r.Message)
+	}
+}
+
+func TestAntigravityWindowsExternalCredentialConflict(t *testing.T) {
+	a, store, _ := antigravityTestGateway(t)
+	if r := a.Connect(context.Background(), "sk-fake-first", "", ""); r.Tone != ToneSuccess {
+		t.Fatal(r.Message)
+	}
+	before, _ := os.ReadFile(a.profilePath())
+	store.values["AGY_LLM_GATEWAY_URL"] = antigravityEnvValue{Value: "https://other.example", Type: 1, Present: true}
+	current, _ := store.Read()
+	for _, action := range []func() AntigravityResult{
+		func() AntigravityResult { return a.Connect(context.Background(), "sk-fake-second", "", "") },
+		a.Restore,
+	} {
+		r := action()
+		after, _ := os.ReadFile(a.profilePath())
+		if r.Tone != ToneError || r.Antigravity.Issue == "" || !reflect.DeepEqual(store.values, current) || string(after) != string(before) {
+			t.Fatalf("external address/credential edit was overwritten: %+v", r)
+		}
+	}
+}
+
+func TestAntigravityWindowsRestoreAfterExternalFullReset(t *testing.T) {
+	a, store, _ := antigravityTestGateway(t)
+	if r := a.Connect(context.Background(), "sk-fake-reset", "", ""); r.Tone != ToneSuccess {
+		t.Fatal(r.Message)
+	}
+	for _, name := range antigravityVariables {
+		delete(store.values, name)
+	}
+	r := a.Restore()
+	if r.Tone != ToneSuccess || r.Antigravity.State != StateNone || len(store.values) != 0 {
+		t.Fatalf("stale profile could not be restored after a full reset: %+v", r)
+	}
+}
+
+func TestAntigravityWindowsProfileFailureRollsBack(t *testing.T) {
+	a, store, _ := antigravityTestGateway(t)
+	store.values["AGY_LLM_GATEWAY_URL"] = antigravityEnvValue{Value: "https://older.example", Type: 2, Present: true}
+	old, _ := store.Read()
+	store.afterWrite = func() {
+		store.afterWrite = nil
+		if err := os.Mkdir(a.profilePath(), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := a.Connect(context.Background(), "sk-fake-rollback", "", "")
+	if r.Tone != ToneError || !reflect.DeepEqual(store.values, old) || store.refreshes != 1 {
+		t.Fatalf("profile failure did not restore old registry state: %+v", r)
+	}
+}
+
+func TestAntigravityWindowsWriteChecksOriginalSnapshot(t *testing.T) {
+	a, store, _ := antigravityTestGateway(t)
+	external := antigravityEnvValue{Value: "https://changed.example", Type: 1, Present: true}
+	store.beforeWrite = func() {
+		store.beforeWrite = nil
+		store.values["AGY_LLM_GATEWAY_URL"] = external
+	}
+	r := a.Connect(context.Background(), "sk-fake-concurrent", "", "")
+	if r.Tone != ToneError || store.values["AGY_LLM_GATEWAY_URL"] != external || len(store.values) != 1 || store.refreshes != 0 {
+		t.Fatalf("concurrent edit overwritten: %+v", r)
+	}
+	if _, err := os.Stat(a.profilePath()); !os.IsNotExist(err) {
+		t.Fatal("failed write created a profile")
+	}
+}
+
+func TestAntigravityWindowsRollbackDoesNotOverwriteExternalChange(t *testing.T) {
+	a, store, _ := antigravityTestGateway(t)
+	external := antigravityEnvValue{Value: "https://changed.example", Type: 1, Present: true}
+	store.afterWrite = func() {
+		store.afterWrite = nil
+		store.values["AGY_LLM_GATEWAY_URL"] = external
+		if err := os.Mkdir(a.profilePath(), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := a.Connect(context.Background(), "sk-fake-concurrent", "", "")
+	if r.Tone != ToneError || !strings.Contains(r.Message, "回退失败") || store.values["AGY_LLM_GATEWAY_URL"] != external || store.refreshes != 0 {
+		t.Fatalf("rollback overwrote concurrent external edit: %+v", r)
+	}
+}
+
+func TestAntigravityWindowsOpenUsesNativeLauncher(t *testing.T) {
+	a, store, _ := antigravityTestGateway(t)
+	app, _ := fixtureAntigravityApp(t, t.TempDir())
+	if r := a.Connect(context.Background(), "sk-fake-open", "", app); r.Tone != ToneSuccess {
+		t.Fatal(r.Message)
+	}
+	store.refreshErr = errors.New("notification timeout")
+	if r := a.Open(app); r.Tone != ToneWarning || store.opened != "" {
+		t.Fatalf("open proceeded with stale environment: %+v", r)
+	}
+	store.refreshErr = nil
+	if r := a.Open(app); r.Tone != ToneSuccess || store.opened == "" {
+		t.Fatalf("normal OS launcher was not selected: %+v", r)
+	}
+}
+
 func (e *agTestEnv) Read() (map[string]antigravityEnvValue, error) {
 	v := map[string]antigravityEnvValue{}
 	for k, x := range e.values {
@@ -27,11 +213,17 @@ func (e *agTestEnv) Read() (map[string]antigravityEnvValue, error) {
 	}
 	return v, nil
 }
-func (e *agTestEnv) Write(v map[string]antigravityEnvValue) error {
+func (e *agTestEnv) Write(expected, v map[string]antigravityEnvValue) error {
 	if e.fail {
 		return errors.New("test failure")
 	}
-	for k, x := range v {
+	for _, k := range antigravityVariables {
+		if e.values[k] != expected[k] {
+			return errors.New("test external edit")
+		}
+	}
+	for _, k := range antigravityVariables {
+		x := v[k]
 		if x.Present {
 			e.values[k] = x
 		} else {

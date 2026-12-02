@@ -125,8 +125,24 @@ type antigravityEnvValue struct {
 }
 type antigravityEnvStore interface {
 	Read() (map[string]antigravityEnvValue, error)
-	Write(map[string]antigravityEnvValue) error
+	Write(expected, target map[string]antigravityEnvValue) error
 }
+
+// Windows persists the user environment first and notifies the shell only
+// after the profile transaction commits. Notification is not evidence that
+// an already running terminal or App has inherited the new environment.
+type antigravityEnvCompatibility interface {
+	CheckCompatibility() error
+}
+type antigravityEnvRefresh interface {
+	Refresh() error
+}
+type antigravityNativeOpen interface {
+	OpenApp(string) error
+}
+
+var errAntigravityEnvRollback = errors.New("无法完整回退网关环境变量")
+
 type antigravityProfile struct {
 	Key      string                         `json:"key"`
 	Name     string                         `json:"name,omitempty"`
@@ -143,6 +159,7 @@ type AntigravityStatus struct {
 	Models      int    `json:"models"`
 	AppDetected bool   `json:"appDetected"`
 	CLIDetected bool   `json:"cliDetected"`
+	Issue       string `json:"issue,omitempty"`
 }
 type AntigravityResult struct {
 	Tone        string            `json:"tone"`
@@ -197,6 +214,63 @@ func (a *Antigravity) values(p antigravityProfile) map[string]antigravityEnvValu
 	}
 	return out
 }
+func (a *Antigravity) compatibilityIssue() string {
+	if platform, ok := a.Store.(antigravityEnvCompatibility); ok {
+		if err := platform.CheckCompatibility(); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+func (a *Antigravity) refreshEnvironment() error {
+	if platform, ok := a.Store.(antigravityEnvRefresh); ok {
+		return platform.Refresh()
+	}
+	return nil
+}
+func (a *Antigravity) rollbackEnvironment(written, original map[string]antigravityEnvValue) error {
+	if err := a.Store.Write(written, original); err != nil {
+		return err
+	}
+	_ = a.refreshEnvironment()
+	return nil
+}
+func (a *Antigravity) validApplied(p antigravityProfile) bool {
+	expected := a.values(p)
+	for _, name := range antigravityVariables {
+		if p.Applied[name] != expected[name] {
+			return false
+		}
+	}
+	return true
+}
+
+// Do not combine credentials from different providers during reconfiguration
+// or restore. Unrelated changes, including the model allowlist, keep the
+// existing field-by-field preservation behavior.
+func antigravityCredentialsChanged(p antigravityProfile, current map[string]antigravityEnvValue) bool {
+	// An external full reset left no gateway credentials to mix. Allow
+	// clearing the stale profile or connecting again from the empty state.
+	empty := true
+	for _, name := range antigravityVariables {
+		if current[name].Present {
+			empty = false
+			break
+		}
+	}
+	if empty {
+		return false
+	}
+	for _, name := range antigravityVariables[:3] {
+		if current[name] != p.Applied[name] {
+			return true
+		}
+	}
+	return false
+}
+
+const antigravityCredentialConflict = "接入地址、密钥或协议已被其他程序修改。为避免混用密钥，请先检查现有网关配置；助手未覆盖这些设置。"
+
 func (a *Antigravity) Status() (status AntigravityStatus) {
 	p, err := a.read()
 	defer func() {
@@ -210,6 +284,9 @@ func (a *Antigravity) Status() (status AntigravityStatus) {
 		_, detectErr := resolveAntigravityPath("")
 		status.AppDetected = detectErr == nil
 	}()
+	if issue := a.compatibilityIssue(); issue != "" {
+		return AntigravityStatus{State: StateOther, Issue: issue}
+	}
 	if err != nil {
 		if os.IsNotExist(err) {
 			return AntigravityStatus{State: StateNone}
@@ -217,9 +294,15 @@ func (a *Antigravity) Status() (status AntigravityStatus) {
 		return AntigravityStatus{State: StateOther}
 	}
 	if a.Store != nil {
+		if !a.validApplied(p) {
+			return AntigravityStatus{State: StateOther, Issue: "本地接入记录与网关配置不一致，请检查原有配置。"}
+		}
 		current, err := a.Store.Read()
 		if err != nil {
 			return AntigravityStatus{State: StateOther}
+		}
+		if antigravityCredentialsChanged(p, current) {
+			return AntigravityStatus{State: StateOther, Issue: antigravityCredentialConflict}
 		}
 		for _, name := range antigravityVariables {
 			if current[name] != p.Applied[name] {
@@ -246,9 +329,16 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 	if a.Dir == "" {
 		return a.result(ToneError, "找不到当前用户配置目录。配置没有改动。")
 	}
+	if issue := a.compatibilityIssue(); issue != "" {
+		return a.result(ToneError, issue+" 配置没有改动。")
+	}
 	old, err := a.read()
+	hadProfile := err == nil
 	if err != nil && !os.IsNotExist(err) {
 		return a.result(ToneError, "原有接入配置无法读取，请先检查配置文件。配置没有改动。")
+	}
+	if hadProfile && a.Store != nil && !a.validApplied(old) {
+		return a.result(ToneError, "本地接入记录与网关配置不一致。配置没有改动。")
 	}
 	models, err := ListAntigravityModels(ctx, a.Client, a.BaseURL, key)
 	if err != nil {
@@ -271,9 +361,17 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 	}
 	var current map[string]antigravityEnvValue
 	if a.Store != nil {
+		// Recheck immediately before writing, since configuration may have
+		// changed during the model query.
+		if issue := a.compatibilityIssue(); issue != "" {
+			return a.result(ToneError, issue+" 配置没有改动。")
+		}
 		current, err = a.Store.Read()
 		if err != nil {
 			return a.result(ToneError, "无法读取当前用户环境变量。配置没有改动。")
+		}
+		if hadProfile && antigravityCredentialsChanged(old, current) {
+			return a.result(ToneError, antigravityCredentialConflict)
 		}
 		p.Previous = map[string]antigravityEnvValue{}
 		p.Applied = a.values(p)
@@ -283,7 +381,10 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 				p.Previous[n] = old.Previous[n]
 			}
 		}
-		if err = a.Store.Write(p.Applied); err != nil {
+		if err = a.Store.Write(current, p.Applied); err != nil {
+			if errors.Is(err, errAntigravityEnvRollback) {
+				return a.result(ToneError, "环境变量写入失败，且无法完整回退。请检查当前用户环境变量后再试。")
+			}
 			return a.result(ToneError, "无法更新当前用户的 Antigravity 环境变量，请重试。")
 		}
 	}
@@ -293,7 +394,7 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 	}
 	if err != nil {
 		if a.Store != nil {
-			if a.Store.Write(current) != nil {
+			if a.rollbackEnvironment(p.Applied, current) != nil {
 				return a.result(ToneError, "配置保存失败，环境变量回退失败，请检查当前用户环境变量。")
 			}
 		}
@@ -302,11 +403,16 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 	// A model directory is not a live verification of the upstream models.
 	result := a.result(ToneSuccess, "已保存 UseGoodAI 接入配置。")
 	if a.Store != nil {
+		if err := a.refreshEnvironment(); err != nil {
+			result.Tone = ToneWarning
+			result.Message += "未能确认 Windows 已刷新用户环境。请注销 Windows 账户后重新登录，再从原来的软件入口打开并测试。"
+			return result
+		}
 		if result.Antigravity.AppDetected || !result.Antigravity.CLIDetected {
-			result.Message += "App 请彻底退出后重新打开，新建对话发送“测试”。"
+			result.Message += "App 请彻底退出后从开始菜单或桌面重新打开，新建对话发送“测试”。"
 		}
 		if result.Antigravity.CLIDetected {
-			result.Message += "CLI 请关闭并重新打开终端，运行 agy。"
+			result.Message += "CLI 请关闭整个终端程序（包括 Windows Terminal），从开始菜单重新打开，运行 agy。"
 		}
 	} else {
 		result.Message += "请先彻底退出 Antigravity，再通过助手的打开入口启动。"
@@ -323,31 +429,46 @@ func (a *Antigravity) Restore() AntigravityResult {
 	if err != nil {
 		return a.result(ToneError, "无法读取原有配置，未改动。")
 	}
-	var current map[string]antigravityEnvValue
+	var current, target map[string]antigravityEnvValue
 	if a.Store != nil {
+		if !a.validApplied(p) {
+			return a.result(ToneError, "本地接入记录与网关配置不一致，未恢复。")
+		}
 		current, err = a.Store.Read()
 		if err != nil {
 			return a.result(ToneError, "无法读取环境变量，未恢复。")
 		}
-		target := map[string]antigravityEnvValue{}
+		if antigravityCredentialsChanged(p, current) {
+			return a.result(ToneError, antigravityCredentialConflict)
+		}
+		target = map[string]antigravityEnvValue{}
 		for _, n := range antigravityVariables {
 			target[n] = current[n]
 			if current[n] == p.Applied[n] {
 				target[n] = p.Previous[n]
 			}
 		}
-		if err = a.Store.Write(target); err != nil {
+		if err = a.Store.Write(current, target); err != nil {
+			if errors.Is(err, errAntigravityEnvRollback) {
+				return a.result(ToneError, "恢复环境变量失败，且无法完整回退。请检查当前用户环境变量。")
+			}
 			return a.result(ToneError, "恢复环境变量失败，请重试。")
 		}
 	}
 	if err = os.Remove(a.profilePath()); err != nil {
 		if a.Store != nil {
-			_ = a.Store.Write(current)
+			if a.rollbackEnvironment(target, current) != nil {
+				return a.result(ToneError, "恢复记录删除失败，环境变量回退也失败，请检查当前用户环境变量。")
+			}
 		}
 		return a.result(ToneError, "恢复配置失败，请重试。")
 	}
 	if a.Store != nil {
-		return a.result(ToneSuccess, "已撤销本助手写入的接入配置。彻底退出 App 或关闭终端后重新打开即可。")
+		message := "已撤销本助手写入的接入配置，并保留外部修改。"
+		if err := a.refreshEnvironment(); err != nil {
+			return a.result(ToneWarning, message+"未能确认 Windows 已刷新用户环境，请注销 Windows 账户后重新登录。")
+		}
+		return a.result(ToneSuccess, message+"彻底退出 App 或关闭整个终端程序，再从原来的入口打开。")
 	}
 	return a.result(ToneSuccess, "已撤销本助手写入的接入配置。彻底退出 Antigravity 后，用原来的软件入口打开即可。")
 }
@@ -364,6 +485,23 @@ func (a *Antigravity) Open(appPath string) AntigravityResult {
 	appPath, err = resolveAntigravityPath(appPath)
 	if err != nil {
 		return a.result(ToneError, err.Error())
+	}
+	if platform, ok := a.Store.(antigravityNativeOpen); ok && a.launch == nil {
+		status := a.Status()
+		if status.State != StateUseGoodAI {
+			message := "保存的接入配置与当前 Windows 环境不一致，请先检查配置。"
+			if status.Issue != "" {
+				message = status.Issue
+			}
+			return a.result(ToneError, message)
+		}
+		if err := a.refreshEnvironment(); err != nil {
+			return a.result(ToneWarning, "接入配置已保存，但未确认 Windows 已刷新用户环境。请注销后重新登录，再从原入口打开。")
+		}
+		if err := platform.OpenApp(appPath); err != nil {
+			return a.result(ToneError, "没能通过 Windows 打开 Antigravity。请从开始菜单或桌面重新打开。")
+		}
+		return a.result(ToneSuccess, "已请求 Windows 打开 Antigravity。新建对话发送“测试”；若已有窗口，请彻底退出后重开。")
 	}
 	env := os.Environ()
 	values := a.values(p)

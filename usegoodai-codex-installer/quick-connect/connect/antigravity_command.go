@@ -48,6 +48,9 @@ func RunAntigravityCommand(args []string, in io.Reader, out io.Writer, a *Antigr
 		if result.Tone == ToneError {
 			return 1
 		}
+		if runtime.GOOS == "windows" && result.Tone == ToneWarning {
+			return 3
+		}
 		if runtime.GOOS != "windows" {
 			result = a.Open(*app)
 			fmt.Fprintln(out, result.Message)
@@ -63,6 +66,9 @@ func RunAntigravityCommand(args []string, in io.Reader, out io.Writer, a *Antigr
 	case "status":
 		status := a.Status()
 		fmt.Fprintf(out, "Antigravity：%s %s\n", status.State, status.Key)
+		if status.Issue != "" {
+			fmt.Fprintln(out, status.Issue)
+		}
 		return 0
 	case "version":
 		if runtime.GOOS == "darwin" {
@@ -78,6 +84,9 @@ func RunAntigravityCommand(args []string, in io.Reader, out io.Writer, a *Antigr
 	fmt.Fprintln(out, result.Message)
 	if result.Tone == ToneError {
 		return 1
+	}
+	if runtime.GOOS == "windows" && result.Tone == ToneWarning {
+		return 3
 	}
 	return 0
 }

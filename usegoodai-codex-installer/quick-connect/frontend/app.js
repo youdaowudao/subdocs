@@ -41,7 +41,7 @@ const TOOLS = {
     steps: '选 Gemini 分组的密钥，点「一键导入 Antigravity」。',
     button: '一键连接 Antigravity',
     placeholder: '也可以粘贴 Gemini 分组的 API Key',
-    restoreTip: '撤销本助手写入的接入配置；重新打开 App 或终端即可。',
+    restoreTip: '恢复本助手接入前的设置；彻底退出 App 或关闭整个终端程序，再从原入口打开。',
   },
   models: {
     label: '国产模型',
@@ -137,6 +137,7 @@ function cardFor() {
   if (tool === 'antigravity') {
     const status = state.antigravity;
     if (!status) return { state: 'none', title: '正在检测 Antigravity…', name: '', key: '' };
+    if (status.issue) return { state: 'other', title: '需要检查接入配置', name: '', key: status.issue };
     const connected = status.state === 'usegoodai';
     if (connected) return { state: 'ok', title: '已保存 UseGoodAI 配置', name: status.name || '', key: status.key || '' };
     if (!status.appDetected && !status.cliDetected) return { state: 'none', title: '未检测到 Antigravity App 或 CLI', name: '',
@@ -268,6 +269,7 @@ function render() {
   removeButton.hidden = tool !== 'models' || !state.models || state.models.state === 'none';
   removeButton.textContent = confirming === 'remove' ? '确认移除（会关闭 Codex）' : '移除国产模型';
   $('restore-anchor').hidden = tool !== 'codex' && tool !== 'claude' && tool !== 'antigravity';
+  restoreButton.textContent = tool === 'antigravity' ? '恢复接入前设置' : '恢复官方登录';
   if (TOOLS[tool].restoreTip) $('restore-tip').textContent = TOOLS[tool].restoreTip;
 }
 
@@ -562,7 +564,7 @@ removeButton.addEventListener('click', () => {
 
 restoreButton.addEventListener('click', () => {
   if (busy) return;
-  if (tool === 'antigravity') run('正在恢复…', '正在恢复 Antigravity 官方登录…', () => bridge().RestoreAntigravity());
+  if (tool === 'antigravity') run('正在恢复…', '正在恢复 Antigravity 接入前设置…', () => bridge().RestoreAntigravity());
   else if (tool === 'claude') run('正在恢复…', '正在恢复 Claude 官方登录…', () => bridge().RestoreClaude());
   else run('正在恢复…', '正在恢复官方登录…', () => bridge().Restore());
 });

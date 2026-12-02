@@ -114,7 +114,7 @@ func TestAntigravityCLI(t *testing.T) {
 				}
 			}
 		}()
-		if r := a.Connect(ctx, key, "CLI test", ""); r.Tone != ToneSuccess || !r.Antigravity.CLIDetected {
+		if r := a.Connect(ctx, key, "CLI test", ""); r.Tone == ToneError || r.Antigravity.State != StateUseGoodAI || !r.Antigravity.CLIDetected {
 			t.Fatal(r.Message)
 		}
 		stored, err := a.Store.Read()

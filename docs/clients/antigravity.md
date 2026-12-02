@@ -26,7 +26,7 @@ Antigravity（反重力）是 Google 的 AI 编程助手，能写代码、改文
 
 1. [下载接入助手](/download/usegoodai-quick-connect-windows-x64.exe)，双击打开。提示“已保护你的电脑”时点 **更多信息** → **仍要运行**。
 2. 点右上角 **Antigravity**，粘贴密钥，点 **一键连接 Antigravity**。
-3. App：彻底退出后重新打开。CLI：重开终端，运行 `agy`。
+3. App：彻底退出后从开始菜单或桌面重新打开。CLI：关闭整个终端程序（包括 Windows Terminal），从开始菜单重新打开，运行 `agy`。
 
 App 和 CLI 共用这份设置，接一次两个都能用。
 
@@ -83,7 +83,7 @@ curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash -s -- cli
 <details>
 <summary>改回官方登录</summary>
 
-Windows：在助手的 Antigravity 页面点 **恢复官方登录**。
+Windows：在助手的 Antigravity 页面点 **恢复接入前设置**。
 
 Mac / Linux：在终端运行对应命令：
 
