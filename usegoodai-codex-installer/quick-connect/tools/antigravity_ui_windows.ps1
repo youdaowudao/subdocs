@@ -23,6 +23,46 @@ function Capture([string]$name) {
     $g.Dispose(); $bmp.Dispose()
   } catch { Write-Host "Screenshot unavailable: $($_.Exception.Message)" }
 }
+# Hosted Windows 11 can present its genuine first-sign-in privacy wizard
+# over an otherwise running App. Finish it through the normal visible UI,
+# declining optional sharing on this disposable test account. Never change
+# OOBE registry flags, kill the wizard, or bypass an authorization prompt.
+function Complete-RunnerPrivacyWizard {
+  if ($env:GITHUB_ACTIONS -ne 'true') {return}
+  Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+  $element=[System.Windows.Automation.AutomationElement]
+  $scope=[System.Windows.Automation.TreeScope]::Descendants
+  $all=[System.Windows.Automation.Condition]::TrueCondition
+  $seen=$false
+  for ($page=1; $page -le 4; $page++) {
+    $foreground=[AGYWindow]::GetForegroundWindow()
+    if ($foreground -eq [IntPtr]::Zero) {return}
+    $root=$element::FromHandle($foreground)
+    $nodes=@($root.FindAll($scope,$all))
+    $title='Choose privacy settings for your device'
+    if ($root.Current.Name -ne $title -and -not @($nodes | Where-Object {$_.Current.Name -eq $title}).Count) {
+      if ($seen) {Capture 'privacy-completed.png'}
+      return
+    }
+    $seen=$true
+    Capture "privacy-page-$page.png"
+    $toggles=@($nodes | Where-Object {$_.Current.IsEnabled -and ($_.GetSupportedPatterns() | Where-Object {$_.Id -eq [System.Windows.Automation.TogglePattern]::Pattern.Id})})
+    if (-not $toggles.Count) {throw 'Privacy wizard is visible but optional preferences are not exposed to UI Automation'}
+    foreach ($control in $toggles) {
+      $toggle=$control.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+      if ($toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) {$toggle.Toggle()}
+      if ($toggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::Off) {throw 'Could not decline optional sharing in the actual privacy wizard'}
+    }
+    $button=@($nodes | Where-Object {$_.Current.IsEnabled -and $_.Current.Name -in @('Next','Accept') -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button}) | Select-Object -First 1
+    if (-not $button) {throw 'Privacy wizard Next/Accept button is not accessible'}
+    $name=$button.Current.Name
+    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Write-Host "Completed visible runner privacy page via $name with optional sharing off"
+    Start-Sleep -Seconds 4
+    if ($name -eq 'Accept') {Capture 'privacy-completed.png';return}
+  }
+  throw 'Privacy wizard could not be completed by normal UI'
+}
 $window=$null
 for ($i=0; $i -lt 90; $i++) {
   $window=Get-Process -Name Antigravity -ErrorAction SilentlyContinue | Where-Object {$_.MainWindowHandle -ne 0} | Select-Object -First 1
@@ -31,6 +71,7 @@ for ($i=0; $i -lt 90; $i++) {
 if (-not $window) {throw 'No actual Antigravity window in runner session'}
 Start-Sleep -Seconds 6
 Capture 'before.png'
+Complete-RunnerPrivacyWizard
 $h=$window.MainWindowHandle
 $shell=New-Object -ComObject WScript.Shell
 [void]$shell.AppActivate($window.Id)

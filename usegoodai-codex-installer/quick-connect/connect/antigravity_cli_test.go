@@ -68,7 +68,31 @@ func TestAntigravityCLI(t *testing.T) {
 		defer mu.Unlock()
 		_ = os.WriteFile(filepath.Join(evidence, "cli-requests.txt"), []byte(strings.Join(records, "\n")+"\n"), 0600)
 	}()
-	root := t.TempDir()
+	// The official Windows CLI can briefly retain its updater lock after the
+	// conversation process exits. Allow that native process to finish before
+	// removing this isolated, synthetic test home; never ignore a cleanup error.
+	var root string
+	if runtime.GOOS == "windows" {
+		var err error
+		root, err = os.MkdirTemp("", "antigravity-native-cli-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			deadline := time.Now().Add(40 * time.Second)
+			for {
+				if err := os.RemoveAll(root); err == nil {
+					return
+				} else if time.Now().After(deadline) {
+					t.Errorf("isolated CLI home cleanup: %v", err)
+					return
+				}
+				time.Sleep(time.Second)
+			}
+		})
+	} else {
+		root = t.TempDir()
+	}
 	ca := filepath.Join(root, "mock-ca.pem")
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
 		t.Fatal(err)
