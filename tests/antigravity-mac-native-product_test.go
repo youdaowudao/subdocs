@@ -246,11 +246,19 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		checked := map[string]any{"privateMode": info.Mode().Perm() == 0600, "gatewayMatched": matched, "unrelatedMarkerRetained": current["useGoodAISyntheticProbe"] == "retain-this-unrelated-field", "otherIdentityVerified": otherVerified, "otherOrdinaryIdentityCannotRead": otherVerified && exec.Command("sudo", "-u", "nobody", "test", "-r", user).Run() != nil}
 		encoded, _ := json.MarshalIndent(checked, "", "  ")
 		_ = os.WriteFile(filepath.Join(ev, label+"-config-readback.json"), encoded, 0600)
-		if info.Mode().Perm() != 0600 || !matched || current["useGoodAISyntheticProbe"] != baseline["useGoodAISyntheticProbe"] || !reflect.DeepEqual(current["plugins"], baseline["plugins"]) || !reflect.DeepEqual(current["userSettings"], baseline["userSettings"]) {
+		if info.Mode().Perm() != 0600 || !matched || current["useGoodAISyntheticProbe"] != baseline["useGoodAISyntheticProbe"] {
 			t.Error("native App or CLI changed credential file protection/data", label)
 		}
 	}
+	// Only the tool's initial write must keep the original unrelated data
+	// unchanged. The official clients may legitimately update their own
+	// userSettings or plugins after they run.
 	inspectConfig("initial", key)
+	originalData, _ := os.ReadFile(user)
+	var firstReadback map[string]any
+	if json.Unmarshal(originalData, &firstReadback) != nil || !reflect.DeepEqual(firstReadback["userSettings"], baseline["userSettings"]) || !reflect.DeepEqual(firstReadback["plugins"], baseline["plugins"]) {
+		t.Fatal("candidate modified unrelated initial settings")
+	}
 
 	apple := func(script string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -383,6 +391,37 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		}
 		shot("cli-reply")
 	}
+	// The actual CLI has completed, but the terminal/session or a helper
+	// can still be shutting down. Recheck all names used by the product,
+	// close the visible Terminal normally, and record any lingering process
+	// without printing its command line or environment.
+	if front, _ := apple(`tell application "System Events" to get name of first application process whose frontmost is true`); strings.TrimSpace(string(front)) == "Terminal" {
+		_, _ = apple(`tell application "System Events" to keystroke "q" using command down`)
+	}
+	waitClients := func() {
+		t.Helper()
+		for i := 0; i < 35; i++ {
+			remaining := false
+			for _, name := range []string{"Antigravity", "antigravity", "agy"} {
+				if exec.Command("pgrep", "-x", name).Run() == nil {
+					remaining = true
+				}
+			}
+			if !remaining {
+				return
+			}
+			time.Sleep(time.Second)
+		}
+		for _, name := range []string{"Antigravity", "antigravity", "agy"} {
+			pids, _ := exec.Command("pgrep", "-x", name).Output()
+			for _, pid := range strings.Fields(string(pids)) {
+				details, _ := exec.Command("ps", "-p", pid, "-o", "pid=,ppid=,stat=,comm=").Output()
+				t.Logf("still-running %s %s", name, strings.TrimSpace(string(details)))
+			}
+		}
+		t.Fatal("client processes did not normally exit; leave product safety guard enabled")
+	}
+	waitClients()
 	// The new process must observe a replacement key from the same file,
 	// without environment refresh or a dedicated App launcher.
 	writeConfig(rotatedKey)
@@ -424,6 +463,7 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		}
 		quitApp()
 	}
+	waitClients()
 	// Demonstrate native gateway detachment, not Google sign-in. Preserve
 	// unrelated keys and do not send a real sign-in or a real service request.
 	writeConfig("")
@@ -432,7 +472,11 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		t.Fatal(err)
 	}
 	var restored map[string]any
-	if json.Unmarshal(data, &restored) != nil || restored["gateway"] != nil || restored["models"] != nil || restored["useGoodAISyntheticProbe"] != "retain-this-unrelated-field" {
+	if json.Unmarshal(data, &restored) != nil {
+		t.Fatal("invalid restored file")
+	}
+	restoredModels, _ := restored["models"].(map[string]any)
+	if restored["gateway"] != nil || restoredModels["defaultModelId"] != nil || restoredModels["list"] != nil || restored["useGoodAISyntheticProbe"] != "retain-this-unrelated-field" {
 		t.Fatal("fixture restore readback")
 	}
 	_ = os.WriteFile(filepath.Join(ev, "restored-file-check.txt"), []byte("Gateway and model fields absent; unrelated synthetic settings retained.\n"), 0600)

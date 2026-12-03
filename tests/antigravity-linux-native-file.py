@@ -58,6 +58,7 @@ class Gateway(http.server.BaseHTTPRequestHandler):
     do_GET = do_POST = handle_request
 
 def run(args, **kwargs):
+    kwargs.setdefault("timeout", 30)
     return subprocess.run(args, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kwargs).stdout
 
 def wait_window(env):
@@ -88,7 +89,7 @@ try:
         wm = subprocess.Popen(["openbox"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for name in ("app1","app2"):
-                run(["gio","launch",str(desktop)],env=env)
+                subprocess.run(["gio","launch",str(desktop)],env=env,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
                 wid=wait_window(env)
                 run(["xdotool","windowactivate","--sync",wid],env=env)
                 time.sleep(15)
@@ -118,7 +119,7 @@ try:
             assert any(r["fixture"] and r["prompt"]=="cli" for r in records)
             config.write_text(json.dumps(baseline))
             with lock:before=len(records)
-            run(["gio","launch",str(desktop)],env=env)
+            subprocess.run(["gio","launch",str(desktop)],env=env,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
             wid=wait_window(env)
             time.sleep(20)
             run(["import","-window","root",str(evidence/"restored.png")],env=env)
