@@ -139,7 +139,7 @@ function Complete-PrivacyPageByScreen($s,[int]$page) {
   # checks restrict this fallback to the two observed system privacy pages.
   $bounds=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   if($bounds.Width -ne 1024 -or $bounds.Height -ne 768){throw 'Unknown privacy page geometry'}
-  if(-not (($r.text -match 'Location' -and $r.text -match 'Find my device' -and $r.text -match 'Inking & typing') -or ($r.text -match 'Personalized offers' -and $r.text -match 'inking' -and $r.text -match 'Accept'))){throw 'Unknown privacy options'}
+  if(-not (($r.text -match 'Location' -and $r.text -match 'Find my device' -and $r.text -match 'Inking & typing') -or ($r.text -match 'Personalized offers' -and $r.text -match 'diagnostic data' -and $r.text -match 'Accept'))){throw 'Unknown privacy options'}
   function Find-BlueSwitches([string]$file){
     $bmp=[System.Drawing.Bitmap]::FromFile($file); $points=@();$first=-1
     try {
