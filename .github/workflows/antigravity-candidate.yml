@@ -251,7 +251,12 @@ jobs:
           ditto -x -k "$RUNNER_TEMP/candidate/usegoodai-quick-connect-mac-arm64.zip" "$RUNNER_TEMP/signed-candidate"
           app="$(find "$RUNNER_TEMP/signed-candidate" -maxdepth 1 -name '*.app' -print -quit)"
           codesign --verify --deep --strict "$app"
-          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+          lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+          fixture="$(find "$RUNNER_TEMP/native-fixture" -maxdepth 1 -name '*.app' -print -quit)"
+          if [ -n "$fixture" ]; then "$lsregister" -u "$fixture"; fi
+          "$lsregister" -f "$app"
+          handler="$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var u=$.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("usegoodai://import")); u.isNil() ? "" : u.path.js')"
+          test "$(cd "$handler" && pwd -P)" = "$(cd "$app" && pwd -P)"
           open 'usegoodai://import?v=2&app=antigravity&key=sk-fake-candidate-entry-20261127-310e67&name=Actions'
           found=0
           for i in $(seq 1 60); do
@@ -261,6 +266,8 @@ jobs:
           /usr/sbin/screencapture -x "$RUNNER_TEMP/agy-evidence/signed-link.png" || true
           test "$found" = 1
           test ! -e "$HOME/Library/Application Support/UseGoodAI/Antigravity/connection.json"
+          test ! -e "$HOME/Library/Application Support/UseGoodAI/Antigravity/native.json"
+          test ! -e "$HOME/.gemini/config/config.json"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
