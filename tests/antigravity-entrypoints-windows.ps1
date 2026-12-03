@@ -50,9 +50,22 @@ function Assert-Restored([string]$fixture){
 function Screen-Helper([string]$label){$p=Current-Helper;Assert-VisibleTarget $p.MainWindowHandle $label;Start-Sleep -Milliseconds 400;Capture $label}
 function Stop-TestHelper {Get-Process -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq $exePath}|ForEach-Object {if($_.MainWindowHandle -ne [IntPtr]::Zero){$_.CloseMainWindow()|Out-Null}};Start-Sleep -Seconds 2;Get-Process -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq $exePath}|Stop-Process -ErrorAction SilentlyContinue}
 function Command-Entry([string]$action,[string]$key=''){
- $stdin=Join-Path $Evidence 'synthetic-stdin.txt';$stdout=Join-Path $Evidence "command-$action.txt";$stderr=Join-Path $Evidence "command-$action-error.txt"
- $key|Set-Content -Encoding ascii $stdin
- try{$p=Start-Process $exePath -ArgumentList '--antigravity',$action -RedirectStandardInput $stdin -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru;if(-not $p.WaitForExit(30000)){throw 'Command did not exit'};if($p.ExitCode -ne 0){throw "Command $action exit $($p.ExitCode)"}}finally{Remove-Item $stdin -ErrorAction SilentlyContinue}
+ $stdout=Join-Path $Evidence "command-$action.txt";$stderr=Join-Path $Evidence "command-$action-error.txt"
+ $info=New-Object System.Diagnostics.ProcessStartInfo
+ $info.FileName=$exePath;$info.Arguments="--antigravity $action";$info.UseShellExecute=$false
+ $info.RedirectStandardInput=$true;$info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
+ $info.StandardOutputEncoding=[System.Text.Encoding]::UTF8;$info.StandardErrorEncoding=[System.Text.Encoding]::UTF8
+ $p=[System.Diagnostics.Process]::Start($info)
+ try{
+  $outTask=$p.StandardOutput.ReadToEndAsync();$errTask=$p.StandardError.ReadToEndAsync()
+  $p.StandardInput.WriteLine($key);$p.StandardInput.Close()
+  if(-not $p.WaitForExit(30000)){$p.Kill();throw 'Command did not exit'}
+  $outTask.Result|Set-Content -Encoding utf8 $stdout
+  $errTask.Result|Set-Content -Encoding utf8 $stderr
+  $code=$p.ExitCode
+  @{action=$action;exitCode=$code}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $Evidence "command-$action-exit.json")
+  if($code -ne 0){throw "Command $action exit $code"}
+ }finally{$p.Dispose()}
 }
 $server=$null
 try {
