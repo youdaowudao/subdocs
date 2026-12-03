@@ -130,13 +130,14 @@ class DesktopPackagingTests(unittest.TestCase):
             info = plistlib.loads((contents / "Info.plist").read_bytes())
             self.assertEqual(info["CFBundleDisplayName"], name)
             self.assertEqual(info["CFBundleIdentifier"], "com.usegoodai.codex-config")
-            self.assertEqual(info["CFBundleShortVersionString"], "1.1.17")
-            self.assertEqual(info["CFBundleVersion"], "1.1.17")
+            self.assertEqual(info["CFBundleShortVersionString"], "1.1.18")
+            self.assertEqual(info["CFBundleVersion"], "1.1.18")
             self.assertEqual(info["CFBundleURLTypes"], [{"CFBundleURLName": "com.usegoodai.import", "CFBundleURLSchemes": ["usegoodai"]}])
             self.assertIs(info["LSUIElement"], True)
             self.assertEqual((contents / "Resources/install.sh").read_bytes(), (PROJECT_ROOT / "install/codex.sh").read_bytes())
             self.assertEqual((contents / "Resources/run.command").read_bytes(), ASSISTANT_RUNNER.read_bytes())
-            self.assertEqual(sorted(path.name for path in (contents / "Resources").iterdir()), ["install.sh", "run.command"])
+            self.assertEqual((contents / "Resources/antigravity.sh").read_bytes(), (PROJECT_ROOT / "install/antigravity.sh").read_bytes())
+            self.assertEqual(sorted(path.name for path in (contents / "Resources").iterdir()), ["antigravity.sh", "install.sh", "run.command"])
             launcher = contents / "MacOS" / info["CFBundleExecutable"]
             self.assertEqual(struct.unpack_from("<II", launcher.read_bytes()), (0xFEEDFACF, 0x0100000C))
             # The link-aware launcher, not the generic terminal one.

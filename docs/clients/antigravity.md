@@ -30,7 +30,21 @@ Antigravity（反重力）是 Google 的 AI 编程助手，能写代码、改文
 
 App 和 CLI 共用这份设置，接一次两个都能用。
 
-### Mac / Linux
+### Mac
+
+支持 Antigravity App 2.37.0 及以上、CLI 1.5.22 及以上。App 和 CLI 共用当前用户的配置，接一次两个都能用。
+
+1. 彻底退出 App（Cmd-Q）及正在运行的 agy。
+2. 打开 [Mac 接入助手](/download/usegoodai-quick-connect-mac-arm64.zip)，首次打开到「系统设置 → 隐私与安全性」点「仍要打开」。选择 **Antigravity** → **1. 接入/换 Key**，按提示输入密钥；也可在网站 API 密钥页点一键导入。
+3. 从程序坞（Dock）或「应用程序」正常打开 App；CLI 关闭整个终端程序再打开，运行 `agy`。
+
+不使用助手时，第 2 步也可直接在终端运行：
+
+```bash
+curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash
+```
+
+### Linux
 
 App 和 CLI 各接一次，只装了哪个就接哪个。
 
@@ -44,15 +58,13 @@ App 和 CLI 各接一次，只装了哪个就接哪个。
 curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash
 ```
 
-3. 接好后 App 自动打开。Linux 提示找不到 App 时，粘贴 App 解压后的文件夹路径，只需填一次。
+3. 接好后 App 自动打开。提示找不到 App 时，粘贴 App 解压后的文件夹路径，只需填一次。
 
 以后用这条命令打开 App：
 
 ```bash
 curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash -s -- open
 ```
-
-Mac 不想用命令时，可用 [接入助手](/download/usegoodai-quick-connect-mac-arm64.zip)：首次打开到「系统设置 → 隐私与安全性」点「仍要打开」，再点 **Antigravity**。
 
 </details>
 
@@ -76,7 +88,7 @@ curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash -s -- cli
 <details>
 <summary>改了哪些设置</summary>
 
-只改当前用户的环境变量或接入配置（`connection.json`、终端启动配置），不需要管理员权限。
+Windows 改当前用户注册表环境变量；Mac 改当前用户的 `~/.gemini/config/config.json`；Linux 改接入配置和终端启动配置。不需要管理员权限。Mac 密钥保存在权限为 600 的用户配置文件中。
 
 </details>
 
@@ -85,7 +97,9 @@ curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash -s -- cli
 
 Windows：在助手的 Antigravity 页面点 **恢复接入前设置**。
 
-Mac / Linux：在终端运行对应命令：
+Mac：退出 App 和 agy，双击助手选 **Antigravity** → **3. 恢复官方登录**，App 和 CLI 同时恢复；也可运行下方恢复 App 命令。
+
+Linux：在终端运行对应命令：
 
 ```bash
 # 恢复 App

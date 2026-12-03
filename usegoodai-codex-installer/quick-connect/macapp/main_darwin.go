@@ -11,11 +11,11 @@ void stopApplication(void);
 import "C"
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 	"usegoodai-quick-connect/connect"
@@ -41,28 +41,47 @@ return button returned of result`
 // Cocoa needs the main thread.
 func init() { runtime.LockOSThread() }
 
-var serviceBaseURL = connect.BaseURL
-
 var (
-	assistant   *Assistant
-	antigravity *connect.Antigravity
-	events      sync.WaitGroup
-	clock       sync.Mutex
-	lastEvent   time.Time
-	lastLink    time.Time
-	handled     bool
+	assistant *Assistant
+	events    sync.WaitGroup
+	clock     sync.Mutex
+	lastEvent time.Time
+	lastLink  time.Time
+	handled   bool
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "--antigravity" {
-		os.Exit(connect.RunAntigravityCommand(os.Args[2:], os.Stdin, os.Stdout, connect.NewAntigravity(serviceBaseURL)))
-	}
-	antigravity = connect.NewAntigravity(serviceBaseURL)
 	executable, err := os.Executable()
 	home, homeErr := os.UserHomeDir()
 	if err != nil || homeErr != nil {
 		showAlert(MessageOpenFailed + "找不到程序位置。")
 		os.Exit(1)
+	}
+	nativeScript := filepath.Join(filepath.Dir(executable), "..", "Resources", "antigravity.sh")
+	if len(os.Args) > 1 && os.Args[1] == "--antigravity" {
+		args := os.Args[2:]
+		if len(args) == 1 && args[0] == "version" {
+			os.Stdout.WriteString(connect.MacVersion + "\n")
+			return
+		}
+		if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+			args = append([]string{"connect"}, args...)
+		}
+		// Preserve the redirected stdin command interface as well as hidden
+		// interactive input in the terminal menu.
+		if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice == 0 && args[0] == "connect" {
+			args = append(args, "--from-assistant")
+		}
+		cmd := exec.Command("/bin/bash", append([]string{nativeScript}, args...)...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			if code, ok := err.(*exec.ExitError); ok {
+				os.Exit(code.ExitCode())
+			}
+			os.Stderr.WriteString(MessageOpenFailed + "\n")
+			os.Exit(1)
+		}
+		return
 	}
 	assistant = &Assistant{
 		Runner:       filepath.Join(filepath.Dir(executable), "..", "Resources", "run.command"),
@@ -76,12 +95,14 @@ func main() {
 		},
 		ChooseTarget: chooseTarget,
 		ImportAntigravity: func(link connect.ImportLink) {
-			result := antigravity.Connect(context.Background(), link.Key, link.Name, "")
-			if result.Tone != connect.ToneError {
-				opened := antigravity.Open("")
-				result.Message += "\n" + opened.Message
+			cmd := exec.Command("/bin/bash", nativeScript, "connect", "--from-assistant")
+			cmd.Stdin = strings.NewReader(link.Key + "\n")
+			output, err := cmd.CombinedOutput()
+			message := strings.TrimSpace(strings.ReplaceAll(string(output), link.Key, "[已隐藏]"))
+			if message == "" && err != nil {
+				message = MessageOpenFailed + "接入失败，配置未确认。"
 			}
-			showAlert(result.Message)
+			showAlert(message)
 		},
 		HandoffTimeout: 5 * time.Minute,
 	}

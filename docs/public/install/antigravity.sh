@@ -3,7 +3,7 @@
 # Parse the complete downloaded script before executing any early-return action.
 main() {
 set -euo pipefail
-VERSION="1.0.4"
+VERSION="1.0.5"
 BASE_URL="https://api.usegoodai.com"
 system="$(uname -s)"
 case "$system" in
@@ -106,12 +106,15 @@ save_cli_env() {
 action=connect
 if [[ ${1:-} != --* && -n ${1:-} ]]; then action="$1"; shift; fi
 explicit=""
+from_assistant=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --from-assistant) [[ "$system" = Darwin ]] || exit 2; from_assistant=1; shift ;;
     --app) [[ $# -ge 2 ]] || { echo '--app 后面需要软件路径'; exit 2; }; explicit="$2"; shift 2 ;;
     *) echo '用法：connect [--app 路径]、open [--app 路径]、restore、status、cli、cli-restore、version'; exit 2 ;;
   esac
 done
+if [[ "$system" != Darwin ]]; then
 case "$action" in
   version) echo "$VERSION"; exit ;;
   restore)
@@ -121,6 +124,13 @@ case "$action" in
   connect|open|status|cli) ;;
   *) echo '用法：connect [--app 路径]、open [--app 路径]、restore、status、cli、cli-restore、version'; exit 2 ;;
 esac
+else
+  case "$action" in
+    version) echo "$VERSION"; exit ;;
+    connect|open|status|cli|restore|cli-restore|menu) ;;
+    *) echo "用法：connect、open、restore、status、cli、cli-restore、version"; exit 2 ;;
+  esac
+fi
 
 # JSON: Linux uses existing Python 3; Mac uses built-in JXA, no new tool installation.
 json_tool() {
@@ -246,6 +256,422 @@ find_app() {
   [[ -z "$p" ]] || { found="$(resolve_app "$p")" && { printf '%s\n' "$found"; return; }; }
   return 1
 }
+
+# macOS 2.37+/CLI 1.5.22+ share their native per-user gateway configuration.
+# This is the single Mac backend used by the downloaded command and signed App.
+# No key is passed in argv, exported to the graphical session, or kept in metadata.
+mac_fail() { printf '%s\n' "$1" >&2; return 1; }
+mac_owned_path() {
+  local p="$1" kind="$2" owner mode
+  [[ ! -L "$p" ]] || return 1
+  if [[ "$kind" = dir ]]; then [[ -d "$p" ]] || return 1; else [[ -f "$p" ]] || return 1; fi
+  owner="$(/usr/bin/stat -f '%u' "$p")" || return 1
+  mode="$(/usr/bin/stat -f '%Lp' "$p")" || return 1
+  [[ "$owner" = "$(id -u)" && "$mode" =~ ^[0-7]{3,4}$ ]] || return 1
+  (( (8#$mode & 022) == 0 )) || return 1
+  # Do not silently inherit an unknown ACL which might grant other accounts access.
+  /bin/ls -lde "$p" | /usr/bin/awk 'NR>1 && $0 !~ /everyone deny delete$/ {bad=1} END {exit bad?1:0}'
+}
+mac_safe_existing() {
+  [[ ! -e "$1" && ! -L "$1" ]] || mac_owned_path "$1" "$2"
+}
+mac_ver_at_least() {
+  local v="$1" needed="$2" a b c x y z
+  [[ "$v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
+  a=${BASH_REMATCH[1]}; b=${BASH_REMATCH[2]}; c=${BASH_REMATCH[3]}
+  [[ "$needed" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
+  x=${BASH_REMATCH[1]}; y=${BASH_REMATCH[2]}; z=${BASH_REMATCH[3]}
+  (( 10#$a > 10#$x || (10#$a==10#$x && (10#$b>10#$y || (10#$b==10#$y && 10#$c>=10#$z))) ))
+}
+mac_clients() {
+  local app cli ver bundle
+  app_path=""
+  if [[ -f "$native_meta" ]];then app_path="$(mac_json app-path "$native_meta")" || return 1
+  elif [[ -f "$profile" ]];then app_path="$(mac_json app-path "$profile")" || return 1;fi
+  if app="$(find_app)"; then
+    bundle="${app%/Contents/MacOS/*}"
+    [[ "$bundle" != "$app" ]] || return 1
+    ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$bundle/Contents/Info.plist" 2>/dev/null)" || return 1
+    mac_ver_at_least "$ver" 2.37.0 || { mac_fail '请先将 Antigravity App 更新到 2.37.0 或更新版本。配置没有改动。'; return 1; }
+    app_path="$app"
+  elif [[ -n "$explicit" ]]; then mac_fail '未找到指定的官方 Antigravity App。配置没有改动。'; return 1; fi
+  cli_path=""
+  if cli="$(find_cli)"; then
+    ver="$("$cli" --version 2>/dev/null)" || return 1
+    mac_ver_at_least "$ver" 1.5.22 || { mac_fail '请先将 Antigravity CLI 更新到 1.5.22 或更新版本。配置没有改动。'; return 1; }
+    cli_path="$cli"
+  fi
+  if [[ "$action" = cli && -z "$cli_path" ]]; then mac_fail '未找到官方 CLI，请安装 agy 后重试。'; return 1; fi
+  [[ -n "$app_path" || -n "$cli_path" ]] || { mac_fail '请先安装新版 Antigravity App 或 CLI。配置没有改动。'; return 1; }
+}
+mac_not_running() {
+  if /usr/bin/pgrep -u "$(id -u)" -x Antigravity >/dev/null 2>&1 ||
+     /usr/bin/pgrep -u "$(id -u)" -x antigravity >/dev/null 2>&1 ||
+     /usr/bin/pgrep -u "$(id -u)" -x agy >/dev/null 2>&1; then
+    mac_fail '请彻底退出 Antigravity App（Cmd-Q）及正在运行的 agy 后再试。配置没有改动。'
+    return 1
+  fi
+}
+
+# JSON manipulation is pure data processing. All arguments are paths/modes or
+# fingerprints; key input is stdin. No file content or key is reported on error.
+mac_json() {
+  /usr/bin/osascript -l JavaScript -e '
+ObjC.import("Foundation");
+function run(argv) {
+  var mode=argv[0], own=function(o,k){return Object.prototype.hasOwnProperty.call(o,k);};
+  function obj(v){return v!==null&&typeof v==="object"&&!Array.isArray(v);}
+  function fail(){throw Error("配置文件内容无效或存在外来配置，未覆盖。");}
+  function text(p){var v=$.NSString.stringWithContentsOfFileEncodingError($(p),$.NSUTF8StringEncoding,null);if(!v||v.isNil())fail();return ObjC.unwrap(v);}
+  // JSON.parse alone accepts duplicate keys. Reject ambiguity before merging.
+  function strict(s) {
+    var p=0;
+    function ws(){while(p<s.length&&/\s/.test(s[p]))p++;}
+    function str(){var a=p++;while(p<s.length){var c=s[p++];if(c==="\\"){p++;continue;}if(c==="\"")return JSON.parse(s.slice(a,p));}fail();}
+    function value(){ws();var c=s[p];if(c==="{"){p++;ws();var seen=Object.create(null);if(s[p]==="}"){p++;return;}while(true){ws();if(s[p]!=="\"")fail();var k=str();if(own(seen,k))fail();seen[k]=true;ws();if(s[p++]!==":")fail();value();ws();if(s[p]==="}"){p++;return;}if(s[p++]!==",")fail();}}
+      if(c==="["){p++;ws();if(s[p]==="]"){p++;return;}while(true){value();ws();if(s[p]==="]"){p++;return;}if(s[p++]!==",")fail();}}
+      if(c==="\""){str();return;}var m=s.slice(p).match(/^(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/);if(!m)fail();p+=m[0].length;}
+    value();ws();if(p!==s.length)fail();var v=JSON.parse(s);if(!obj(v))fail();return v;
+  }
+  function read(p){return strict(text(p));}
+  function sorted(v){if(Array.isArray(v))return v.map(sorted);if(obj(v)){var o=Object.create(null);Object.keys(v).sort().forEach(function(k){o[k]=sorted(v[k]);});return o;}return v;}
+  function field(o,k){return own(o,k)?{present:true,value:o[k]}:{present:false};}
+  function validModel(v){return typeof v==="string"&&/^gemini-[a-z0-9][a-z0-9.-]*$/.test(v)&&!/image|embedding|audio|tts|live|robotics/.test(v);}
+  function nativeModels(c){if(own(c,"models")&&!obj(c.models))fail();return c.models||{};}
+  if(mode==="app-path"){var p=read(argv[1]);return typeof p.appPath==="string"?p.appPath:"";}
+  if(mode==="legacy-file"){var p=read(argv[1]);if(own(p,"gateway"))fail();return "ok";}
+  if(mode==="legacy-profile"){var p=read(argv[1]);if(Object.keys(p).some(function(k){return ["key","models","appPath","name"].indexOf(k)<0;})||!/^sk-[A-Za-z0-9_-]+$/.test(p.key)||!Array.isArray(p.models)||!p.models.length||!p.models.every(validModel))fail();return "ok";}
+  if(mode==="hash-input"){
+    var c=read(argv[1]),m=nativeModels(c);
+    return JSON.stringify(sorted({gateway:field(c,"gateway"),defaultModelId:field(m,"defaultModelId"),list:field(m,"list")}));
+  }
+  if(mode==="extract"){var p=read(argv[1]);return p[argv[2]]===null?"":JSON.stringify(p[argv[2]],null,2);}
+  if(mode==="stamp"){var p=read(argv[1]);p.fingerprint=argv[2];return JSON.stringify(p,null,2);}
+  var c=read(argv[1]),meta=read(argv[2]),fp=argv[3],existed=argv[4]==="1",hasMeta=argv[5]==="1",m=nativeModels(c);
+  // A foreign URL, header, CA or remote catalog must never be mixed with our key.
+  if(own(c,"caCertPath")||own(m,"listSource"))fail();
+  if(hasMeta){
+    if(meta.version!==1||!/^([0-9a-f]{64})$/.test(meta.fingerprint)||meta.fingerprint!==fp||!obj(meta.previous)||typeof meta.createdConfig!=="boolean"||typeof meta.createdModels!=="boolean"||!obj(c.gateway)||c.gateway.enabled!==true||c.gateway.url!==argv[6]||c.gateway.wireProtocol!=="genai"||!/^sk-[A-Za-z0-9_-]+$/.test(c.gateway.apiKey))fail();
+    ["defaultModelId","list"].forEach(function(k){var f=meta.previous[k];if(!obj(f)||typeof f.present!=="boolean"||(f.present&&!own(f,"value")))fail();});
+  } else if(own(c,"gateway"))fail();
+  if(mode==="status"){return hasMeta?"connected":"none";}
+  if(mode==="restore"){
+    if(!hasMeta)return JSON.stringify({config:c,meta:null,keepConfig:true});
+    delete c.gateway;
+    ["defaultModelId","list"].forEach(function(k){var old=meta.previous[k];if(old.present)m[k]=old.value;else delete m[k];});
+    if(meta.createdModels&&Object.keys(m).length===0)delete c.models;
+    return JSON.stringify({config:meta.createdConfig&&Object.keys(c).length===0?null:c,meta:null,keepConfig:false});
+  }
+  if(mode!=="connect")fail();
+  var input=ObjC.unwrap($.NSString.alloc.initWithDataEncoding($.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile,$.NSUTF8StringEncoding)).split("\n");
+  var key=input[0],ids=input[1].split(",");
+  if(!/^sk-[A-Za-z0-9_-]+$/.test(key)||!ids.length||!ids.every(validModel))fail();
+  if(!hasMeta){
+    // Only model options, never the original gateway or unrelated settings,
+    // enter the restore metadata. External gateway blocks are refused above.
+    if(own(m,"defaultModelId")&&(typeof m.defaultModelId!=="string"||!/^[-A-Za-z0-9._/]+$/.test(m.defaultModelId)))fail();
+    if(own(m,"list")&&(!Array.isArray(m.list)||m.list.some(function(v){return !obj(v)||Object.keys(v).some(function(k){return !/^(modelId|displayName|provider|maxTokens|maxOutputTokens|supportsImages|supportsPdf|supportsVideo|supportsThinking|thinkingBudget)$/.test(k)||["string","number","boolean"].indexOf(typeof v[k])<0;});})))fail();
+    meta={version:1,createdConfig:!existed,createdModels:!own(c,"models"),previous:{defaultModelId:field(m,"defaultModelId"),list:field(m,"list")}};
+  }
+  if(argv[7])meta.appPath=argv[7];
+  c.gateway={enabled:true,url:argv[6],apiKey:key,wireProtocol:"genai"};
+  m.defaultModelId=ids[0];m.list=ids.map(function(id){return {modelId:id};});c.models=m;
+  return JSON.stringify({config:c,meta:meta,keepConfig:false});
+}' "$@" 2>/dev/null || { mac_fail '配置文件无法读取或存在冲突，未覆盖。';return 1; }
+}
+mac_digest() { mac_json hash-input "$1" | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}'; }
+
+# A legacy file is ours only if all lines are the exact generated shape.
+# Do not source a file to identify it. Permit migration of an inherited
+# four-variable environment only when it exactly matches one owned legacy file.
+mac_legacy_env() {
+  local path="$1" kind="$2" line n=0 u="" k="" w="" m="" seenpath=0
+  [[ -e "$path" || -L "$path" ]] || return 0
+  mac_owned_path "$path" file || return 1
+  if [[ "$kind" = fish ]] && /usr/bin/diff -q "$path" <(printf '%s\n' '# UseGoodAI CLI PATH (no gateway settings)' 'fish_add_path --path "$HOME/.local/bin"') >/dev/null;then return 0;fi
+  [[ "$(head -n 1 "$path")" = "$cli_marker" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n+1)); [[ "$n" = 1 ]] && continue
+    if [[ "$kind" = fish ]]; then
+      case "$line" in
+        'set -gx AGY_LLM_GATEWAY_URL '*) [[ -z "$u" ]]||return 1;u="${line#set -gx AGY_LLM_GATEWAY_URL }";;
+        'set -gx AGY_LLM_GATEWAY_API_KEY '*) [[ -z "$k" ]]||return 1;k="${line#set -gx AGY_LLM_GATEWAY_API_KEY }";;
+        'set -gx AGY_LLM_GATEWAY_WIRE_PROTOCOL '*) [[ -z "$w" ]]||return 1;w="${line#set -gx AGY_LLM_GATEWAY_WIRE_PROTOCOL }";;
+        'set -gx AGY_LLM_GATEWAY_MODELS '*) [[ -z "$m" ]]||return 1;m="${line#set -gx AGY_LLM_GATEWAY_MODELS }";;
+        'fish_add_path --path "$HOME/.local/bin"') [[ "$seenpath" = 0 ]]||return 1;seenpath=1;;
+        *) return 1;;
+      esac
+    else
+      case "$line" in
+        'export AGY_LLM_GATEWAY_URL='*) [[ -z "$u" ]]||return 1;u="${line#export AGY_LLM_GATEWAY_URL=}";;
+        'export AGY_LLM_GATEWAY_API_KEY='*) [[ -z "$k" ]]||return 1;k="${line#export AGY_LLM_GATEWAY_API_KEY=}";;
+        'export AGY_LLM_GATEWAY_WIRE_PROTOCOL='*) [[ -z "$w" ]]||return 1;w="${line#export AGY_LLM_GATEWAY_WIRE_PROTOCOL=}";;
+        'export AGY_LLM_GATEWAY_MODELS='*) [[ -z "$m" ]]||return 1;m="${line#export AGY_LLM_GATEWAY_MODELS=}";;
+        'export PATH="$HOME/.local/bin:$PATH"') [[ "$seenpath" = 0 ]]||return 1;seenpath=1;;
+        *) return 1;;
+      esac
+    fi
+  done < "$path"
+  [[ "$u" = "$BASE_URL" && "$k" =~ ^sk-[A-Za-z0-9_-]+$ && "$w" = genai && "$m" =~ ^gemini-[a-z0-9.,-]+$ ]] || return 1
+  if [[ "${AGY_LLM_GATEWAY_URL:-}" = "$u" && "${AGY_LLM_GATEWAY_API_KEY:-}" = "$k" && "${AGY_LLM_GATEWAY_WIRE_PROTOCOL:-}" = "$w" && "${AGY_LLM_GATEWAY_MODELS:-}" = "$m" ]]; then mac_legacy_match=1; fi
+  if [[ "$seenpath" = 1 ]]; then
+    if [[ "$kind" = fish ]];then mac_keep_fish_path=1;else mac_keep_path=1;fi
+  fi
+  mac_legacy_files+=("$path")
+}
+mac_preflight() {
+  local p rc n val
+  [[ -z "${GEMINI_HOME:-}" ]] || { mac_fail '检测到自定义 GEMINI_HOME，未覆盖。'; return 1; }
+  for p in "$HOME/.gemini" "$HOME/.gemini/config" "$HOME/Library/Application Support/UseGoodAI" "$profile_dir"; do
+    mac_safe_existing "$p" dir || { mac_fail '配置目录所有者、链接或权限不安全，未改动。'; return 1; }
+  done
+  for p in "$native_config" "$native_meta" "$profile"; do
+    mac_safe_existing "$p" file || { mac_fail '配置文件所有者、链接或权限不安全，未改动。'; return 1; }
+  done
+  if [[ -e "$native_meta" ]]; then
+    [[ "$(/usr/bin/stat -f '%Lp' "$native_meta")" = 600 && -f "$native_config" && "$(/usr/bin/stat -f '%Lp' "$native_config")" = 600 ]] || { mac_fail '受管配置缺失或权限不是 600，请先检查配置。'; return 1; }
+  fi
+  if [[ -e '/Library/Application Support/Antigravity/admin_settings.json' || -L '/Library/Application Support/Antigravity/admin_settings.json' ]]; then
+    mac_fail '检测到管理员 Antigravity 配置，未覆盖。';return 1
+  fi
+  if [[ -e "$HOME/.antigravity/settings.json" || -L "$HOME/.antigravity/settings.json" ]]; then
+    mac_json legacy-file "$HOME/.antigravity/settings.json" >/dev/null 2>&1 || { mac_fail '检测到旧版或外部用户网关配置，未覆盖。';return 1; }
+  fi
+  mac_legacy_files=(); mac_rc_files=(); mac_legacy_match=0;mac_keep_path=0;mac_keep_fish_path=0
+  if [[ -f "$profile" ]]; then
+    mac_json legacy-profile "$profile" >/dev/null 2>&1 || { mac_fail '原助手接入记录无法识别，未改动。';return 1; }
+    mac_legacy_files+=("$profile")
+  fi
+  mac_legacy_env "$cli_env" bash && mac_legacy_env "$cli_fish" fish || { mac_fail '原 CLI 配置存在外部修改，未覆盖。';return 1; }
+  for rc in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile" "${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zprofile" "${ZDOTDIR:-$HOME}/.zshenv" "${ZDOTDIR:-$HOME}/.zlogin" "${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"; do
+    [[ -f "$rc" ]] || continue
+    if /usr/bin/grep -q 'AGY_LLM_GATEWAY_' "$rc"; then mac_fail "检测到外来终端网关设置：$rc。未改动。";return 1; fi
+    if /usr/bin/grep -Fxq -- "$cli_hook" "$rc"; then
+      mac_owned_path "$rc" file || { mac_fail '原终端配置文件权限或链接不安全，未改动。';return 1; }
+      mac_rc_files+=("$rc")
+    fi
+  done
+  for n in $(compgen -e); do
+    case "$n" in
+      AGY_LLM_GATEWAY_URL|AGY_LLM_GATEWAY_API_KEY|AGY_LLM_GATEWAY_WIRE_PROTOCOL|AGY_LLM_GATEWAY_MODELS)
+        [[ "$mac_legacy_match" = 1 ]] || { mac_fail "当前终端有外来 $n，未覆盖。";return 1; };;
+      AGY_LLM_GATEWAY_*) mac_fail "当前终端有外来 $n，未覆盖。";return 1;;
+    esac
+  done
+  for n in URL API_KEY WIRE_PROTOCOL MODELS CA_CERT HEADERS PROXY_URL ROUTE_WEB_FETCH; do
+    val="$(/bin/launchctl getenv "AGY_LLM_GATEWAY_$n" 2>/dev/null || true)"
+    [[ -z "$val" ]] || { mac_fail "当前图形会话有外来 AGY_LLM_GATEWAY_$n，未覆盖。";return 1; }
+  done
+}
+
+# Small multi-file transaction. Staged copies live in a private, short-lived
+# directory; no persistent key backup. Each write uses same-directory rename,
+# compare-before-write, and verified rollback of our own completed changes.
+mac_tx_add() {
+  local path="$1" i
+  for i in "${!tx_paths[@]}"; do [[ "${tx_paths[i]}" != "$path" ]] || { tx_index="$i";return; }; done
+  i=${#tx_paths[@]};tx_index="$i";tx_paths[i]="$path";tx_kind[i]=keep
+  if [[ -e "$path" || -L "$path" ]]; then
+    mac_owned_path "$path" file || return 1
+    /bin/cp -p "$path" "$txn/old.$i" || return 1
+    tx_exists[i]=1;tx_mode[i]="$(/usr/bin/stat -f '%Lp' "$path")"
+  else tx_exists[i]=0;tx_mode[i]=600; fi
+}
+mac_tx_same() {
+  local i="$1" path="${tx_paths[$1]}"
+  if [[ "${tx_exists[i]}" = 1 ]]; then
+    mac_owned_path "$path" file && [[ "$(/usr/bin/stat -f '%Lp' "$path")" = "${tx_mode[i]}" ]] && /usr/bin/cmp -s "$path" "$txn/old.$i"
+  else [[ ! -e "$path" && ! -L "$path" ]]; fi
+}
+mac_tx_write() {
+  local path="$1" source="$2" mode="$3" tmp
+  mac_owned_path "$(dirname "$path")" dir || return 1
+  tmp="$(mktemp "$(dirname "$path")/.usegoodai-agy.XXXXXX")" || return 1
+  if /bin/cp "$source" "$tmp" && chmod "$mode" "$tmp" && /bin/mv -f "$tmp" "$path"; then return 0; fi
+  /bin/rm -f "$tmp";return 1
+}
+mac_tx_rollback() {
+  local i path ok=0
+  for ((i=${#tx_done[@]}-1;i>=0;i--)); do
+    local j="${tx_done[i]}";path="${tx_paths[j]}"
+    if [[ "${tx_kind[j]}" = delete ]]; then [[ ! -e "$path" && ! -L "$path" ]] || { ok=1;continue; }
+    else /usr/bin/cmp -s "$path" "$txn/new.$j" || { ok=1;continue; };fi
+    if [[ "${tx_exists[j]}" = 1 ]]; then mac_tx_write "$path" "$txn/old.$j" "${tx_mode[j]}" || ok=1
+    else /bin/rm -f "$path" || ok=1;fi
+  done
+  return "$ok"
+}
+mac_tx_cleanup() {
+  local code=$? f
+  set +e
+  if [[ "$tx_success" != 1 && "${#tx_done[@]}" -gt 0 ]]; then
+    if ! mac_tx_rollback; then
+      printf '配置回退未完成；私有恢复资料保留：%s。请联系支持。\n' "$txn" >&2
+      trap - EXIT;exit 1
+    fi
+  fi
+  for f in "$txn"/*; do [[ ! -e "$f" ]] || /bin/rm -f "$f";done
+  /bin/rmdir "$txn"
+  /bin/rm -f "$lockdir/pid";/bin/rmdir "$lockdir"
+  return "$code"
+}
+mac_tx_commit() {
+  local i path
+  for i in "${!tx_paths[@]}"; do mac_tx_same "$i" || return 1;done
+  mac_not_running || return 1
+  for i in "${!tx_paths[@]}"; do
+    path="${tx_paths[i]}";[[ "${tx_kind[i]}" != keep ]] || continue
+    mac_tx_same "$i" || return 1
+    if [[ "${tx_kind[i]}" = delete ]]; then /bin/rm -f "$path" || return 1
+    else mac_tx_write "$path" "$txn/new.$i" "${tx_target_mode[i]}" || return 1;fi
+    tx_done+=("$i")
+  done
+  for i in "${tx_done[@]}"; do
+    path="${tx_paths[i]}"
+    if [[ "${tx_kind[i]}" = delete ]]; then [[ ! -e "$path" && ! -L "$path" ]] || return 1
+    else [[ "$(/usr/bin/stat -f '%Lp' "$path")" = "${tx_target_mode[i]}" ]] && /usr/bin/cmp -s "$path" "$txn/new.$i" || return 1;fi
+  done
+  tx_success=1
+}
+mac_lock() {
+  mkdir -p "$profile_dir" "$HOME/.gemini/config"
+  mac_owned_path "$profile_dir" dir && mac_owned_path "$HOME/.gemini/config" dir || return 1
+  lockdir="$profile_dir/native.lock"
+  if ! mkdir "$lockdir" 2>/dev/null; then
+    local pid=""
+    if mac_owned_path "$lockdir" dir && mac_owned_path "$lockdir/pid" file; then
+      pid="$(cat "$lockdir/pid")"
+      if [[ "$pid" =~ ^[1-9][0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null; then
+        local orphan
+        for orphan in "$profile_dir"/.native-transaction.*; do
+          [[ ! -e "$orphan" ]] || { mac_fail '检测到未完成的配置事务，请联系支持。';return 1; }
+        done
+        /bin/rm -f "$lockdir/pid"; /bin/rmdir "$lockdir" || return 1;mkdir "$lockdir" 2>/dev/null || return 1
+      else return 1;fi
+    else return 1;fi
+  fi
+  printf '%s\n' "$$" > "$lockdir/pid"
+}
+mac_native_main() {
+  local native_config="$HOME/.gemini/config/config.json" native_meta="$profile_dir/native.json"
+  local mac_legacy_files mac_rc_files mac_legacy_match mac_keep_path mac_keep_fish_path
+  local app_path="" cli_path="" key="" models="" response="" state fp p i plan status config_file meta_file
+  # EXIT cleanup runs after this function returns, so transaction state is
+  # process-local (not dynamically scoped locals). Bash 3.2 treats empty
+  # arrays as unset under nounset.
+  set +u
+  tx_paths=(); tx_exists=(); tx_mode=(); tx_kind=(); tx_target_mode=(); tx_done=(); tx_index=0; tx_success=0
+  lockdir=""; txn=""
+  local from_bridge="${from_assistant:-0}"
+  case "$action" in
+    menu)
+      printf 'Antigravity App / CLI：1. 接入/换 Key  2. 打开  3. 恢复官方登录\n请输入数字：'
+      local choice;IFS= read -r choice || return 1
+      case "$choice" in 1) action=connect;;2) action=open;;3) action=restore;;*) return 0;;esac;;
+    cli-restore) action=restore;;
+  esac
+  mac_preflight || return 1
+  if [[ "$action" = connect || "$action" = cli ]]; then mac_clients && mac_not_running || return 1; fi
+  if [[ "$action" = restore ]]; then mac_not_running || return 1; fi
+  # Read-only status does not create user files. /dev/null is not JSON, so
+  # empty snapshots remain private in the short-lived test/transaction area.
+  umask 077
+  if [[ "$action" = status || "$action" = open ]]; then
+    txn="$(mktemp -d "${TMPDIR:-/tmp}/usegoodai-agy-status.XXXXXX")"
+    trap 'for x in "$txn"/*;do [[ ! -e "$x" ]]||/bin/rm -f "$x";done;/bin/rmdir "$txn"' EXIT
+    config_file="$txn/config";meta_file="$txn/meta"
+    [[ ! -f "$native_config" ]] && printf '{}\n' > "$config_file" || /bin/cp "$native_config" "$config_file"
+    [[ ! -f "$native_meta" ]] && printf '{}\n' > "$meta_file" || /bin/cp "$native_meta" "$meta_file"
+    local exists=0 managed=0;[[ ! -f "$native_config" ]] || exists=1;[[ ! -f "$native_meta" ]] || managed=1
+    fp="$(mac_digest "$config_file")" || return 1
+    state="$(mac_json status "$config_file" "$meta_file" "$fp" "$exists" "$managed" "$BASE_URL")" || return 1
+    if [[ "$state" = connected ]]; then
+      if [[ "${#mac_legacy_files[@]}" -gt 0 || "${#mac_rc_files[@]}" -gt 0 ]]; then mac_fail '存在旧助手配置，请重新接入一次以完成迁移。';return 1;fi
+      if [[ "$action" = status ]]; then echo '已保存 UseGoodAI Antigravity App / CLI 配置。';return 0;fi
+      mac_clients || return 1
+      [[ -n "$app_path" ]] || { mac_fail 'App 未安装，CLI 可直接运行 agy。';return 1;}
+      /usr/bin/open -a "${app_path%/Contents/MacOS/*}" || return 1
+      echo '已请求从正常系统入口打开 Antigravity。新建对话发送“测试”。';return 0
+    fi
+    if [[ "${#mac_legacy_files[@]}" -gt 0 || "${#mac_rc_files[@]}" -gt 0 ]]; then echo '检测到旧版接入，请重新接入一次。';else echo '尚未接入 UseGoodAI';fi
+    [[ "$action" = status ]];return
+  fi
+  if [[ "$action" = connect || "$action" = cli ]]; then
+    if [[ "$from_bridge" = 1 ]]; then IFS= read -r key || return 1
+    elif [[ -n "${USEGOODAI_KEY:-}" ]]; then key="$USEGOODAI_KEY";unset USEGOODAI_KEY
+    else
+      if ! { exec 3</dev/tty; } 2>/dev/null; then mac_fail '请在终端运行接入命令并输入 Key。';return 1;fi
+      printf '请输入 Gemini 分组 API Key：' >&2
+      IFS= read -rs -u 3 key || return 1;printf '\n' >&2
+    fi
+    [[ "$key" =~ ^sk-[A-Za-z0-9_-]+$ ]] || { mac_fail '请粘贴完整的 UseGoodAI 密钥，配置没有改动。';return 1; }
+    response="$(mktemp "${TMPDIR:-/tmp}/usegoodai-agy-models.XXXXXX")"
+    local http_code
+    if ! http_code="$(printf 'Authorization: Bearer %s\n' "$key" | curl -q -sS --max-time 10 -H @- -H 'Accept: application/json' -o "$response" -w '%{http_code}' "$BASE_URL/v1beta/models")"; then /bin/rm -f "$response";mac_fail '无法连接 UseGoodAI 查询 Gemini 模型，配置没有改动。';return 1;fi
+    if [[ "$http_code" != 200 ]]; then /bin/rm -f "$response";mac_fail "Gemini 分组密钥或模型查询未通过（HTTP $http_code），配置没有改动。";return 1;fi
+    models="$(json_tool models < "$response")" || { /bin/rm -f "$response";mac_fail '模型列表返回异常，配置没有改动。';return 1; }
+    /bin/rm -f "$response"
+  fi
+  mac_lock || { mac_fail '另一个接入操作正在进行或旧锁需检查，请稍后重试。';return 1; }
+  txn="$(mktemp -d "$profile_dir/.native-transaction.XXXXXX")" || { /bin/rm -f "$lockdir/pid";/bin/rmdir "$lockdir";return 1; }
+  trap 'mac_tx_cleanup' EXIT
+  trap 'exit 130' INT TERM HUP
+  mac_preflight && mac_not_running || return 1
+  mac_tx_add "$native_config" || return 1;local ci="$tx_index"
+  mac_tx_add "$native_meta" || return 1;local mi="$tx_index"
+  config_file="$txn/config-input";meta_file="$txn/meta-input"
+  if [[ "${tx_exists[ci]}" = 1 ]];then /bin/cp "$txn/old.$ci" "$config_file";else printf '{}\n' > "$config_file";fi
+  if [[ "${tx_exists[mi]}" = 1 ]];then /bin/cp "$txn/old.$mi" "$meta_file";else printf '{}\n' > "$meta_file";fi
+  fp="$(mac_digest "$config_file")" || return 1
+  plan="$txn/plan"
+  local mode="$action";[[ "$mode" != cli ]]||mode=connect
+  if [[ "$mode" = connect ]]; then
+    printf '%s\n%s\n' "$key" "$models" | mac_json connect "$config_file" "$meta_file" "$fp" "${tx_exists[ci]}" "${tx_exists[mi]}" "$BASE_URL" "$app_path" > "$plan" || return 1
+  else
+    mac_json restore "$config_file" "$meta_file" "$fp" "${tx_exists[ci]}" "${tx_exists[mi]}" "$BASE_URL" > "$plan" || return 1
+  fi
+  if [[ "$mode" = connect || "${tx_exists[mi]}" = 1 ]]; then
+    mac_json extract "$plan" config > "$txn/new.$ci" || return 1
+    if /usr/bin/grep -q '[^[:space:]]' "$txn/new.$ci";then tx_kind[ci]=write;tx_target_mode[ci]=600;else tx_kind[ci]=delete;fi
+    if [[ "$mode" = connect ]];then
+      mac_json extract "$plan" meta > "$txn/meta-before-stamp" || return 1
+      fp="$(mac_digest "$txn/new.$ci")" || return 1
+      mac_json stamp "$txn/meta-before-stamp" "$fp" > "$txn/new.$mi" || return 1
+      tx_kind[mi]=write;tx_target_mode[mi]=600
+    else tx_kind[mi]=delete;fi
+  fi
+  for p in "${mac_legacy_files[@]}"; do
+    mac_tx_add "$p" || return 1
+    if [[ "$p" = "$cli_fish" && "$mac_keep_fish_path" = 1 ]];then
+      # Preserve only the existing PATH setup, not gateway credentials.
+      printf '%s\n' '# UseGoodAI CLI PATH (no gateway settings)' 'fish_add_path --path "$HOME/.local/bin"' > "$txn/new.$tx_index"
+      tx_kind[tx_index]=write;tx_target_mode[tx_index]=600
+    else tx_kind[tx_index]=delete;fi
+  done
+  for p in "${mac_rc_files[@]}"; do
+    mac_tx_add "$p" || return 1;i="$tx_index"
+    /usr/bin/grep -Fxv -- "$cli_hook" "$txn/old.$i" > "$txn/new.$i" || [[ $? = 1 ]] || return 1
+    if [[ "$mac_keep_path" = 1 ]] && ! /usr/bin/grep -Fxq 'export PATH="$HOME/.local/bin:$PATH"' "$txn/new.$i";then
+      printf '\n%s\n' 'export PATH="$HOME/.local/bin:$PATH"' >> "$txn/new.$i"
+    fi
+    tx_kind[i]=write;tx_target_mode[i]="${tx_mode[i]}"
+  done
+  mac_preflight || return 1
+  mac_tx_commit || { mac_fail '接入配置写入失败或被其他程序修改，正在回退。';return 1; }
+  if [[ "$mode" = restore ]]; then
+    echo '已恢复接入前设置。请完全退出 App 和整个终端，再从原入口打开。'
+  else
+    echo '已保存 UseGoodAI Antigravity App / CLI 配置。App 和 CLI 共用一次接入。'
+    # A legacy parent shell may still hold old values; do not inject them.
+    unset AGY_LLM_GATEWAY_URL AGY_LLM_GATEWAY_API_KEY AGY_LLM_GATEWAY_WIRE_PROTOCOL AGY_LLM_GATEWAY_MODELS
+    echo '请关闭整个终端程序再运行 agy；App 从原入口打开，新建对话发送“测试”。'
+  fi
+}
+
+if [[ "$system" = Darwin ]]; then
+  mac_native_main
+  exit $?
+fi
 
 load_profile() {
   local data

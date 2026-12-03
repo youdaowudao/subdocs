@@ -1,0 +1,457 @@
+//go:build darwin
+
+package connect
+
+// Actual Mac candidate command/normal-entry integration using a synthetic local gateway.
+// The actual App and CLI must read the same synthetic per-user file;
+// no gateway settings are passed in session or process environment.
+import (
+	"context"
+	"encoding/json"
+
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestAntigravityMacNativeProduct(t *testing.T) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("AGY_MAC_NATIVE_PRODUCT") != "1" {
+		t.Skip("disposable macOS session only")
+	}
+	app, cli, ev := os.Getenv("AGY_TEST_APP"), os.Getenv("AGY_TEST_CLI"), os.Getenv("AGY_TEST_EVIDENCE")
+	if app == "" || cli == "" || ev == "" {
+		t.Fatal("missing fixture")
+	}
+	if err := os.MkdirAll(ev, 0700); err != nil {
+		t.Fatal(err)
+	}
+	uid, err := exec.Command("id", "-u").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	console, err := exec.Command("stat", "-f", "%u", "/dev/console").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(uid)) != strings.TrimSpace(string(console)) {
+		t.Fatal("runner is not the current graphical account")
+	}
+	manager, _ := exec.Command("launchctl", "managername").Output()
+	t.Logf("current user matches console, manager %s", strings.TrimSpace(string(manager)))
+	for _, p := range []string{filepath.Join(os.Getenv("HOME"), ".antigravity", "settings.json"), "/Library/Application Support/Antigravity/admin_settings.json"} {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Fatalf("refusing existing gateway configuration %s", p)
+		}
+	}
+	const key = "sk-synthetic-mac-native-file"
+	const rotatedKey = "sk-synthetic-mac-native-rotated"
+	token := fmt.Sprint(time.Now().UnixNano() % 100000000)
+	var mu sync.Mutex
+	var requests []string
+	var seen = map[string]string{}
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		label := ""
+		if r.Header.Get("Authorization") == "Bearer "+key {
+			label = "first"
+		}
+		if r.Header.Get("Authorization") == "Bearer "+rotatedKey {
+			label = "rotated"
+		}
+		ok := label != ""
+		mu.Lock()
+		requests = append(requests, fmt.Sprintf("%s %s fixture=%s", r.Method, r.URL.Path, label))
+		mu.Unlock()
+		if !ok {
+			w.WriteHeader(401)
+			return
+		}
+		if r.Method == "GET" && r.URL.Path == "/v1beta/models" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"models": []map[string]string{{"name": "models/gemini-3.8-flash"}}})
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/v1beta:") {
+			_, _ = w.Write([]byte("{}"))
+			return
+		}
+		if r.Method != "POST" || !strings.HasSuffix(r.URL.Path, ":streamGenerateContent") {
+			w.WriteHeader(404)
+			return
+		}
+		var b map[string]json.RawMessage
+		if json.NewDecoder(r.Body).Decode(&b) != nil || b["contents"] == nil || b["tools"] == nil {
+			w.WriteHeader(400)
+			return
+		}
+		fixture := ""
+		for _, name := range []string{"app1", "app2", "cli", "rotated", "app-rotated"} {
+			if strings.Contains(string(b["contents"]), "test-"+name+"-"+token) {
+				fixture = name
+			}
+		}
+		if fixture == "" {
+			w.WriteHeader(400)
+			return
+		}
+		mu.Lock()
+		seen[fixture] = label
+		requests = append(requests, "native prompt matched "+fixture)
+		mu.Unlock()
+		reply := "UseGoodAI reply " + fixture + " " + token
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":%q}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":12,\"candidatesTokenCount\":8,\"totalTokenCount\":20}}\n\n", reply)
+	}))
+	defer gateway.Close()
+	defer func() {
+		mu.Lock()
+		defer mu.Unlock()
+		_ = os.WriteFile(filepath.Join(ev, "requests.txt"), []byte(strings.Join(requests, "\n")+"\n"), 0600)
+	}()
+	dir := t.TempDir()
+	// The only candidate input is the newly identified shared per-user
+	// configuration. Refuse a real preexisting file on the disposable VM.
+	for _, name := range []string{"AGY_LLM_GATEWAY_URL", "AGY_LLM_GATEWAY_API_KEY", "AGY_LLM_GATEWAY_WIRE_PROTOCOL", "AGY_LLM_GATEWAY_MODELS", "AGY_LLM_GATEWAY_CA_CERT"} {
+		out, _ := exec.Command("launchctl", "getenv", name).Output()
+		if strings.TrimSpace(string(out)) != "" || os.Getenv(name) != "" {
+			t.Fatal("unexpected inherited gateway configuration: " + name)
+		}
+	}
+	user := filepath.Join(os.Getenv("HOME"), ".gemini", "config", "config.json")
+	if _, err := os.Lstat(user); !os.IsNotExist(err) {
+		t.Fatal("refusing existing shared user file")
+	}
+	if err := os.MkdirAll(filepath.Dir(user), 0700); err != nil {
+		t.Fatal(err)
+	}
+	baseline := map[string]any{"userSettings": map[string]any{"enableAdc": false}, "plugins": map[string]any{}, "useGoodAISyntheticProbe": "retain-this-unrelated-field"}
+	baselineBytes, _ := json.MarshalIndent(baseline, "", "  ")
+	if err := os.WriteFile(user, baselineBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	profile := filepath.Join(os.Getenv("HOME"), "Library/Application Support/UseGoodAI/Antigravity")
+	if _, err := os.Lstat(profile); !os.IsNotExist(err) {
+		t.Fatal("existing assistant profile")
+	}
+	defer os.Remove(user)
+	// The bundled script is the same as the published script, with only the
+	// fixed endpoint changed to the disposable local mock in this fixture.
+	actual := os.Getenv("AGY_TEST_ASSISTANT")
+	if actual == "" {
+		t.Fatal("missing built assistant")
+	}
+	source := filepath.Join(filepath.Dir(actual), "..", "Resources", "antigravity.sh")
+	scriptBytes, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(scriptBytes), `BASE_URL="https://api.usegoodai.com"`) != 1 {
+		t.Fatal("unexpected endpoint declaration")
+	}
+	scriptBytes = []byte(strings.Replace(string(scriptBytes), `BASE_URL="https://api.usegoodai.com"`, `BASE_URL="`+gateway.URL+`"`, 1))
+	if err = os.WriteFile(source, scriptBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Sign the separate test fixture after changing only the mock endpoint.
+	if o, e := exec.Command("codesign", "--force", "--deep", "--sign", "-", filepath.Clean(filepath.Join(filepath.Dir(actual), "..", ".."))).CombinedOutput(); e != nil {
+		t.Fatalf("fixture signing: %v %s", e, o)
+	}
+	// Test the real executable's command bridge as well as the direct Shell.
+	invoke := func(bridge bool, k string, action string, want bool, extraEnv ...string) {
+		t.Helper()
+		var cmd *exec.Cmd
+		if bridge {
+			cmd = exec.Command(actual, "--antigravity", action)
+		} else {
+			cmd = exec.Command("/bin/bash", source, action)
+			if action == "connect" {
+				cmd.Args = append(cmd.Args, "--from-assistant")
+			}
+		}
+		cmd.Stdin = strings.NewReader(k + "\n")
+		cmd.Env = append(os.Environ(), extraEnv...)
+		out, err := cmd.CombinedOutput()
+		out = []byte(strings.ReplaceAll(strings.ReplaceAll(string(out), key, "[fixture]"), rotatedKey, "[fixture]"))
+		t.Logf("candidate command %s bridge=%v: %s", action, bridge, out)
+		if (err == nil) != want {
+			t.Fatalf("unexpected candidate command result: %v", err)
+		}
+	}
+	// Invalid and external mixed credentials must leave baseline untouched.
+	invoke(true, "sk-synthetic-rejected", "connect", false)
+	if out, _ := os.ReadFile(user); string(out) != string(baselineBytes) {
+		t.Fatal("invalid key changed configuration")
+	}
+	invoke(false, key, "connect", false, "AGY_LLM_GATEWAY_URL=http://127.0.0.1:1")
+	if out, _ := os.ReadFile(user); string(out) != string(baselineBytes) {
+		t.Fatal("foreign URL changed configuration")
+	}
+	// Existing old managed files must be migrated, not retained as duplicate keys.
+	if err := os.MkdirAll(profile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	oldProfile := filepath.Join(profile, "connection.json")
+	oldData, _ := json.Marshal(map[string]any{"key": key, "models": []string{"gemini-3.8-flash"}, "appPath": app + "/Contents/MacOS/Antigravity"})
+	if err := os.WriteFile(oldProfile, oldData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(profile, "cli.env")
+	if err := os.WriteFile(legacy, []byte("# UseGoodAI Antigravity CLI\nexport AGY_LLM_GATEWAY_URL="+gateway.URL+"\nexport AGY_LLM_GATEWAY_API_KEY="+key+"\nexport AGY_LLM_GATEWAY_WIRE_PROTOCOL=genai\nexport AGY_LLM_GATEWAY_MODELS=gemini-3.8-flash\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	writeConfig := func(k string) {
+		if k == "" {
+			invoke(true, "", "restore", true)
+			return
+		}
+		calls++
+		invoke(calls == 1, k, "connect", true)
+		invoke(calls != 1, "", "status", true)
+		for _, p := range []string{oldProfile, legacy} {
+			if _, err := os.Lstat(p); !os.IsNotExist(err) {
+				t.Fatal("legacy credential copy retained")
+			}
+		}
+		meta, err := os.ReadFile(filepath.Join(profile, "native.json"))
+		if err != nil || strings.Contains(string(meta), key) || strings.Contains(string(meta), rotatedKey) {
+			t.Fatal("metadata leaked key or missing")
+		}
+	}
+	writeConfig(key)
+	t.Log("Candidate wrote 0600 shared native configuration; no gateway environment or machine policy")
+	inspectConfig := func(label, expected string) {
+		info, err := os.Stat(user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var current map[string]any
+		if json.Unmarshal(data, &current) != nil {
+			t.Fatal("native file became invalid")
+		}
+		g, ok := current["gateway"].(map[string]any)
+		matched := ok && g["apiKey"] == expected && g["url"] == gateway.URL && g["wireProtocol"] == "genai"
+		otherUID, otherErr := exec.Command("sudo", "-u", "nobody", "id", "-u").Output()
+		otherVerified := otherErr == nil && strings.TrimSpace(string(otherUID)) != strings.TrimSpace(string(uid))
+		checked := map[string]any{"privateMode": info.Mode().Perm() == 0600, "gatewayMatched": matched, "unrelatedMarkerRetained": current["useGoodAISyntheticProbe"] == "retain-this-unrelated-field", "otherIdentityVerified": otherVerified, "otherOrdinaryIdentityCannotRead": otherVerified && exec.Command("sudo", "-u", "nobody", "test", "-r", user).Run() != nil}
+		encoded, _ := json.MarshalIndent(checked, "", "  ")
+		_ = os.WriteFile(filepath.Join(ev, label+"-config-readback.json"), encoded, 0600)
+		if info.Mode().Perm() != 0600 || !matched || current["useGoodAISyntheticProbe"] != baseline["useGoodAISyntheticProbe"] || !reflect.DeepEqual(current["plugins"], baseline["plugins"]) || !reflect.DeepEqual(current["userSettings"], baseline["userSettings"]) {
+			t.Error("native App or CLI changed credential file protection/data", label)
+		}
+	}
+	inspectConfig("initial", key)
+
+	apple := func(script string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return exec.CommandContext(ctx, "osascript", "-e", script).CombinedOutput()
+	}
+	shot := func(name string) {
+		if err := exec.Command("/usr/sbin/screencapture", "-x", filepath.Join(ev, name+".png")).Run(); err != nil {
+			t.Error("actual screen capture", name, err)
+		}
+	}
+	waitSeen := func(name string, expected string, timeout time.Duration) bool {
+		until := time.Now().Add(timeout)
+		for time.Now().Before(until) {
+			mu.Lock()
+			b := seen[name] == expected
+			mu.Unlock()
+			if b {
+				return true
+			}
+			time.Sleep(time.Second)
+		}
+		return false
+	}
+	quitApp := func() {
+		if exec.Command("pgrep", "-x", "Antigravity").Run() != nil {
+			return
+		}
+		_, _ = apple(`tell application "Antigravity" to quit`)
+		for i := 0; i < 15; i++ {
+			if exec.Command("pgrep", "-x", "Antigravity").Run() != nil {
+				return
+			}
+			time.Sleep(time.Second)
+		}
+	}
+	if exec.Command("pgrep", "-x", "Antigravity").Run() == nil {
+		t.Fatal("refusing existing App process")
+	}
+	defer quitApp()
+	for i := 1; i <= 2; i++ {
+		name := fmt.Sprintf("app%d", i)
+		if i == 1 {
+			if err := exec.Command("open", "-a", app).Run(); err != nil {
+				t.Error(err)
+				break
+			}
+		} else {
+			if out, err := apple(fmt.Sprintf(`tell application "Finder" to open (POSIX file %q as alias)`, app)); err != nil {
+				t.Errorf("Finder normal open not verified: %v %s", err, out)
+				break
+			}
+		}
+		time.Sleep(25 * time.Second)
+		out, err := apple(`tell application "System Events" to tell process "Antigravity" to set frontmost to true`)
+		if err != nil {
+			t.Errorf("normal UI unavailable: %v %s", err, out)
+			shot(name + "-unavailable")
+			break
+		}
+		front, err := apple(`tell application "System Events" to get name of first application process whose frontmost is true`)
+		if err != nil || strings.TrimSpace(string(front)) != "Antigravity" {
+			t.Error("actual App not foreground")
+			shot(name + "-unavailable")
+			break
+		}
+		shot(name + "-before")
+		out, err = apple(fmt.Sprintf("tell application \"System Events\"\n tell process \"Antigravity\"\n keystroke %q\n key code 36\n end tell\nend tell", "test-"+name+"-"+token))
+		if err != nil {
+			t.Errorf("normal GUI input unavailable: %v %s", err, out)
+			break
+		}
+		if !waitSeen(name, "first", 50*time.Second) {
+			t.Error("no native request from normal entry", name)
+			shot(name + "-no-reply")
+			quitApp()
+			break
+		}
+		time.Sleep(5 * time.Second)
+		shot(name + "-reply")
+		quitApp()
+		if exec.Command("pgrep", "-x", "Antigravity").Run() == nil {
+			t.Error("App did not normally quit")
+			break
+		}
+		inspectConfig(name, key)
+		t.Log("native request through normal App entry " + name)
+	}
+	// Start Terminal after the session configuration, without injecting gateway
+	// variables into the command or altering shell start files.
+	if exec.Command("pgrep", "-x", "Terminal").Run() == nil {
+		t.Error("preexisting Terminal prevents independent new-process verification")
+		return
+	}
+	terminalOut := filepath.Join(ev, "cli-output.txt")
+	terminalCode := filepath.Join(ev, "cli-code.txt")
+	quote := func(v string) string { return "'" + strings.ReplaceAll(v, "'", "'\\''") + "'" }
+	// Opening a normal executable .command document starts Terminal via
+	// LaunchServices, not via AppleEvents automation of Terminal. No gateway
+	// values are passed to this shell. It is a disposable test artifact.
+	script := filepath.Join(dir, "mac-session-cli.command")
+	contents := "#!/bin/zsh -l\n" + quote(cli) + " --print-timeout 30s -p " + quote("test-cli-"+token) + " >" + quote(terminalOut) + " 2>&1\n" +
+		"result=$?\ncat " + quote(terminalOut) + "\nprintf '%s\\n' \"$result\" >" + quote(terminalCode) + "\n"
+	if err := os.WriteFile(script, []byte(contents), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("open", "-a", "Terminal", script).Run(); err != nil {
+		t.Errorf("normal Terminal document open: %v", err)
+		shot("cli-unavailable")
+		return
+	}
+
+	for i := 0; i < 55; i++ {
+		if _, err := os.Stat(terminalCode); err == nil {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	data, _ := os.ReadFile(terminalOut)
+	code, _ := os.ReadFile(terminalCode)
+	if strings.TrimSpace(string(code)) != "0" || !strings.Contains(string(data), "UseGoodAI reply cli "+token) || !waitSeen("cli", "first", time.Second) {
+		t.Error("new Terminal CLI did not prove native reply")
+		shot("cli-unverified")
+	} else {
+		inspectConfig("cli", key)
+		t.Log("new normal Terminal CLI request and reply passed")
+		front, err := apple(`tell application "System Events" to get name of first application process whose frontmost is true`)
+		if err != nil || strings.TrimSpace(string(front)) != "Terminal" {
+			t.Error("Terminal reply foreground not verified")
+		}
+		shot("cli-reply")
+	}
+	// The new process must observe a replacement key from the same file,
+	// without environment refresh or a dedicated App launcher.
+	writeConfig(rotatedKey)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cli, "--print-timeout", "30s", "-p", "test-rotated-"+token)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	_ = os.WriteFile(filepath.Join(ev, "cli-rotated.txt"), []byte(strings.ReplaceAll(strings.ReplaceAll(string(out), key, "[synthetic]"), rotatedKey, "[synthetic]")), 0600)
+	if err != nil || !strings.Contains(string(out), "UseGoodAI reply rotated "+token) || !waitSeen("rotated", "rotated", time.Second) {
+		t.Error("rotated CLI native file not verified", err)
+	} else {
+		t.Log("Rotated key read by new CLI from native file")
+	}
+	inspectConfig("rotated-cli", rotatedKey)
+	// Reopen the actual App after changing only the per-user file.
+	if err := exec.Command("open", "-a", app).Run(); err != nil {
+		t.Error("rotated App open", err)
+	} else {
+		time.Sleep(25 * time.Second)
+		if _, err := apple(`tell application "System Events" to tell process "Antigravity" to set frontmost to true`); err != nil {
+			t.Error("rotated App foreground", err)
+		} else {
+			front, _ := apple(`tell application "System Events" to get name of first application process whose frontmost is true`)
+			if strings.TrimSpace(string(front)) != "Antigravity" {
+				t.Error("rotated App not foreground")
+			} else {
+				shot("app-rotated-before")
+				_, err := apple(fmt.Sprintf("tell application \"System Events\"\n tell process \"Antigravity\"\n keystroke %q\n key code 36\n end tell\nend tell", "test-app-rotated-"+token))
+				if err != nil || !waitSeen("app-rotated", "rotated", 50*time.Second) {
+					t.Error("rotated native App did not reply", err)
+					shot("app-rotated-unverified")
+				} else {
+					time.Sleep(5 * time.Second)
+					shot("app-rotated-reply")
+					t.Log("rotated original App entry matched")
+				}
+			}
+		}
+		quitApp()
+	}
+	// Demonstrate native gateway detachment, not Google sign-in. Preserve
+	// unrelated keys and do not send a real sign-in or a real service request.
+	writeConfig("")
+	data, err = os.ReadFile(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored map[string]any
+	if json.Unmarshal(data, &restored) != nil || restored["gateway"] != nil || restored["models"] != nil || restored["useGoodAISyntheticProbe"] != "retain-this-unrelated-field" {
+		t.Fatal("fixture restore readback")
+	}
+	_ = os.WriteFile(filepath.Join(ev, "restored-file-check.txt"), []byte("Gateway and model fields absent; unrelated synthetic settings retained.\n"), 0600)
+	t.Log("Native file restore readback succeeded.")
+	mu.Lock()
+	before := len(requests)
+	mu.Unlock()
+	if err := exec.Command("open", "-a", app).Run(); err != nil {
+		t.Error("restore App reopen", err)
+	} else {
+		time.Sleep(20 * time.Second)
+		shot("restored-app")
+		mu.Lock()
+		unchanged := len(requests) == before
+		mu.Unlock()
+		if !unchanged {
+			t.Error("restored App contacted synthetic gateway")
+		}
+		quitApp()
+	}
+	t.Log("Actual post-restore Google account sign-in and system relogin not tested.")
+}

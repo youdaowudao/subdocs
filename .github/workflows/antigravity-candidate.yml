@@ -10,6 +10,8 @@ on:
       - 'usegoodai-codex-installer/tests/antigravity-shell-input.py'
       - 'docs/public/install/antigravity.sh'
       - '.github/workflows/antigravity-candidate.yml'
+      - 'tests/antigravity-mac-native-product_test.go'
+      - 'tests/antigravity-linux-native-file.py'
 permissions:
   contents: read
 jobs:
@@ -218,29 +220,31 @@ jobs:
           name: Antigravity-Mac-arm64-候选
           path: ${{ runner.temp }}/candidate/
           retention-days: 30
-      - name: 打开官方 Apple 芯片 App 并发送测试
+      - name: 最新官方 App 与 CLI 的真实普通入口 / 接入助手和 Shell
         run: |
-          mkdir "$RUNNER_TEMP/agy-dmg"
-          curl -fL --retry 3 -o "$RUNNER_TEMP/agy.dmg" https://storage.googleapis.com/antigravity-public/antigravity-hub/2.35.2-4585983447007232/darwin-arm/Antigravity.dmg
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/agy-dmg" "$RUNNER_TEMP/agy-cli" "$RUNNER_TEMP/native-fixture"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/agy.dmg" https://storage.googleapis.com/antigravity-public/antigravity-hub/2.37.0-6712985268387840/darwin-arm/Antigravity.dmg
           shasum -a 256 "$RUNNER_TEMP/agy.dmg" > "$RUNNER_TEMP/agy-evidence/official-package.sha256"
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/agy-dmg" "$RUNNER_TEMP/agy.dmg"
           trap 'hdiutil detach "$RUNNER_TEMP/agy-dmg" || true' EXIT
-          ditto "$RUNNER_TEMP/agy-dmg/Antigravity.app" "$RUNNER_TEMP/Antigravity.app"
-          export AGY_TEST_APP="$RUNNER_TEMP/Antigravity.app"
-          export AGY_TEST_EVIDENCE="$RUNNER_TEMP/agy-evidence"
-          export AGY_TEST_INTERACT="$PWD/tools/antigravity_ui_mac.sh"
-          export AGY_TEST_SCRIPT="$PWD/../install/antigravity.sh"
-          go test -count=1 -timeout=8m -run '^TestAntigravityDesktop$' -v ./connect
-      - name: 官方 Apple 芯片 CLI 1.5.18 配置与原生对话
-        run: |
-          mkdir "$RUNNER_TEMP/agy-cli"
-          curl -fL --retry 3 -o "$RUNNER_TEMP/agy-cli/official.tar.gz" https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.18-6386224290725888/darwin-arm/cli_mac_arm64.tar.gz
-          printf '%s  %s\n' d10e124f5eb4da94ebb6c494cd2e7b38744f9f66e8e87145d2cbad1cbd3c4160fd88a79cd4220dfce7c9da0ddead652346bcc839914575f6447438ae8d1d5dcc "$RUNNER_TEMP/agy-cli/official.tar.gz" | shasum -a 512 -c - | tee "$RUNNER_TEMP/agy-evidence/official-cli.sha512"
+          test ! -e /Applications/Antigravity.app
+          ditto "$RUNNER_TEMP/agy-dmg/Antigravity.app" /Applications/Antigravity.app
+          codesign --verify --deep --strict /Applications/Antigravity.app
+          curl -fL --retry 3 -o "$RUNNER_TEMP/agy-cli/official.tar.gz" https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/darwin-arm/cli_mac_arm64.tar.gz
+          printf '%s  %s\n' 0c48778d90b3e30b90d037e5049b359f4b74c90b63bf080d68f3362808a948aaf09e5476ad114b962c0135a5a6c91a1490228266bf406d5b5d3d0aee423e2f80 "$RUNNER_TEMP/agy-cli/official.tar.gz" | shasum -a 512 -c -
           tar -xzf "$RUNNER_TEMP/agy-cli/official.tar.gz" -C "$RUNNER_TEMP/agy-cli" antigravity
-          chmod +x "$RUNNER_TEMP/agy-cli/antigravity"
-          export AGY_TEST_CLI="$RUNNER_TEMP/agy-cli/antigravity" AGY_TEST_EVIDENCE="$RUNNER_TEMP/agy-evidence" AGY_TEST_SCRIPT="$PWD/../install/antigravity.sh"
-          "$AGY_TEST_CLI" --version | tee "$AGY_TEST_EVIDENCE/cli-version.txt"
-          go test -count=1 -timeout=3m -run '^TestAntigravityCLI$' -v ./connect
+          mkdir -p "$HOME/.local/bin"
+          test ! -e "$HOME/.local/bin/agy"
+          cp "$RUNNER_TEMP/agy-cli/antigravity" "$HOME/.local/bin/agy"
+          chmod +x "$HOME/.local/bin/agy"
+          "$HOME/.local/bin/agy" --version
+          ditto -x -k "$RUNNER_TEMP/candidate/usegoodai-quick-connect-mac-arm64.zip" "$RUNNER_TEMP/native-fixture"
+          fixture="$(find "$RUNNER_TEMP/native-fixture" -maxdepth 1 -name '*.app' -print -quit)"
+          cmp "$fixture/Contents/Resources/antigravity.sh" ../install/antigravity.sh
+          export AGY_TEST_ASSISTANT="$(find "$fixture/Contents/MacOS" -maxdepth 1 -type f -print -quit)"
+          export AGY_MAC_NATIVE_PRODUCT=1 AGY_TEST_APP=/Applications/Antigravity.app AGY_TEST_CLI="$HOME/.local/bin/agy" AGY_TEST_EVIDENCE="$RUNNER_TEMP/agy-evidence"
+          go test -count=1 -timeout=12m -run '^TestAntigravityMacNativeProduct$' -v ../../tests/antigravity-mac-native-product_test.go | tee "$AGY_TEST_EVIDENCE/product-test.txt"
       - name: 精确签名 App 接收网页 v2 链接与假 Key 失败保护
         run: |
           mkdir "$RUNNER_TEMP/signed-candidate"
@@ -271,4 +275,34 @@ jobs:
         with:
           name: Antigravity-Mac-候选隔离标记打开记录
           path: ${{ runner.temp }}/mac-app-open/report
+          if-no-files-found: ignore
+  linux-native-file:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: 最新官方 Linux 客户端仅原生用户配置（研究，不修改 Linux 产品）
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xdotool openbox imagemagick
+          mkdir "$RUNNER_TEMP/native-linux" "$RUNNER_TEMP/linux-native-evidence"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/native-linux/app.tar.gz" https://storage.googleapis.com/antigravity-public/antigravity-hub/2.37.0-6712985268387840/linux-x64/Antigravity.tar.gz
+          sha256sum "$RUNNER_TEMP/native-linux/app.tar.gz" > "$RUNNER_TEMP/linux-native-evidence/official-app.sha256"
+          tar -xzf "$RUNNER_TEMP/native-linux/app.tar.gz" -C "$RUNNER_TEMP/native-linux"
+          sudo chown root:root "$RUNNER_TEMP/native-linux/Antigravity-x64/chrome-sandbox"
+          sudo chmod 4755 "$RUNNER_TEMP/native-linux/Antigravity-x64/chrome-sandbox"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/native-linux/cli.tar.gz" https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-x64/cli_linux_x64.tar.gz
+          sha512sum "$RUNNER_TEMP/native-linux/cli.tar.gz" > "$RUNNER_TEMP/linux-native-evidence/official-cli.sha512"
+          tar -xzf "$RUNNER_TEMP/native-linux/cli.tar.gz" -C "$RUNNER_TEMP/native-linux" antigravity
+          chmod +x "$RUNNER_TEMP/native-linux/antigravity"
+          "$RUNNER_TEMP/native-linux/antigravity" --version
+          xvfb-run -a -s '-screen 0 1440x960x24' python3 tests/antigravity-linux-native-file.py "$RUNNER_TEMP/native-linux/Antigravity-x64/antigravity" "$RUNNER_TEMP/native-linux/antigravity" "$RUNNER_TEMP/linux-native-evidence"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: Antigravity-Linux-新用户配置研究
+          path: ${{ runner.temp }}/linux-native-evidence
           if-no-files-found: ignore
