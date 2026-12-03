@@ -286,8 +286,15 @@ func TestBundledImageToolInstallsRelease(t *testing.T) {
 	if status.State != ImageReady || status.Version != release || key != fixtureKey {
 		t.Fatalf("after install: %+v", status)
 	}
-	if _, err := os.Stat(filepath.Join(home, "skills", "usegoodai-image-generation", "SKILL.md")); err != nil {
-		t.Fatal(err)
+	skill := filepath.Join(home, "skills", "usegoodai-image-video")
+	for _, name := range []string{"SKILL.md", "references/images.md", "references/speech.md"} {
+		data, err := os.ReadFile(filepath.Join(skill, filepath.FromSlash(name)))
+		if err != nil || strings.Contains(string(data), "{{USEGOODAI_IMAGE_TOOL}}") {
+			t.Fatalf("invalid installed Skill %s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "skills", "usegoodai-image-generation")); !os.IsNotExist(err) {
+		t.Fatalf("old official Skill should not exist: %v", err)
 	}
 	// Running again replaces the key, as the tool does on every install.
 	other := "sk-second_fixture_key_0123456789abcdef"
