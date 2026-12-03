@@ -7,11 +7,11 @@
 
 技术选型：Go 1.25 + Wails v2（WebView2）。不需要管理员权限；系统缺少 WebView2 时弹出中文提示并打开微软下载页。
 
-## Shell 1.0.7 / Mac 1.1.20（2026-12-03，开发候选，未正式发布）
+## Shell 1.0.7 / Mac 1.1.20（2026-12-03，验收候选，未正式发布）
 
 - Linux 接入从旧进程环境和 Shell 启动块切换到与 Mac 相同的原生用户文件 `~/.gemini/config/config.json`。App 与 CLI 共用，原普通启动入口不需助手注入；兼容原终端命令、自选解压路径及旧受管档迁移，冲突、权限验证和事务回退沿用现有机制。Linux 已有 Python 3 用于 JSON；官方 App 版本读取包内公开元数据，不启动 App 查询。实测发现 CLI 非对话后台升级进程会残留，Linux 仅识别确切 CLI 的升级进程，不误拦接入，也不终止任何用户进程。
 - Mac 1.1.20 仅同步同一 Shell 资源并递增成品版本，原生 Mac 路径、菜单、网页和命令行为保留；Windows 1.2.6 冻结。
-- 本地 14 项 Shell 输入与配置回归、Go connect/macapp，以及 Debian 13.7 x64 Xvfb/Openbox 上实际官方 App 2.37.0 两次 GIO 普通入口与换 Key 后再打开、CLI 1.5.22 两次对话、旧档迁移、恢复官方登录均通过（合成网关，已对照截图与真实请求）。固定测试分支的正式 Linux 回归、Mac 资源打包及冻结成品门禁待协调运行。
+- 本地 14 项 Shell 输入与配置回归、Go connect/macapp，以及 Debian 13.7 x64 Xvfb/Openbox 上实际官方 App 2.37.0 两次 GIO 普通入口与换 Key 后再打开、CLI 1.5.22 两次对话、旧档迁移、恢复官方登录均通过（合成网关，已对照截图与真实请求）。正式 GitHub Ubuntu 24.04 真实 Linux 验收同样通过，Mac 同资源回归、冻结签名成品精确入口及原三项门禁已经通过。详见[Linux 验收记录](../test-records/20261203-antigravity-linux.md)。
 
 ## Mac 1.1.19 / Shell 1.0.6（2026-12-03，验收候选，未正式发布）
 
