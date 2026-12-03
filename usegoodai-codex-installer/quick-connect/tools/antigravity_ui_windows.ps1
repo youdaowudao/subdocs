@@ -9,7 +9,7 @@ for($i=0;$i -lt 60;$i++){
 if(-not $window){throw 'No actual Antigravity window'}
 Start-Sleep -Seconds 8
 $h=$window.MainWindowHandle
-$s=Snapshot 'app-before';Assert-Session $s
+$s=Snapshot 'app-before';Assert-Session $s;Complete-Transient $s;Activate-VisibleWindow $h
 if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Actual App did not become the interactive foreground window; no input sent'}
 $r=New-Object DesktopReadyNative+Rect;[void][DesktopReadyNative]::GetWindowRect($h,[ref]$r)
 $ui=[System.Windows.Automation.AutomationElement]::FromHandle($h)

@@ -1,7 +1,8 @@
 # Windows desktop readiness experiment. Test-only: never shipped with the helper.
 param([Parameter(Mandatory=$true)][string]$Evidence, [switch]$ProbeChild, [string]$Nonce, [switch]$Library)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_ACTIONS -ne 'true') {throw 'Disposable Actions runner only'}
+# Explorer children intentionally do not inherit the job's environment. The child only renders a synthetic form.
+if (-not $ProbeChild -and $env:GITHUB_ACTIONS -ne 'true') {throw 'Disposable Actions runner only'}
 if ((Get-CimInstance Win32_OperatingSystem).ProductType -ne 1) {throw 'Windows desktop only'}
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
 New-Item -ItemType Directory -Force $Evidence | Out-Null
@@ -132,23 +133,34 @@ function Complete-PrivacyPageByScreen($s,[int]$page) {
   $name="privacy-ocr-$page";Capture $name;$path=Join-Path $Evidence "$name.png";$r=Read-PrivacyScreen $path
   if($r.text -notmatch 'Choose privacy settings for your device'){throw 'Screenshot OCR did not recognize the exact system privacy page'}
   $r.text|Set-Content -Encoding UTF8 (Join-Path $Evidence "$name.txt")
-  $yes=@($r.words|Where-Object {$_.Text -ceq 'Yes'})
-  $noBefore=@($r.words|Where-Object {$_.Text -ceq 'No'}).Count
-  foreach($word in $yes){
-    $b=$word.BoundingRect;$x=[int]($b.X-29);$y=[int]($b.Y+$b.Height/2)
-    # A genuine blue toggle immediately left of the visible Yes label.
-    $bmp=[System.Drawing.Bitmap]::FromFile($path);try{$color=$bmp.GetPixel($x,$y);if(-not ($color.B -gt 130 -and $color.R -lt 100 -and $color.B -gt ($color.G+25))){throw 'Yes label is not beside a recognized enabled privacy switch'}}finally{$bmp.Dispose()}
-    Click-PrivacyPoint $x $y $owner
+  # OCR omits the tiny Yes/No labels on this exact runner image. The two
+  # observed pages are separately identified by their visible text and layout;
+  # recognize each switch's actual blue/on or dark-knob/off image before input.
+  $bounds=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  if($bounds.Width -ne 1024 -or $bounds.Height -ne 768){throw 'Unknown privacy page geometry; refusing coordinate fallback'}
+  if($r.text -match 'Location' -and $r.text -match 'Find my device' -and $r.text -match 'Inking & typing'){$ys=@(375,478,598)}
+  elseif($r.text -match 'Personalized offers' -and $r.text -match 'inking' -and $r.text -match 'Accept'){$ys=@(327,499)}
+  else {throw 'Unknown privacy options; refusing coordinate fallback'}
+  function Switch-State([string]$file,[int]$y){
+    $bmp=[System.Drawing.Bitmap]::FromFile($file)
+    try {
+      $c=$bmp.GetPixel(565,$y);$knob=$bmp.GetPixel(559,$y);$tail=$bmp.GetPixel(584,$y)
+      if($c.B -gt 130 -and $c.R -lt 100 -and $c.B -gt ($c.G+25)){return 'on'}
+      if($knob.R -lt 100 -and $knob.G -lt 100 -and $knob.B -lt 100 -and $tail.R -gt 150 -and $tail.G -gt 150 -and $tail.B -gt 150){return 'off'}
+      throw "Unrecognized visible switch state at $y"
+    } finally {$bmp.Dispose()}
   }
-  Capture "$name-selected";$r=Read-PrivacyScreen (Join-Path $Evidence "$name-selected.png")
-  if($r.text -notmatch 'Choose privacy settings for your device' -or @($r.words|Where-Object {$_.Text -ceq 'Yes'}).Count -or @($r.words|Where-Object {$_.Text -ceq 'No'}).Count -lt ($noBefore+$yes.Count)){throw 'Could not confirm optional visible Yes switches are No'}
+  foreach($y in $ys){if((Switch-State $path $y) -eq 'on'){Click-PrivacyPoint 572 $y $owner}}
+  Capture "$name-selected";$selected=Join-Path $Evidence "$name-selected.png";$r=Read-PrivacyScreen $selected
+  if($r.text -notmatch 'Choose privacy settings for your device'){throw 'Lost privacy page during selection'}
+  foreach($y in $ys){if((Switch-State $selected $y) -ne 'off'){throw "Privacy selection not visible as off at $y"}}
   $action=@($r.words|Where-Object {$_.Text -cin @('Next','Accept')})
   # Instructions mention Accept too; select only text in the visible bottom action row.
   $action=@($action|Where-Object {$_.BoundingRect.Y -gt ([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height*0.75)})
   if($action.Count -ne 1){throw 'Could not identify the unique visible privacy action'}
   $b=$action[0].BoundingRect;$x=[int]($b.X+$b.Width/2);$y=[int]($b.Y+$b.Height/2)
   Click-PrivacyPoint $x $y $owner
-  Write-Host "Normally clicked visible $($action[0].Text) after confirming screen and privacy switches with OS OCR"
+  Write-Host "Normally clicked visible $($action[0].Text) after confirming screen and observed switch states"
 }
 function Complete-Privacy {
   $s=Snapshot '01-before'; Assert-Session $s
@@ -185,7 +197,34 @@ function Complete-Privacy {
   }
   Start-Sleep -Seconds 2; $s=Snapshot '02-after'; Assert-Session $s
   if(Privacy-Page $s){throw 'Privacy wizard still visible'}
-  if($s.foreground.name -eq 'StartMenuExperienceHost'){[System.Windows.Forms.SendKeys]::SendWait('{ESC}');Start-Sleep -Seconds 2;$s=Snapshot '03-start-dismissed'}
+  Complete-Transient $s
+
+}
+function Complete-Transient($s) {
+  for($i=1;$i -le 8;$i++){
+    $name=$s.foreground.name; $h=[IntPtr]$s.foreground.hwnd
+    if($name -in @('SearchHost','StartMenuExperienceHost') -and $s.foreground.title -in @('Search','Start')) {
+      [System.Windows.Forms.SendKeys]::SendWait('{ESC}');Start-Sleep -Seconds 1
+    } elseif($name -eq 'wsl' -and $s.foreground.title -match 'wsl\.exe') {
+      Capture "wsl-prompt-$i";$r=Read-PrivacyScreen (Join-Path $Evidence "wsl-prompt-$i.png")
+      if($r.text -match 'Press ESC or CTRL-C to cancel' -and (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h){[System.Windows.Forms.SendKeys]::SendWait('{ESC}');Start-Sleep -Seconds 2}else{Start-Sleep -Seconds 7}
+    } elseif($name -eq 'SystemPropertiesPerformance' -and $s.foreground.title -in @('System Properties','Performance Options')) {
+      $dialog=[System.Windows.Automation.AutomationElement]::FromHandle($h)
+      $cancel=@($dialog.FindAll($desc,$all)|Where-Object {$_.Current.Name -eq 'Cancel' -and $_.Current.IsEnabled -and -not $_.Current.IsOffscreen})
+      if($cancel.Count -eq 1){Click-Visible $cancel[0] $h;Start-Sleep -Seconds 1}else{break}
+    } else {break}
+    $s=Snapshot "03-transient-$i"
+  }
+}
+# Normal click on a visible titlebar activates an ordinary app, without forcing
+# foreground ownership or changing OS focus policy.
+function Activate-VisibleWindow([IntPtr]$h) {
+  if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h){return}
+  $r=New-Object DesktopReadyNative+Rect;[void][DesktopReadyNative]::GetWindowRect($h,[ref]$r)
+  $x=[int]($r.Left+($r.Right-$r.Left)/2);$y=$r.Top+15
+  if((Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))) -ne $h){throw 'Target titlebar is obscured; refusing input'}
+  [DesktopReadyNative]::Click($x,$y);Start-Sleep -Milliseconds 500
+  if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Visible target did not receive ordinary activation'}
 }
 function Test-Probe {
   $token=[Guid]::NewGuid().ToString('N').Substring(0,12);$shortcut=Join-Path $Evidence 'desktop-probe.lnk'
@@ -197,7 +236,7 @@ function Test-Probe {
   try {
     if($p.SessionId -ne (Get-Process -Id $PID).SessionId){throw 'Probe opened in a different session'}
     $h=$p.MainWindowHandle;$win=[System.Windows.Automation.AutomationElement]::FromHandle($h)
-    $s=Snapshot '04-probe-before';Assert-Session $s
+    $s=Snapshot '04-probe-before';Assert-Session $s; Complete-Transient $s; Activate-VisibleWindow $h
     $button=@($win.FindAll($desc,$all)|Where-Object {$_.Current.Name -eq 'Probe click'})|Select-Object -First 1
     if(-not $button){throw 'Probe button not readable'}
     Click-Visible $button $h
