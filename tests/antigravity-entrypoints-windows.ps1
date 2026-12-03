@@ -50,26 +50,23 @@ function Assert-Restored([string]$fixture){
 function Screen-Helper([string]$label){$p=Current-Helper;Assert-VisibleTarget $p.MainWindowHandle $label;Start-Sleep -Milliseconds 400;Capture $label}
 function Stop-TestHelper {Get-Process -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq $exePath}|ForEach-Object {if($_.MainWindowHandle -ne [IntPtr]::Zero){$_.CloseMainWindow()|Out-Null}};Start-Sleep -Seconds 2;Get-Process -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq $exePath}|Stop-Process -ErrorAction SilentlyContinue}
 function Command-Entry([string]$action,[string]$key=''){
+ $stdin=Join-Path $Evidence 'synthetic-stdin.txt'
  $stdout=Join-Path $Evidence "command-$action.txt";$stderr=Join-Path $Evidence "command-$action-error.txt"
+ $bat=Join-Path $Evidence 'command-fixture.cmd'
+ # Use ordinary cmd file redirection (already proved to send the fixture
+ # correctly), and propagate the actual GUI-subsystem EXE exit code from
+ # the command file. No synthetic credential appears in process arguments.
+ $key|Set-Content -Encoding ascii $stdin
+ @('@echo off',('"{0}" --antigravity {1} < "{2}" > "{3}" 2> "{4}"' -f $exePath,$action,$stdin,$stdout,$stderr),'exit /b %ERRORLEVEL%')|Set-Content -Encoding ascii $bat
  $info=New-Object System.Diagnostics.ProcessStartInfo
- $info.FileName=$exePath;$info.Arguments="--antigravity $action";$info.UseShellExecute=$false
- $info.RedirectStandardInput=$true;$info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
- $info.StandardOutputEncoding=[System.Text.Encoding]::UTF8;$info.StandardErrorEncoding=[System.Text.Encoding]::UTF8
+ $info.FileName=$env:ComSpec;$info.Arguments='/d /s /c ""'+$bat+'""';$info.UseShellExecute=$false
  $p=[System.Diagnostics.Process]::Start($info)
  try{
-  $outTask=$p.StandardOutput.ReadToEndAsync();$errTask=$p.StandardError.ReadToEndAsync()
-  # Write the exact ASCII fixture without a PowerShell/.NET console
-  # encoding preamble, just like the earlier redirected ASCII file.
-  $bytes=[System.Text.Encoding]::ASCII.GetBytes($key+"`r`n")
-  $p.StandardInput.BaseStream.Write($bytes,0,$bytes.Length)
-  $p.StandardInput.BaseStream.Flush();$p.StandardInput.BaseStream.Close()
   if(-not $p.WaitForExit(30000)){$p.Kill();throw 'Command did not exit'}
-  $outTask.Result|Set-Content -Encoding utf8 $stdout
-  $errTask.Result|Set-Content -Encoding utf8 $stderr
   $code=$p.ExitCode
   @{action=$action;exitCode=$code}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $Evidence "command-$action-exit.json")
   if($code -ne 0){throw "Command $action exit $code"}
- }finally{$p.Dispose()}
+ }finally{$p.Dispose();Remove-Item $stdin,$bat -ErrorAction SilentlyContinue}
 }
 $server=$null
 try {
