@@ -55,29 +55,13 @@ function Find-Text($Process, [string]$Name) {
   $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
+. "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $work -Library
 function Click-Text($Process, [string]$Name) {
   $button = Find-Text $Process $Name
   if (-not $button) { throw "未找到按钮：$Name" }
-  $pattern = $null
-  if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-    try { $pattern.Invoke() } catch {}
-    for ($attempt = 0; $attempt -lt 10; $attempt++) {
-      Start-Sleep -Milliseconds 200
-      $stillIdle = Find-Text (Window-Process $Process.Path) $Name
-      if (-not $stillIdle -or -not $stillIdle.Current.IsEnabled) { return }
-    }
-    $button = $stillIdle
-  }
-  if ($button.Current.BoundingRectangle.IsEmpty) { throw "按钮没有可点击位置：$Name" }
-  [UpdateWindowMouse]::SetThreadDpiAwarenessContext([IntPtr](-4)) | Out-Null
-  [UpdateWindowMouse]::SetForegroundWindow($Process.MainWindowHandle) | Out-Null
-  Start-Sleep -Milliseconds 200
-  $bounds = $button.Current.BoundingRectangle
-  [UpdateWindowMouse]::SetCursorPos([int]($bounds.X + $bounds.Width/2), [int]($bounds.Y + $bounds.Height/2)) | Out-Null
-  Start-Sleep -Milliseconds 100
-  [UpdateWindowMouse]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-  Start-Sleep -Milliseconds 100
-  [UpdateWindowMouse]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+  Assert-VisibleTarget $Process.MainWindowHandle 'updater-click'
+  Click-Visible $button $Process.MainWindowHandle
+  Write-Host "普通鼠标点击更新按钮：$Name"
 }
 
 $server = $null
@@ -110,16 +94,19 @@ try {
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
   Start-Process -FilePath $launcher
   Wait-For { Find-Text (Window-Process $launcher) '更新并重启' } '助手启动时提示有新版'
+  Assert-VisibleTarget (Window-Process $launcher).MainWindowHandle 'update-before';Capture 'update-before'
   Click-Text (Window-Process $launcher) '更新并重启'
   Wait-For { Find-Text (Window-Process $launcher) '重试更新' } '校验失败后旧窗口仍可用'
   if ((Test-Path -LiteralPath $newExe) -or (Test-Path -LiteralPath $active)) { throw '损坏的更新已被缓存或激活' }
 
   Copy-Item -LiteralPath $program -Destination $download -Force
+  Assert-VisibleTarget (Window-Process $launcher).MainWindowHandle 'update-retry';Capture 'update-retry'
   Click-Text (Window-Process $launcher) '重试更新'
   Wait-For { (Test-Path -LiteralPath $active) -and (Window-Process $newExe) } '新版助手完成重启'
   if ((Get-FileHash -LiteralPath $newExe).Hash -ine $manifest.sha256) { throw '更新后的 EXE 哈希不符' }
   if ((Get-Content -LiteralPath $active -Raw | ConvertFrom-Json).version -ne $manifest.version) { throw '未激活新版' }
   if (Window-Process $launcher) { throw '旧窗口在更新后仍然存在' }
+  Assert-VisibleTarget (Window-Process $newExe).MainWindowHandle 'update-complete';Start-Sleep -Milliseconds 500;Capture 'update-complete'
   (Window-Process $newExe).CloseMainWindow() | Out-Null
   Wait-For { -not (Window-Process $newExe) } '关闭新版窗口'
   Start-Process -FilePath $launcher

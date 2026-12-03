@@ -90,7 +90,13 @@ function Helper-Processes {
   @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($Work, [StringComparison]::OrdinalIgnoreCase) })
 }
 
+. "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $Work -Library
 function Save-Screen([string]$Name) {
+  if($Name -ne 'failure'){
+    $target=Helper-Processes|Where-Object {$_.MainWindowTitle -eq $Product -and $_.MainWindowHandle -ne [IntPtr]::Zero}|Select-Object -First 1
+    if(-not $target){throw 'No actual helper window for success screenshot'}
+    Assert-VisibleTarget $target.MainWindowHandle $Name
+  }
   try {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -100,7 +106,7 @@ function Save-Screen([string]$Name) {
     $bitmap.Save((Join-Path $Work "$Name.png"))
     $graphics.Dispose(); $bitmap.Dispose()
   } catch {
-    Write-Host "截图失败：$($_.Exception.Message)"
+    if($Name -ne 'failure'){throw};Write-Host "截图失败：$($_.Exception.Message)"
   }
 }
 

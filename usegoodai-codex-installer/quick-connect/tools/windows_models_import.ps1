@@ -26,6 +26,7 @@ $config = "model = `"gpt-6.1-sol`"`r`napproval_policy = `"never`"`r`n"
 $process = $null
 $launched = $null
 
+. "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $work -Library
 function Find-Text([string]$Text) {
   $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
     Where-Object { ([string]$_.Current.Name).Trim() -ceq $Text } | Select-Object -First 1
@@ -41,9 +42,9 @@ function Wait-Text([string]$Text) {
 }
 
 function Click-Text([string]$Text, [string]$Next) {
-  foreach ($inputMethod in @('Invoke', 'Keyboard', 'Pointer')) {
+  foreach ($inputMethod in @('Pointer')) {
     $button = Wait-Text $Text
-    [ModelWindowInput]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
+    Assert-VisibleTarget $process.MainWindowHandle 'models-click'
     switch ($inputMethod) {
       'Invoke' {
         try { $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch {}
@@ -55,15 +56,10 @@ function Click-Text([string]$Text, [string]$Next) {
         } catch {}
       }
       'Pointer' {
-        [ModelWindowInput]::SetThreadDpiAwarenessContext([IntPtr](-4)) | Out-Null
-        $bounds = $button.Current.BoundingRectangle
-        if ($bounds.IsEmpty) { throw "没有可点击位置：$Text" }
-        [ModelWindowInput]::SetCursorPos([int]($bounds.X+$bounds.Width/2), [int]($bounds.Y+$bounds.Height/2)) | Out-Null
-        [ModelWindowInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-        [ModelWindowInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+        Click-Visible $button $process.MainWindowHandle
       }
     }
-    for ($attempt = 0; $attempt -lt 12; $attempt++) {
+    for ($attempt = 0; $attempt -lt 100; $attempt++) {
       if (($Next -and (Find-Text $Next)) -or (-not $Next -and -not (Find-Text $Text))) {
         Write-Host "$inputMethod 操作窗口按钮：$Text"
         return
@@ -129,6 +125,7 @@ try {
   $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
   try {
+    Assert-VisibleTarget $process.MainWindowHandle 'import-result'
     $graphics.CopyFromScreen($bounds.Location,[System.Drawing.Point]::Empty,$bounds.Size)
     $bitmap.Save((Join-Path $work 'import-result.png'))
   } finally { $graphics.Dispose(); $bitmap.Dispose() }

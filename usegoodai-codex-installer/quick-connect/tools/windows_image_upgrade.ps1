@@ -13,6 +13,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 $ImageExe = (Resolve-Path $Exe).Path
 $Results = @()
 
+. "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $Work -Library
 function Find-Text($Root, [string]$Text) {
   $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
     Where-Object { ([string]$_.Current.Name).Trim() -ceq $Text } | Select-Object -First 1
@@ -30,11 +31,12 @@ function Wait-Text($Root, [string]$Text) {
   throw "窗口未显示：$Text"
 }
 function Click($Element) {
-  $pattern = $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-  Write-Host "调用实际窗口按钮：$($Element.Current.Name)"
-  $pattern.Invoke()
+  $h=$process.MainWindowHandle; Assert-VisibleTarget $h 'image-click'; Click-Visible $Element $h
+  Write-Host "普通鼠标点击实际窗口按钮：$($Element.Current.Name)"
 }
 function Screen([string]$Name) {
+  if($Name -ne 'failed'){Assert-VisibleTarget $process.MainWindowHandle $Name}
+  Start-Sleep -Milliseconds 350
   $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
@@ -85,6 +87,8 @@ try {
       if ($version -ne $Candidate) { throw '点击更新后实际安装版本未更新' }
       $After = if (Test-Path -LiteralPath $KeyPath) { [IO.File]::ReadAllText($KeyPath) } else { $null }
       if ($Before -cne $After) { throw '升级修改或新增了密钥' }
+      $finished = "V$Candidate 已安装"; if ($KeyState -eq 'missing') {$finished += '，缺少 Key'}
+      Wait-Text $window $finished | Out-Null
       Screen "after-$KeyState"
       $Results += @{ key=$KeyState; old_version_display='passed'; clicked_upgrade_button='passed'; actual_version=$version; key_preserved='passed' }
     } finally {

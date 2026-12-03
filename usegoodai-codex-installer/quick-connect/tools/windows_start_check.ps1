@@ -110,11 +110,35 @@ function Reset-Data {
 }
 
 function Record-Text {
-  if (Test-Path -LiteralPath $Record) { return (Get-Content -LiteralPath $Record -Raw -Encoding UTF8) }
+  if (Test-Path -LiteralPath $Record) { return [string](Get-Content -LiteralPath $Record -Raw -Encoding UTF8) }
   return "（没有启动记录）"
 }
 
-function Save-Screen([string]$Name) {
+. "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $Shots -Library
+function Wait-ReadyRecord([string]$ExpectedExe,[int]$Seconds=45,[switch]$Remember) {
+  $until=(Get-Date).AddSeconds($Seconds)
+  while((Get-Date) -lt $until){
+    $main=@(Helper-Windows|Where-Object {$_.Title -eq $Product -and $_.Class -ne '#32770' -and (Get-Process -Id $_.Pid -ErrorAction SilentlyContinue).Path -ieq $ExpectedExe})|Select-Object -First 1
+    $content=Record-Text
+    if($main -and $content.Contains('页面就绪') -and (-not $Remember -or $content.Contains('已记住'))){return $main}
+    Start-Sleep -Milliseconds 300
+  }
+  throw 'Exact helper version did not finish its ready/remember operation'
+}
+function Dismiss-WebViewError {
+  for($i=0;$i -lt 4;$i++){
+    $fg=Describe ([DesktopReadyNative]::GetForegroundWindow())
+    if($fg.title -ne "We couldn't create the data directory"){break}
+    $h=[IntPtr]$fg.hwnd;$dialog=[System.Windows.Automation.AutomationElement]::FromHandle($h)
+    $n=@($dialog.FindAll($desc,$all));$labels=($n|ForEach-Object {$_.Current.Name}) -join ' '
+    if($labels -notmatch 'Microsoft Edge' -or $labels -notmatch 'UseGoodAI'){throw 'Unexpected WebView error dialog'}
+    $ok=$n|Where-Object {$_.Current.Name -eq 'OK' -and -not $_.Current.IsOffscreen}|Select-Object -First 1
+    if(-not $ok){throw 'Expected visible WebView OK not found'}
+    Click-Visible $ok $h;Start-Sleep -Seconds 1
+  }
+}
+function Save-Screen([string]$Name,[IntPtr]$Target=[IntPtr]::Zero) {
+  if($Target -ne [IntPtr]::Zero){Assert-VisibleTarget $Target $Name; Start-Sleep -Milliseconds 450}
   try {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -123,7 +147,7 @@ function Save-Screen([string]$Name) {
     $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
     $bitmap.Save((Join-Path $Shots "$Name.png"))
     $graphics.Dispose(); $bitmap.Dispose()
-  } catch { Write-Host "截图失败：$($_.Exception.Message)" }
+  } catch { if($Target -ne [IntPtr]::Zero){throw};Write-Host "截图失败：$($_.Exception.Message)" }
 }
 
 function Security-Events([datetime]$Since) {
@@ -181,7 +205,7 @@ try {
     $since = Get-Date
     Start-Process -FilePath $item.Exe | Out-Null
     $main = Wait-Main 90
-    Save-Screen "1-defender-$($item.Name)"
+    if($main){$visible=Wait-ReadyRecord $item.Exe;Save-Screen "1-defender-$($item.Name)" $visible.Hwnd}else{Save-Screen "1-defender-$($item.Name)"}
     $scenario[$item.Name] = [ordered]@{
       opened = [bool]$main; seconds = $(if ($main) { $main.Seconds } else { $null })
       file_kept = (Test-Path -LiteralPath $item.Exe); events = @(Security-Events $since); record = (Record-Text)
@@ -209,18 +233,23 @@ try {
     second_opened = [bool]$secondMain; second_exited = $second.HasExited; record = (Record-Text)
   }
   Write-Host "线上版：第一次打开 $([bool]$main)，仍在后台 $(-not $first.HasExited)；再次双击打开 $([bool]$secondMain)，已退出 $($second.HasExited)"
-  # 线上版卡住的进程留着，候选版要能自己把它结束掉。
+  # The live version can recover by itself. Independently recreate the same
+  # damaged directory for the candidate; never accept a live helper HWND.
+  Reset-Data
+  New-Item -ItemType Directory -Force -Path $Data | Out-Null
+  Set-Content -LiteralPath (Join-Path $Data "EBWebView") -Value "damaged"
   $start = Get-Date
   Start-Process -FilePath $NewExe | Out-Null
   $main = Wait-Main 180
-  Save-Screen "2-damaged-candidate"
+  $ready=Wait-ReadyRecord $NewExe 60 -Remember
+  Save-Screen "2-damaged-candidate" $ready.Hwnd
   $text = Record-Text
   $scenario.candidate = [ordered]@{ opened = [bool]$main; seconds = $(if ($main) { $main.Seconds } else { $null }); record = $text }
   Write-Host "候选版：打开 $([bool]$main)，用时 $($scenario.candidate.seconds) 秒"
   Write-Host $text
   if (-not $main) { Problem "数据目录损坏时候选版没有打开" }
   foreach ($want in @('换新数据目录再试', '已记住')) { if (-not $text.Contains($want)) { Problem "数据目录损坏：启动记录缺少「$want」" } }
-  if ($main -and $scenario.live.first_still_running -and -not $text.Contains('已结束卡住的助手')) { Problem "没有结束卡在后台的线上版" }
+  # The hung-window case below separately verifies a stuck process is ended.
   Stop-Helpers
   Start-Process -FilePath $NewExe | Out-Null
   $again = Wait-Main 60
@@ -243,7 +272,7 @@ try {
     $later = Start-Process -FilePath $item.Exe -PassThru
     $fresh = Wait-Main $(if ($item.Name -eq 'live') { 30 } else { 120 }) $main.Pid
     $later.Refresh(); $hung.Refresh()
-    Save-Screen "3-hung-$($item.Name)"
+    if($fresh){$visible=Wait-ReadyRecord $item.Exe;Save-Screen "3-hung-$($item.Name)" $visible.Hwnd}else{Save-Screen "3-hung-$($item.Name)"}
     $scenario[$item.Name] = [ordered]@{
       new_window = [bool]$fresh; seconds = $(if ($fresh) { $fresh.Seconds } else { $null })
       later_still_running = (-not $later.HasExited); hung_ended = $hung.HasExited; record = (Record-Text)
@@ -265,7 +294,7 @@ try {
     $main = $null
     if (-not $dialog) { $main = Wait-Main 1 }
     $process.Refresh()
-    Save-Screen "4-no-webview-$($item.Name)"
+    if($dialog -and $item.Name -eq 'candidate'){Dismiss-WebViewError;Save-Screen "4-no-webview-$($item.Name)" $dialog.Hwnd}else{Save-Screen "4-no-webview-$($item.Name)"}
     $entry = [ordered]@{
       dialog = [bool]$dialog; dialog_text = $(if ($dialog) { $dialog.Text } else { $null }); seconds = $(if ($dialog) { $dialog.Seconds } else { $null })
       opened = [bool]$main; exited = $process.HasExited; exit_code = $(if ($process.HasExited) { $process.ExitCode } else { $null }); record = (Record-Text)
@@ -275,11 +304,25 @@ try {
     if ($item.Name -eq 'candidate' -and $dialog) {
       # 点「确定」：应打开改用的命令窗口（网站的 PowerShell 接入脚本）。
       $before = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | ForEach-Object { $_.ProcessId })
-      [void][StartNative]::PostMessage($dialog.Hwnd, 0x0111, [IntPtr]1, [IntPtr]::Zero)
+      Assert-VisibleTarget $dialog.Hwnd 'fallback-actual-dialog'
+      $okHandle=[StartNative]::GetDlgItem($dialog.Hwnd,1)
+      if($okHandle -eq [IntPtr]::Zero){throw 'Fallback dialog has no OK control'}
+      $ok=[System.Windows.Automation.AutomationElement]::FromHandle($okHandle)
+      Click-Visible $ok $dialog.Hwnd
       Start-Sleep -Seconds 8
       $fallback = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $before -notcontains $_.ProcessId -and $_.CommandLine -like '*install/codex.ps1*' })
       $entry.fallback_started = ($fallback.Count -gt 0)
-      Save-Screen "4-fallback-window"
+      $visibleFallback=$false
+      for($i=0;$i -lt 20;$i++){
+        $fg=Describe ([DesktopReadyNative]::GetForegroundWindow())
+        if($fg.title -match 'wsl\.exe'){Complete-Transient @{foreground=$fg};continue}
+        if($fg.name -in @('powershell','WindowsTerminal','OpenConsole','conhost') -and $fg.title -notmatch 'wsl\.exe'){
+          Capture 'fallback-check';$ocr=Read-PrivacyScreen (Join-Path $Shots 'fallback-check.png')
+          if($ocr.text -match 'UseGoodAI|Codex'){Save-Screen '4-fallback-window' ([IntPtr]$fg.hwnd);$visibleFallback=$true;break}
+        };Start-Sleep -Seconds 2
+      }
+      $entry.fallback_visible=$visibleFallback
+      if(-not $visibleFallback){Problem 'Fallback command window exists but visible screenshot was not verified'}
       $fallback | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
       Write-Host "  点确定后打开命令窗口：$($entry.fallback_started)"
     } elseif ($dialog) {

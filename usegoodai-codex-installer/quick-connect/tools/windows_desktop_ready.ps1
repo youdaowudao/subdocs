@@ -213,7 +213,7 @@ function Complete-Transient($s) {
     $name=$s.foreground.name; $h=[IntPtr]$s.foreground.hwnd
     if($name -in @('SearchHost','StartMenuExperienceHost') -and $s.foreground.title -in @('Search','Start')) {
       [System.Windows.Forms.SendKeys]::SendWait('{ESC}');Start-Sleep -Seconds 1
-    } elseif($name -eq 'wsl' -and $s.foreground.title -match 'wsl\.exe') {
+    } elseif($name -in @('wsl','WindowsTerminal','OpenConsole') -and $s.foreground.title -match 'wsl\.exe') {
       Capture "wsl-prompt-$i";$r=Read-PrivacyScreen (Join-Path $Evidence "wsl-prompt-$i.png")
       if($r.text -match 'Press ESC or CTRL-C to cancel' -and (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h){[System.Windows.Forms.SendKeys]::SendWait('{ESC}');Start-Sleep -Seconds 2}else{Start-Sleep -Seconds 7}
     } elseif($name -eq 'SystemPropertiesPerformance' -and $s.foreground.title -in @('System Properties','Performance Options')) {
@@ -233,6 +233,25 @@ function Activate-VisibleWindow([IntPtr]$h) {
   if((Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))) -ne $h){throw 'Target titlebar is obscured; refusing input'}
   [DesktopReadyNative]::Click($x,$y);Start-Sleep -Milliseconds 500
   if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Visible target did not receive ordinary activation'}
+}
+function Assert-VisibleTarget([IntPtr]$h,[string]$name) {
+  # Recheck the actual frontmost and hit-tested window throughout the job;
+  # a later WSL/Start notification cannot be accepted as product evidence.
+  for($i=0;$i -lt 25;$i++){
+    $fg=Describe ([DesktopReadyNative]::GetForegroundWindow())
+    if($fg.name -in @('SearchHost','StartMenuExperienceHost','wsl','WindowsTerminal','OpenConsole','SystemPropertiesPerformance') -and $fg.hwnd -ne $h.ToInt64()) {Complete-Transient @{foreground=$fg}}
+    try {
+      Activate-VisibleWindow $h
+      $r=New-Object DesktopReadyNative+Rect;[void][DesktopReadyNative]::GetWindowRect($h,[ref]$r)
+      $x=[int](($r.Left+$r.Right)/2);$y=[int](($r.Top+$r.Bottom)/2)
+      if((Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))) -eq $h -and (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h){
+        $proof=@{foreground=(Describe ([DesktopReadyNative]::GetForegroundWindow()));center=(Describe ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y)))));target=(Describe $h)}
+        $proof|ConvertTo-Json -Depth 6|Set-Content -Encoding UTF8 (Join-Path $Evidence "$name-window.json");return
+      }
+    } catch {}
+    Start-Sleep -Seconds 2
+  }
+  Capture "$name-obscured";throw "Actual target window not visibly foreground for $name"
 }
 function Test-Probe {
   $token=[Guid]::NewGuid().ToString('N').Substring(0,12);$shortcut=Join-Path $Evidence 'desktop-probe.lnk'
