@@ -11,7 +11,7 @@
 
 - 修复 Mac App 从程序坞 / Finder 正常启动仍显示 Google 登录的问题。新版原生用户文件 `~/.gemini/config/config.json` 已在官方 App 2.37.0/CLI 1.5.22 合成网关实验中证实可读；官方尚未明确文档化这个 gateway 路径。此次 Mac 助手菜单、网站导入、命令与站点 Shell 共用同一份实现，一次接入 App 和 CLI。
 - 保留其他用户设置，仅写网关与所需模型字段，记录受管指纹和恢复所需模型原值；拒绝外部网关、管理员配置及冲突环境。原受管旧档在成功迁移后去除，不改应用签名或全局会话环境，不新增常驻程序。接入前退出 App 和 agy，真实 Key 不作命令参数，用户配置 600。
-- Windows 1.2.6 冻结，Linux Shell 的现有接入行为不变；Linux 最新 App 是否支持同一原生文件另行实测。候选本地 Go 和 Linux Shell 六项回归已通过；Mac 候选真实产品、签名成品及正式发布门禁待检验。真实中转鉴权、计费、重启、第二 GUI 账户、Intel 未验证。
+- Windows 1.2.6 冻结，Linux Shell 的现有接入行为不变；Linux 最新 App 是否支持同一原生文件另行实测。候选本地 Go 和 Linux Shell 六项回归、[Mac 构建和打包](https://github.com/youdaowudao/subdocs/actions/runs/47077271386)通过。Mac App 两次普通入口及新 Terminal CLI 已得到实际回复（合成网关），换 Key 与恢复补验尚未完成。Linux 新文件路径的 App 两次 GIO 普通启动、CLI 对话和恢复实测已通过（[Linux 研究](https://github.com/youdaowudao/subdocs/actions/runs/47081222726)，Ubuntu 24.04 虚拟 X11），暂不改变 Linux 交付行为。真实中转鉴权、计费、重启、第二 GUI 账户、Intel 未验证。
 
 ## Windows 1.2.6（2026-12-03，候选，未正式发布）
 

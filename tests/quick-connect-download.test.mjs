@@ -103,6 +103,11 @@ test('Mac download is the zipped app with the published codex.sh', async () => {
   const contents = `${prefix}Contents/`
   const installer = await readFile(new URL('docs/public/install/codex.sh', root))
   assert.deepEqual(entries.get(`${contents}Resources/install.sh`).body, installer)
+  assert.deepEqual(
+    entries.get(`${contents}Resources/antigravity.sh`).body,
+    await readFile(new URL('docs/public/install/antigravity.sh', root)),
+    'the Mac assistant and the standalone Antigravity command share the exact backend',
+  )
   assert.match(entries.get(`${contents}Resources/run.command`).body.toString('utf8'), /install\.sh" --from-app\n/)
   const runner = entries.get(`${contents}Resources/run.command`).body
   assert.deepEqual(runner, await readFile(new URL('usegoodai-codex-installer/quick-connect/macapp/run.command', root)))
@@ -162,6 +167,11 @@ test('tool-set download keeps Windows in one GUI and bundles the current image t
     entries.get(`Mac-Apple芯片/1.${product}.app/Contents/Resources/install.sh`).body,
     await readFile(new URL('docs/public/install/codex.sh', root)),
     'the bundled Mac assistant runs the published installer',
+  )
+  assert.deepEqual(
+    entries.get(`Mac-Apple芯片/1.${product}.app/Contents/Resources/antigravity.sh`).body,
+    await readFile(new URL('docs/public/install/antigravity.sh', root)),
+    'the tool set carries the same Antigravity backend as the standalone download',
   )
   const nativeMac = await readFile(new URL(`${release}-darwin-arm64`, root))
   assert.deepEqual(entries.get('Mac-Apple芯片/2.UseGoodAI生图工具.app/Contents/Resources/tool').body, nativeMac)
