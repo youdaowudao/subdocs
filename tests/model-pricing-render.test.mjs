@@ -154,7 +154,7 @@ test('renders the fifth GPT UltraFast group, Pro 50X default mode and 0.55 price
   }
 })
 
-test('renders both Gemini pricing groups with token prices at 1.1x and fixed per-request prices', async () => {
+test('renders the active Gemini token group at 1.1x without the disabled per-request option', async () => {
   const server = await createServer({
     configFile: false,
     plugins: [vue()],
@@ -193,7 +193,8 @@ test('renders both Gemini pricing groups with token prices at 1.1x and fixed per
       assert.equal(new Set(ids).size, 17)
       assert.deepEqual(ids.slice(0, expected.length), expected.map(([id]) => id))
       assert.doesNotMatch(html, /价格待确认|NaN|Argon 专用分组|0\.8 倍率/)
-      assert.match(rows[0], /待启用/)
+      assert.doesNotMatch(rows[0], /待启用/)
+      assert.match(rows[0], /low、medium、high、xhigh 同价/)
       assert.match(rows[4], /渠道基准/)
       assert.doesNotMatch(rows[4], /官方/)
 
@@ -220,46 +221,14 @@ test('renders both Gemini pricing groups with token prices at 1.1x and fixed per
       }
       if (priceMode === 'group') {
         const cards = [...html.matchAll(/<button\b[^>]*class="[^"]*pricing-group-card[^"]*"[^>]*>[\s\S]*?<\/button>/g)]
-        assert.equal(cards.length, 2)
+        assert.equal(cards.length, 1)
         assert.match(cards[0][0], /aria-pressed="true"/)
         assert.match(cards[0][0], /<strong>Gemini 分组（反重力 Antigravity 反代，不稳定待维修）<\/strong>/)
         assert.match(cards[0][0], /1\.1 倍率/)
-        assert.match(cards[1][0], /gemini按次[\s\S]*1 倍率/)
+        assert.doesNotMatch(html, /gemini按次/)
       }
     }
 
-    const perRequest = {
-      ...pricing,
-      setup(props, context) {
-        const state = pricing.setup(props, context)
-        state.setCategory('gemini')
-        state.activeGroupId.value = 'gemini-per-request'
-        return state
-      },
-    }
-    const perRequestHtml = await renderToString(createSSRApp(perRequest))
-    const perRequestRows = [...perRequestHtml.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)]
-      .map(([row]) => row)
-      .filter((row) => row.includes('class="model-id-cell"'))
-    const perRequestPrices = [
-      ['gemini-3.1-pro-preview', '$0.12'],
-      ['gemini-4-argon', '$0.225'],
-      ['gemini-4-hydrogen', '$0.225'],
-      ['gemini-3.8-flash', '$0.12'],
-      ['gemini-4-neon', '$0.225'],
-      ['gemini-4-carbon', '$0.255'],
-    ]
-
-    assert.match(perRequestHtml, /每次请求按所选模型的固定美元价格计费/)
-    assert.doesNotMatch(perRequestHtml, /官方价格|输入价格|缓存读取|节省幅度|\/ 1M tokens|NaN|待启用|\[次\]gemini/)
-    assert.equal(perRequestRows.length, perRequestPrices.length)
-    for (const [index, [id, price]] of perRequestPrices.entries()) {
-      const row = perRequestRows[index]
-      assert.ok(row.includes(`<strong>${id}</strong>`))
-      assert.ok(row.includes(`aria-label="复制 ${id}"`))
-      assert.ok(row.includes(`<strong class="group-price">${price}</strong>`))
-      assert.match(row, /data-label="每次请求价格"[\s\S]*\/ 次/)
-    }
   } finally {
     await server.close()
   }
@@ -281,12 +250,19 @@ test('renders verified Qwen and MiMo IDs with RMB prices in their 0.45 groups', 
         models: [
           { id: 'qwen3.8-max', official: ['¥12.00', '¥36.00', '¥1.50', '¥48.00'], group: ['¥5.40', '¥16.20', '¥0.68', '¥21.60'] },
           { id: 'qwen3.8-flash', official: ['¥0.80', '¥2.70', '¥0.10', '¥3.50'], group: ['¥0.36', '¥1.22', '¥0.045', '¥1.58'] },
+          { id: 'qwen3.7-max', official: ['¥12.00', '¥36.00', '¥2.40', '¥48.00'], group: ['¥5.40', '¥16.20', '¥1.08', '¥21.60'] },
+        ],
+      },
+      {
+        groupId: 'kimi',
+        models: [
+          { id: 'kimi-k3.1-pro', official: ['¥13.00', '¥68.00', '¥1.30', '¥81.00'], group: ['¥5.85', '¥30.60', '¥0.59', '¥36.45'] },
+          { id: 'kimi-k3', official: ['¥20.00', '¥100.00', '¥2.00', '¥120.00'], group: ['¥9.00', '¥45.00', '¥0.90', '¥54.00'] },
         ],
       },
       {
         groupId: 'mimo',
         models: [
-          { id: 'mimo-v2.6-pro', official: ['¥3.00', '¥6.00', '¥0.025', '¥9.00'], group: ['¥1.35', '¥2.70', '¥0.0113', '¥4.05'] },
           { id: 'mimo-v2.6-flash', official: ['¥1.00', '¥2.00', '¥0.02', '¥3.00'], group: ['¥0.45', '¥0.90', '¥0.009', '¥1.35'] },
         ],
       },
@@ -332,7 +308,7 @@ test('renders verified Qwen and MiMo IDs with RMB prices in their 0.45 groups', 
   }
 })
 
-test('opens Anthropic on the existing 0.18 low-price group while keeping the 0.55 main group available', async () => {
+test('opens Anthropic on the existing 0.16 low-price group while keeping the 0.55 main group available', async () => {
   const server = await createServer({
     configFile: false,
     plugins: [vue()],
@@ -358,8 +334,8 @@ test('opens Anthropic on the existing 0.18 low-price group while keeping the 0.5
     assert.equal(rows.length, 11)
     const opusRow = rows.find((row) => row.includes('<strong>claude-opus-5-5</strong>'))
     const prices = [...opusRow.matchAll(/<strong class="group-price">([^<]+)</g)].map((match) => match[1])
-    assert.deepEqual(prices, ['¥0.72', '¥3.60', '¥0.036', '¥4.32'])
-    assert.match(html, /0\.18 倍率/)
+    assert.deepEqual(prices, ['¥0.64', '¥3.20', '¥0.032', '¥3.84'])
+    assert.match(html, /0\.16 倍率/)
     assert.match(html, /主力分组/)
     assert.match(html, /0\.55 倍率/)
     assert.match(rows.at(-1), /此分组无 Fable 5/)
@@ -437,7 +413,7 @@ test('renders the 14 models and exact copy IDs in the 0.55 main group', async ()
         assert.match(html, /0\.55 倍率/)
         assert.doesNotMatch(html, /Claude 0\.49 分组|0\.49 倍率/)
         assert.match(html, /低价分组1M上下文 缓存高/)
-        assert.match(html, /0\.18 倍率/)
+        assert.match(html, /0\.16 倍率/)
         assert.equal([...html.matchAll(/<button\b[^>]*class="[^"]*\bpricing-group-card\b[^"]*"[^>]*>/g)].length, 4)
       }
     }
@@ -643,6 +619,60 @@ test('labels every GPT price cell so phone cards show input, output, cache and t
         }
       }
     }
+  } finally {
+    await server.close()
+  }
+})
+
+test('video category links to the live user catalog instead of rendering prices or specs', async () => {
+  const server = await createServer({
+    configFile: false,
+    plugins: [vue()],
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+
+  try {
+    const { default: pricing } = await server.ssrLoadModule('/docs/.vitepress/theme/components/ModelPricing.vue')
+    const html = await renderToString(createSSRApp({
+      ...pricing,
+      setup(props, context) {
+        const state = pricing.setup(props, context)
+        state.setCategory('video')
+        return state
+      },
+    }))
+    assert.match(html, /href="https:\/\/api\.usegoodai\.com\/my-videos\?tab=models">查看视频模型规格与实时售价/)
+    assert.match(html, /href="\/video">查看视频生成教程/)
+    assert.match(html, /我的视频 → 视频模型规格/)
+    assert.match(html, /所用 API Key 的有效价格和倍率/)
+    assert.match(html, /无需开启模型广场/)
+    assert.doesNotMatch(html, /<table|pricing-rule-example|price-mode-switch|copy-model-button|group-price|official-price|NaN|Seedance|Wan 3\.0/)
+
+    const imageHtml = await renderToString(createSSRApp({
+      ...pricing,
+      setup(props, context) {
+        const state = pricing.setup(props, context)
+        state.setCategory('video')
+        state.setCategory('image')
+        return state
+      },
+    }))
+    assert.match(imageHtml, /价格列表/)
+    assert.match(imageHtml, /pricing-table--image/)
+    assert.match(imageHtml, /分组价按人民币 \/ 张显示/)
+    assert.match(imageHtml, /复制 gpt-image-2\.6-flare/)
+    const grokRow = [...imageHtml.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)]
+      .map(([row]) => row)
+      .find((row) => row.includes('复制 grok-imagine-image-2.0'))
+    assert.ok(grokRow, 'renders the new Grok model and copy button')
+    assert.match(grokRow, /class="image-model-id">grok-imagine-image-2\.0</)
+    assert.match(grokRow, /文生图 1K \/ 2K \/ 4K；修图不传尺寸/)
+    assert.doesNotMatch(imageHtml, /复制 gpt-image-2-adobe/)
+    assert.match(imageHtml, /muse-tts：0\.138 元\/次/)
+    assert.match(grokRow, /¥0\.10/)
+    assert.doesNotMatch(imageHtml, /复制 grok-imagine-image"|复制 grok-imagine-image-quality"/)
+    assert.doesNotMatch(imageHtml, /video-catalog-entry|NaN/)
   } finally {
     await server.close()
   }

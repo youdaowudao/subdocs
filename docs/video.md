@@ -3,15 +3,15 @@ title: 视频生成
 sidebarTitle: 视频生成
 ---
 
-<!-- 2026-12-01 文档版本 0.1.50。 -->
+<!-- 2026-12-03 文档版本 0.1.55；多音色、格式及 Omni 视频编辑说明随相应工具正式发布。 -->
 
 # 视频生成
 
-在 Codex 里一句话生成 MP4 短片，可以用文字描述，也可以带参考图、视频、音频。视频和生图共用**专门画图分组**的同一把 API Key，装过 [生图视频工具](/image-video-group-image) 就能直接用，不用另建 Key。价格看 [模型价格 → 视频](/models)。
+在 Codex 里一句话生成 MP4 短片，可以用文字描述，也可以按模型支持的规格带参考图、视频、音频。视频和生图共用**专门画图分组**的同一把 API Key，不用另建 Key。模型、规格和售价统一在主站 [视频模型规格](https://api.usegoodai.com/my-videos?tab=models) 查看。
 
 ## 在 Codex 里生成视频
 
-没装工具先按 [安装生图视频工具](/image-video-group-image) 装好，再在 Codex 新建任务，直接说要什么视频：
+以下 Codex 用法需要 [生图视频工具](/image-video-group-image) V0.10.11 或更新版本。旧版用户先更新工具，完全退出并重新打开 Codex，新建任务，直接说要什么视频：
 
 ```text
 生成一段 6 秒的视频：秋日森林里的小溪，镜头缓慢推进，16:9
@@ -21,47 +21,130 @@ sidebarTitle: 视频生成
 用这张图生成一段 10 秒竖屏视频，人物慢慢转身
 ```
 
+使用 V0.10.11 或更新版本修改已有视频时，提供源视频，再说要改哪里，例如：
+
+```text
+用 Omni 修改这个视频：把人物的外套换成红色，其余画面保持不变。
+```
+
 不知道选什么，直接问 Codex：
 
 | 想知道 | 这样问 |
 | --- | --- |
-| 有哪些模型 | `视频有哪些模型？Seedance 2.0 和 2.5 有什么区别？` |
+| 有哪些模型 | `我这把 Key 能用哪些视频模型？各有什么区别？` |
 | 选哪个模型 | `我要 15 秒、720P 的竖屏短片，用哪个模型最划算？` |
-| 能传多少素材 | `seedance2.5 最多能传几张参考图、几段视频和音频？` |
+| 能传多少素材 | `适合我这个任务的模型最多能传多少参考素材？` |
 | 多少钱 | `生成一段 10 秒 720P 的视频大概多少钱？` |
 | 找回视频 | `我上次的视频生成好了吗？下载到哪了？` |
 
-Codex 回答参数问题前，把本页网址 `https://docs.usegoodai.com/video` 发给它，它读完就能按下面的参数回答。
+让 Codex 使用当前视频 API Key 查询 `GET https://api.usegoodai.com/v1/models`，按返回的实际规格和售价回答，再确定生成参数。不要仅凭模型名称或旧教程判断。
+
+<details id="speech">
+<summary>文字转语音（生成旁白音频）</summary>
+
+文字转语音可以把一段文字读成不同音色的旁白音频，适合短片配音、展览介绍和朗读。使用原来的**专门画图分组** API Key 即可调用 UseGoodAI 的语音接口；在 Codex 中直接说出要求，自己写程序则创建一个 `生成旁白.py` 脚本。
+
+**在 Codex 里生成旁白**
+
+此用法需要 [生图视频工具](/image-video-group-image) V0.10.11 或更新版本。已装旧版的用户对 Codex 说“更新生图工具”，完全退出并重新打开 Codex，新建任务，发送：
+
+```text
+用温暖女声朗读这段文字，保存为 WAV：欢迎来到今天的展览。
+```
+
+工具按原文朗读，不需要另外安装语音工具或创建 Key。完成后打开 Codex 返回的音频文件；默认保存在当前项目的 `audio` 文件夹，没有项目时保存在桌面的 `audio` 文件夹。
+
+**选择音色和格式**
+
+| 声音 | 音色名称 |
+| --- | --- |
+| 清亮自然女声 | `alloy`、`aria`、`coral` |
+| 温暖亲和女声 | `nova`、`shimmer`、`sage` |
+| 沉稳磁性男声 | `echo`、`helio`、`onyx` |
+| 叙事男声 | `fable`、`bud` |
+
+不指定时使用 `alloy` 和 MP3。支持 `mp3`、`wav`、`opus`、`pcm`。主站目前不返回音色列表，上表是已知音色；知道其他音色名称或 ID 时直接指定。PCM 是原始音频文件，需要支持该格式的播放器或音频处理程序。
+
+**让 AI 写一个旁白脚本**
+
+要把文字转语音接入自己的程序，把下面这段发给能操作本机文件的 AI：
+
+```text
+请在当前目录写一个可运行的单文件脚本「生成旁白.py」，使用 Python 标准库，不安装依赖。
+1. 从环境变量 USEGOODAI_API_KEY 读取专门画图分组的 Key，鉴权头 Authorization: Bearer <API Key>，不要把 Key 写进脚本或日志。
+2. 请求 POST https://api.usegoodai.com/v1/audio/speech，Content-Type: application/json。
+   最小请求体示例：{"model":"muse-tts","input":"欢迎来到今天的展览。","voice":"alloy","response_format":"mp3"}
+   input 从用户传入的原文读取，不改字、不自动拆分；model 固定，voice 和 response_format 按用户指定项填写，默认沿用示例。
+3. 请求同步返回 HTTP 200 和音频二进制内容。默认 MP3 的 Content-Type 为 audio/mpeg；其他格式与下表对应。校验所选格式及完整读取后按实际格式保存到当前目录的「旁白.扩展名」，同名文件不覆盖，返回实际保存路径。
+4. HTTP 非 200、响应不是有效的所选音频或保存失败时停止，显示 HTTP 状态、脱敏错误信息和响应头 X-Request-ID（如有）。连接中断、超时或无法确认受理时不自动重发，也不查视频任务接口。
+```
+
+**接口与返回**
+
+| JSON 字段 | 填写内容 |
+| --- | --- |
+| `model` | `muse-tts` |
+| `input` | 要朗读的非空原文 |
+| `voice` | 音色名称或 ID，默认 `alloy` |
+| `response_format` | `mp3`（audio/mpeg）、`wav`（audio/wav）、`opus`（audio/ogg）、`pcm`（audio/pcm） |
+
+一次请求同步返回音频文件内容，不是 JSON，也没有远端任务号。直接保存返回的音频，无需轮询或再请求下载接口。当前专门画图分组语音价为 0.138 元/次，实际费用以所用 Key 的主站使用记录为准。
+
+**生成失败怎么处理**
+
+| 现象 | 处理 |
+| --- | --- |
+| 返回鉴权或模型权限错误 | 检查 API Key 是否为专门画图分组的密钥 |
+| 返回错误或不是有效的所选音频 | 查看 HTTP 状态和脱敏错误信息，不把错误响应保存成音频 |
+| 请求超时或连接中断 | 先核对主站使用记录；不能确定是否受理时不自动重新生成 |
+
+联系客服时提供发生时间和出错请求的 `X-Request-ID`，不发送 API Key。
+
+</details>
 
 ---
 
 **以下是详细参数**，给自己写程序或要查规格的用户看。新手用上面的方法就够了。
 
-## 选模型
+<span id="选模型"></span>
+<span id="seedance"></span>
+<span id="wan"></span>
 
-当前有两个系列，共 13 个模型。各模型的时长、画质和素材上限见文末 [各系列模型参数](#model-specs)，价格见 [模型价格 → 视频](/models)。
+## 查看模型规格与实时售价 {#model-specs}
 
-| 系列 | 模型数 | 时长 | 画质 | 参考素材最多 |
-| --- | --- | --- | --- | --- |
-| [Seedance](#seedance) | 12 | 4–30 秒 | 480P、720P、1080P | 30 图、10 视频、10 音频 |
-| [Wan 3.0](#wan) | 1 | 4–30 秒 | 480P、720P | 10 图、5 视频、5 音频 |
+1. 登录主站，打开 [我的视频 → 视频模型规格](https://api.usegoodai.com/my-videos?tab=models)（无需开启模型广场）。
+2. 选择视频 API Key 对应的分组，按分辨率、参考素材筛选；查看同一规格行的时长、素材限制和售价，以及模型下方的说明。
+3. 复制完整模型 ID，包括括号内容。不同规格行的参数和价格不能混用；实际费用按所用 Key 的有效价格和倍率计算。
 
-- 快速出片选 Seedance 2.0 Fast，低成本预览选 Mini。
-- 要 30 秒长视频选 Seedance 2.5 或 Wan 3.0。
-- Fast 720P 有按秒和按条两个型号，按条型号只接受 5、10、15 秒。
+### Grok 和 Muse 视频怎么选
 
-模型 ID 括号里依次写着：上游标注的版本特点（满血、全参、原生过真人等）/ 参考素材上限 / 时长范围 / 画质 / 计费方式。调用时复制完整 ID，不要删改括号内容。
+| 模型 | 时长怎么选 | 怎么计费 |
+| --- | --- | --- |
+| `grok-imagine-video-1.5` | 1–15 秒内选整数秒，按 480p、720p、1080p 中的可售档选择 | 每出片秒 |
+| `muse-video` | 720p，10、20、30、40、50、60 秒中选一档，模型 ID 始终填 `muse-video` | 按所选时长的每条价，不再乘秒数 |
+
+这两个模型不接参考视频或音频。Grok 已验证单首帧生成，Muse 已验证 40 秒纯文字生成；需要普通参考图或其他帧组合时，按主站规格页确认对应分辨率、时长以及素材角色是否允许。要用图片作为视频开头，明确说“用这张图作首帧”；普通参考图不等于固定第一帧。
+
+### Omni 普通生成和视频编辑怎么选
+
+| 模型 | 使用场景 | 当前可选规格 |
+| --- | --- | --- |
+| `gemini-omni-1.2-flash` | 文字生成新视频，不带参考素材 | 360p、720p、1080p、2160p；3–15 秒 |
+| `gemini-omni-1.2-flash-v2v` | 修改一段已有视频 | 360p、720p、1080p、2160p；3–15 秒 |
+| `omni-fast-v2v` | 修改一段已有视频 | 720p；5 秒或 10 秒 |
+
+两个 V2V 型号必须提供且只能提供一段源视频，不混用参考图、音频、首帧或尾帧。Codex 可以直接使用本机源视频；自己写脚本时，在 `videos` 数组中填一条可访问的 HTTPS 视频链接。规格与实际售价以[视频模型规格](https://api.usegoodai.com/my-videos?tab=models)的当前返回为准。
 
 ## 让 AI 写一个视频脚本
 
 要把视频生成接进自己的程序，把下面这段发给能操作本机文件的 AI，它会在当前目录生成 `生成视频.py`：
 
 ```text
-请帮我写一个调用 UseGoodAI 视频接口的可运行脚本，文件名叫「生成视频.py」。只写一个脚本，不额外安装依赖。先读 https://docs.usegoodai.com/video 了解字段和各模型参数。
+请帮我写一个调用 UseGoodAI 视频接口的可运行脚本，文件名叫「生成视频.py」。只写一个脚本，不额外安装依赖。先读 https://docs.usegoodai.com/video 了解请求字段和任务处理流程。
 
 1. 从环境变量 USEGOODAI_API_KEY 读取 API Key，请求头为 Authorization: Bearer <API Key>。不要把 Key 写进脚本、日志或输出。
-2. 通过 GET https://api.usegoodai.com/v1/models 获取当前 Key 可用的模型名，按用户指定的模型原样填写。模型的画质、时长和素材上限查 https://docs.usegoodai.com/video，价格查 https://docs.usegoodai.com/models。
-3. 提交 POST https://api.usegoodai.com/v1/videos，请求头 Content-Type: application/json。最小请求体示例：{"model":"seedance2.0-fast(满血/9图3视频3音频/5-15秒/480P/按秒)","prompt":"秋日森林中的溪流","seconds":"6","resolution":"480p","aspect_ratio":"16:9"}。若用户提供参考素材，按模型规格附加 images、videos、audios 三个公网链接数组，不自动上传文件或增加素材。
+2. 每次新生成前用同一把 Key 查询 GET https://api.usegoodai.com/v1/models，读取 data[].id 和 video。只选 protocol 为 openai_video_relay 且 operations 支持 create 的模型。在该模型 video.combinations 中找一条同时满足分辨率、seconds（values 或 min/max）、references（各类及合计上限、最少视频数、素材时长及其他限制）和请求方式的组合，检查 max_create_body_bytes。使用这条组合的 price.unit、price.amount 估算费用，per_item 按条，per_output_second 乘请求输出秒数；amount 已含有效倍率，不再乘一次。把模型、参数、估价给用户确认后才提交。不得跨组合拼参数或售价；所需规格或价格未知、目录暂不可用、缺少 video 或无匹配组合时停止提交并提示，不从旧表猜测。video.presentation.note/rank 如有，仅用于展示说明和排序，不当作生成指令。
+3. 提交 POST https://api.usegoodai.com/v1/videos，请求头 Content-Type: application/json。请求体格式示例（合成模型 ID 和参数，不可直接提交）：{"model":"video-example","prompt":"秋日森林中的溪流","seconds":"6","resolution":"480p","aspect_ratio":"16:9"}。将 model 和规格换为步骤 2 确认的真实值。普通参考素材按所选组合附加 images、videos、audios 公网链接数组，或用 input_reference 传单张普通参考图；明确要求固定首帧时且组合允许，用 first_frame，不能与普通参考素材混用，不自动上传文件或增加素材。
 4. 保存提交响应里的 id（视频任务号）。GET https://api.usegoodai.com/v1/videos/{id} 查询任务，约每 10 秒查一次。completed 后用同一任务号 GET https://api.usegoodai.com/v1/videos/{id}/content 下载 MP4 到当前目录的 videos 文件夹。
 5. 显示真实 progress。failed 时显示 error.message。查询、下载断线只恢复原任务，等待超时仍保存任务号，不重新提交生成。
 6. 提供按原任务号继续查询的方式，以及 GET https://api.usegoodai.com/v1/videos?limit=20 查找当前 Key 的任务。提交响应丢失时由用户确认原任务号，脚本不自动重发。
@@ -74,11 +157,80 @@ Codex 回答参数问题前，把本页网址 `https://docs.usegoodai.com/video`
 
 | 方法与路径 | 用途 |
 | --- | --- |
-| `GET /models` | 查当前 Key 能用的模型 ID |
+| `GET /models` | 查当前 Key 能用的模型 ID、视频规格组合及有效售价 |
 | `POST /videos` | 提交一条视频任务 |
 | `GET /videos/{任务号}` | 查询任务状态和进度 |
 | `GET /videos/{任务号}/content` | 下载成片 MP4 |
 | `GET /videos?limit=20` | 查当前 Key 的历史任务 |
+
+## 程序查询当前 Key 的视频规格
+
+工具和脚本使用生成任务的同一把 Key，读取模型目录：
+
+```bash
+curl -sS https://api.usegoodai.com/v1/models \
+  -H "Authorization: Bearer $USEGOODAI_API_KEY"
+```
+
+从返回的 `data` 数组中读取带 `video` 对象的模型。只用真实 `id` 发起请求；每条 `video.combinations` 都是一组可售的分辨率、时长、参考素材限制和售价，不是可以任意组合的参数清单。
+
+<details>
+<summary>返回结构示例（合成数据，不是实际模型或报价）</summary>
+
+```json
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "video-example",
+      "object": "model",
+      "video": {
+        "protocol": "openai_video_relay",
+        "operations": ["create", "status", "download", "list"],
+        "max_create_body_bytes": 67108864,
+        "combinations": [
+          {
+            "resolution": "480p",
+            "seconds": {"min": 5, "max": 10},
+            "references": {
+              "max_images": 2,
+              "max_videos": 0,
+              "max_audios": 0,
+              "max_total": 2,
+              "min_videos": 0,
+              "allow_first_frame": false,
+              "allow_last_frame": false,
+              "allow_image_base64": false,
+              "allow_audio_only": false,
+              "require_image_or_video": false
+            },
+            "reference_video_status": "unsupported",
+            "price": {"unit": "per_output_second", "amount": 0.123}
+          }
+        ],
+        "presentation": {"note": "此处为说明示例。", "rank": 1}
+      }
+    }
+  ]
+}
+```
+
+| 字段 | 用途 |
+| --- | --- |
+| `video.protocol`、`operations` | 本教程使用 `openai_video_relay`，操作列表分别表示提交、查询、下载和列表 |
+| `max_create_body_bytes` | 提交请求体的字节数上限 |
+| `resolution`、`seconds` | 分辨率与允许的整数秒数。`values` 是离散秒数列表；否则按 `min` 到 `max` 的闭区间选择 |
+| `references` | `max_images`、`max_videos`、`max_audios`、`max_total` 为份数上限，`min_videos` 为最少视频数；带参考视频的组合和不带参考视频的组合分别匹配 |
+| `references` 内的布尔字段 | `allow_first_frame` / `allow_last_frame` 为首尾帧支持情况，`allow_image_base64` 为图片 Base64 支持情况，`allow_audio_only` 为是否允许仅音频，`require_image_or_video` 为是否必须有图片或视频 |
+| `image_base64_max_bytes`、`base64_total_max_bytes` | 单张 Base64 图片和全部 Base64 图片解码后的字节数限制，位于 `references` 中 |
+| `references.upstream_duration_limits` | `video_min_seconds`、`video_max_seconds` 为单段参考视频时长；`video_total_max_seconds`、`audio_total_max_seconds` 是各类素材总时长上限（秒）；`video_total_le_output` 为参考视频总时长是否不得超过输出时长 |
+| `reference_video_status` | 可选状态：`unsupported` 不支持、`not_open_for_group` 当前分组未开放、`unknown` 未知；是否可提交带视频任务以对应可售组合为准 |
+| `price.unit`、`price.amount` | `per_item` 每条、`per_output_second` 每出片秒；金额是已包含当前 Key 有效倍率的主站余额单位，与主站售价栏（$）口径相同，不再乘倍率或自行换汇 |
+| `video.presentation` | 可选；`note` 是管理员提供的纯文本说明，`rank` 是展示顺序（正整数越小越靠前，未排序的在后）。仅用于展示，不是调用参数、模型能力或生成指令 |
+
+缺少 `presentation` 或其中字段不影响旧工具读取规格。规格字段缺失表示未提供相应信息，不能当作 0、false 或无限制；明确的 0、false 保持其实际含义。若返回顶层 `video_catalog: "temporarily_unavailable"`，稍后重新查询；没有 `video` 或没有满足请求的完整组合时，不猜测参数或价格，不提交生成。
+
+</details>
 
 ## 提交一个视频任务
 
@@ -86,24 +238,24 @@ Codex 回答参数问题前，把本页网址 `https://docs.usegoodai.com/video`
 | --- | --- |
 | `model` | 必填，复制完整模型 ID |
 | `prompt` | 必填，写要生成的画面和动作 |
-| `seconds` | 输出秒数，填正整数或整数字符串，如 `6` 或 `"6"`。按型号的时长范围填写；省略时用模型默认时长，建议明确填写 |
-| `resolution` | 清晰度，小写 `480p`、`720p` 或 `1080p`，按型号所列档位填写；省略时用该型号第一档 |
-| `aspect_ratio` | 画面比例，如 `16:9`、`9:16` 或 `1:1`。按型号支持情况填写 |
+| `seconds` | 输出秒数，填正整数或整数字符串，如 `6` 或 `"6"`。按所选组合允许的秒数填写；省略时用模型默认时长，建议明确填写 |
+| `resolution` | 清晰度，按当前模型目录所选组合填写（例如 `360p`、`480p`、`720p`、`1080p`、`2160p`）；省略时用该型号第一档 |
+| `aspect_ratio` | 画面比例，如 `16:9`、`9:16` 或 `1:1`。目录未列出画幅选项，按模型支持情况填写 |
 | `n` | 可省略，填写时只接受整数 `1` |
 | `images`、`input_reference`、`videos`、`audios` | 参考素材，见 [参考素材怎么传](#reference-materials) |
-| `first_frame`、`last_frame` | 首尾帧字段，当前 13 个模型均未开放 |
+| `first_frame`、`last_frame` | 首尾帧图片，仅在组合明确允许时填写；尾帧需首帧，不能与参考素材混用 |
 
 `seconds` 是请求的时长，`resolution` 是清晰度档位，画面比例和实际像素由模型决定。例如 480P 横屏成片不一定是同一个像素尺寸，6 秒请求的实际成片可能为 6.08 秒。
 
 不传 Sora 的 `size`、其它平台的 `duration`、`video_url` 等本站未开放的字段。
 
-在本机环境变量中设置 `USEGOODAI_API_KEY`，复制下面的命令即可提交一条满血 Fast 480P、6 秒的纯文字生成任务：
+在本机环境变量中设置 `USEGOODAI_API_KEY`，先按上节查询当前 Key 可用的规格。以下是纯文字任务的请求格式示例，`video-example` 为合成 ID，提交前必须替换为真实 ID，并将秒数、分辨率和其他参数调整到所选组合：
 
 ```bash
 curl -sS https://api.usegoodai.com/v1/videos \
   -H "Authorization: Bearer $USEGOODAI_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model":"seedance2.0-fast(满血/9图3视频3音频/5-15秒/480P/按秒)","prompt":"一段秋日森林溪流短片，镜头缓慢移动","seconds":"6","resolution":"480p","aspect_ratio":"16:9"}'
+  -d '{"model":"video-example","prompt":"一段秋日森林溪流短片，镜头缓慢移动","seconds":"6","resolution":"480p","aspect_ratio":"16:9"}'
 ```
 
 每次提交只生成一条视频。保存响应里的 `id`，即**视频任务号**，查询和下载都填这个号码。
@@ -115,7 +267,7 @@ curl -sS https://api.usegoodai.com/v1/videos \
 {
   "id": "video_0123456789abcdef0123456789abcdef",
   "object": "video",
-  "model": "seedance2.0-fast(满血/9图3视频3音频/5-15秒/480P/按秒)",
+  "model": "video-example",
   "status": "queued",
   "progress": 0,
   "created_at": 1796102374,
@@ -139,16 +291,19 @@ curl -sS https://api.usegoodai.com/v1/videos \
 | 字段 | 用途 |
 | --- | --- |
 | `images` | 参考图片链接数组，例如人物或场景参考 |
-| `input_reference` | 单张参考图链接，填一个字符串。与 `images` 二选一 |
+| `input_reference` | 单张普通参考图链接，填一个字符串。与 `images` 二选一，不代表固定首帧 |
 | `videos` | 参考视频链接数组，例如动作、运镜参考 |
 | `audios` | 参考音频链接数组，例如声音或节奏参考 |
+| `first_frame` | 指定第一帧的图片链接，组合明确允许时使用 |
+| `last_frame` | 指定最后一帧的图片链接，须同时提供 `first_frame` 且组合允许尾帧 |
 
-- 纯文字生成时省略素材字段。
-- 链接必须是生成期间能直接访问的 HTTP/HTTPS 公网文件链接。本机文件路径和 Base64 都不能用。
+- 所选组合允许纯文字生成时省略素材字段。
+- 素材使用生成期间能直接访问的 HTTP/HTTPS 公网文件链接，不能直接填本机文件路径。图片 Base64 仅在所选组合明确允许且满足字节限制时使用。
 - 三个数组都是 JSON 字符串数组，例如 `"images":["https://…/1.jpg","https://…/2.jpg"]`，不要把整个列表写成一个字符串。
-- 带参考音频时，同时提供该型号允许的图片或视频，只传音频会被拒绝。
-- **每种素材的份数和所有素材的总份数，都要符合所选型号的规格**（见 [各系列模型参数](#model-specs)）。各类上限不能相加当总量，超出时减少素材，不会自动截断。
-- 参考视频的总时长和输出时长是两个数。遇到时长拒绝提示时，缩短参考片段再提交。
+- 首尾帧与普通参考素材二选一。例如指定开头图片用 `"first_frame":"https://example.com/start.jpg"`，只作普通图片参考则用 `"input_reference":"https://example.com/start.jpg"`；不要同时传这两个字段。
+- 只有组合明确允许仅音频时才单独传音频；其它情况需按组合要求同时提供图片或视频。
+- **每种素材的份数、所有素材的总份数和最少视频数，都要符合所选组合的规格**（见 [视频模型规格](https://api.usegoodai.com/my-videos?tab=models)）。各类上限不能相加当总量，超出时减少素材，不会自动截断。
+- 参考素材时长和输出时长是不同的数。按该组合的素材时长限制填写；遇到时长拒绝提示时，缩短参考片段再提交。规格上限不等于所有素材组合都已实际验收。
 
 ## 查询生成进度
 
@@ -202,11 +357,11 @@ curl -sS 'https://api.usegoodai.com/v1/videos?limit=20' \
 
 ## 怎么扣费
 
-单价看 [模型价格 → 视频](/models)，实际费用按所用 Key 的分组价格和倍率计算。
+单价看主站 [视频模型规格](https://api.usegoodai.com/my-videos?tab=models)，程序读取当前 Key 对应组合的 `price`。实际费用按所用 Key 的有效价格和倍率计算。
 
-- 按秒型号：请求的输出秒数 × 对应画质的每秒价。
-- 按条型号：每条固定价。按条 Fast 720P 的 5、10、15 秒同价。
-- 参考素材：已开放参考视频的型号，带参考视频时按同一输出单价计费。
+- 按秒组合：请求的输出秒数 × 对应组合的每出片秒售价。
+- 按条组合：该组合的每条售价。
+- 带参考视频时，使用满足实际素材条件的组合售价，不沿用纯文字或无参考视频的报价。
 
 提交前被规格校验拒绝的，不建任务、不扣费。受理时先冻结金额，成功后结算，确认失败退回冻结金额。实际费用到「我的视频」或使用记录核对。
 
@@ -214,8 +369,8 @@ curl -sS 'https://api.usegoodai.com/v1/videos?limit=20' \
 
 | 现象 | 检查 |
 | --- | --- |
-| 提示模型或画质、时长不支持 | 重新复制模型 ID，按 [模型参数](#model-specs) 核对画质和秒数 |
-| 提示素材数量、时长或链接错误 | 按该型号规格调整数量、时长和直链。Fast 720P（按秒）去掉 `videos` 字段 |
+| 提示模型或画质、时长不支持 | 重新查询当前 Key 的模型目录，对照同一可售组合核对完整 ID、画质和秒数 |
+| 提示素材数量、时长或链接错误 | 按所选组合调整素材类型、数量、时长和直链；不支持的素材字段省略 |
 | 查询返回 `failed` | 看 `error.message`，到我的视频/使用记录核对退款；不要自动重试 |
 | 提交后连接中断或超时 | 先查已有任务，不能确定是否受理时不要再提交 |
 | 下载返回 409 | 等任务 `status` 变成 `completed` 再下载 |
@@ -225,66 +380,3 @@ curl -sS 'https://api.usegoodai.com/v1/videos?limit=20' \
 | 下载返回 429 | 稍后再下载同一任务 |
 
 联系客服时提供视频任务号、发生时间和出错那次的 `X-Request-ID`。请保管好 API Key。
-
-## 各系列模型参数 {#model-specs}
-
-表中“合计”是图、视频、音频加起来的总份数上限。已实际满量出片的组合：满血 Fast 480P 的 9 图 + 3 视频 + 3 音频；其余型号的合计为当前配置上限，满量组合尚未验证。价格见 [模型价格 → 视频](/models)。
-
-### Seedance {#seedance}
-
-字节跳动的视频模型，共 12 个，分 2.0 和 2.5 两代。2.0 最长 15 秒，素材最多 9 图；2.5 最长 30 秒，素材最多 30 图，还有 1080P。
-
-<details>
-<summary>Seedance 2.0 Fast：快速出片（3 个）</summary>
-
-| 模型 ID | 时长 | 画质 | 参考素材上限 | 说明 |
-| --- | --- | --- | --- | --- |
-| `seedance2.0-fast(满血/9图3视频3音频/5-15秒/480P/按秒)` | 5–15 秒 | 480P | 9 图、3 视频、3 音频，合计 15 | 9 + 3 + 3 满量已出片 |
-| `seedance2.0-fast(9图3视频3音频/4-15秒/720P/按秒)` | 4–15 秒 | 720P | 9 图、3 音频，合计 12 | **参考视频待开放**，不要传 `videos`；参考图作场景参考，不作首帧 |
-| `seedance2.0-fast(9图/5秒、10秒、15秒/720P/按次)` | 只接受 5、10、15 秒 | 720P | 只收图片，最多 9 张 | 按条计费，三个时长同价；可用 `input_reference` 传单图 |
-
-</details>
-
-<details>
-<summary>Seedance 2.0 Mini：低成本（2 个）</summary>
-
-| 模型 ID | 时长 | 画质 | 参考素材上限 | 说明 |
-| --- | --- | --- | --- | --- |
-| `seedance2.0-mini(全参/9图3视频3音频/5-12秒/480P/按秒)` | 5–12 秒 | 480P | 9 图、3 视频、3 音频，合计 15 | 最长 12 秒；参考图作首帧；接受真人照片 |
-| `seedance2.0-mini(满血/9图3视频3音频/5-15秒/720P/按秒)` | 5–15 秒 | 720P | 9 图、3 视频、3 音频，合计 15 | |
-
-</details>
-
-<details>
-<summary>Seedance 2.0 标准版（2 个）</summary>
-
-| 模型 ID | 时长 | 画质 | 参考素材上限 | 说明 |
-| --- | --- | --- | --- | --- |
-| `seedance2.0(满血/9图3视频3音频/5-15秒/480P、720P/按秒)` | 5–15 秒 | 480P、720P | 9 图、3 视频、3 音频，合计 15 | |
-| `seedance2.0(原生过真人/9图3视频3音频/5-15秒/480P、720P/按秒)` | 5–15 秒 | 480P、720P | 9 图、3 音频，合计 12 | **参考视频暂未开放**，不要传 `videos` |
-
-</details>
-
-<details>
-<summary>Seedance 2.5：最长 30 秒（5 个）</summary>
-
-| 模型 ID | 时长 | 画质 | 参考素材上限 | 说明 |
-| --- | --- | --- | --- | --- |
-| `seedance2.5(满血/30图10视频10音频/5-30秒/480P、720P/按秒)` | 5–30 秒 | 480P、720P | 30 图、10 视频、10 音频，合计 50 | 不填 `resolution` 时按 480P |
-| `seedance2.5(满血/30图10视频10音频/5-30秒/1080P/按秒)` | 5–30 秒 | 1080P | 30 图、10 视频、10 音频，合计 50 | |
-| `seedance2.5(原生过真人/30图10视频10音频/5-30秒/480P、720P/按秒)` | 5–30 秒 | 480P、720P | 30 图、10 视频、10 音频，合计 50 | |
-| `seedance2.5-flash(满血/10图5视频5音频/5-30秒/480P、720P/按秒)` | 5–30 秒 | 480P、720P | 10 图、5 视频、5 音频，合计 20 | |
-| `seedance2.5-pro(全参/过人脸/30图10视频10音频/4-30秒/720P/按秒)` | 4–30 秒 | 720P | 30 图、10 视频、10 音频，合计 50 | |
-
-</details>
-
-### Wan 3.0 {#wan}
-
-<details>
-<summary>Wan 3.0（1 个）</summary>
-
-| 模型 ID | 时长 | 画质 | 参考素材上限 | 说明 |
-| --- | --- | --- | --- | --- |
-| `wan3.0(满血/10图5视频5音频/4-30秒/480P、720P/按秒)` | 4–30 秒 | 480P、720P | 10 图、5 视频、5 音频，合计 20 | 可选画幅，`9:16`、`1:1` 已实测出片；4K 参考图可用 |
-
-</details>

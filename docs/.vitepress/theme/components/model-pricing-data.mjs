@@ -94,21 +94,21 @@ export const TEXT_GROUPS = [
   {
     id: 'pro-plus',
     name: 'GPT Plus 特惠分组（最近不稳定）',
-    multiplier: 0.1,
+    multiplier: 0.095,
     description: '低价入口，最近不稳定',
     modelIds: GPT_MODEL_IDS,
   },
   {
     id: 'gpt-0.18',
     name: 'GPT Pro / Plus 混池分组',
-    multiplier: 0.15,
+    multiplier: 0.145,
     description: '适合日常对话、普通代码和大多数任务',
     modelIds: GPT_MODEL_IDS,
   },
   {
     id: 'full',
     name: 'GPT 正价 Pro 满血分组',
-    multiplier: 0.27,
+    multiplier: 0.26,
     description: '完整能力，适合重要任务',
     modelIds: GPT_MODEL_IDS,
   },
@@ -129,7 +129,7 @@ export const TEXT_GROUPS = [
   {
     id: 'anthropic-main',
     name: 'Anthropic 低价分组1M上下文 缓存高',
-    multiplier: 0.18,
+    multiplier: 0.16,
     description: '复杂架构设计推荐 Opus 5，日常任务推荐 Sonnet 5',
     modelIds: ANTHROPIC_MAIN_MODEL_IDS,
     unavailableModels: { 'claude-fable-5': '此分组无 Fable 5' },
@@ -196,7 +196,7 @@ export const TEXT_GROUPS = [
     multiplier: 0.45,
     currency: 'cny',
     description: 'V4.1 Flash、V4.1 Flash 1017、V4 Flash 与 Pro 统一分组，高峰时段为北京时间周一至周五 09:00-12:00、14:00-18:00，其余为空闲时段',
-    modelIds: ['deepseek-flash', 'deepseek-v4.1-flash-1017', 'deepseek-v4-flash', 'deepseek-v4-pro'],
+    modelIds: ['deepseek-flash', 'deepseek-v4.1-flash-1017', 'deepseek-v4-flash', 'deepseek-v4-pro-0813'],
   },
   {
     id: 'domestic',
@@ -204,7 +204,7 @@ export const TEXT_GROUPS = [
     multiplier: 0.45,
     currency: 'cny',
     description: '限制相对 GPT 更宽，可用于逆向等场景',
-    modelIds: ['glm-5.3-flash', 'glm-5.3', 'glm-5.2', 'LongCat-2.0'],
+    modelIds: ['glm-5.3-flash', 'glm-5.3'],
   },
   {
     id: 'qwen',
@@ -212,15 +212,15 @@ export const TEXT_GROUPS = [
     multiplier: 0.45,
     currency: 'cny',
     description: 'Max 用于复杂编程与专业任务，Flash 用于高频调用；按百炼北京地域原价和普通缓存命中价计算',
-    modelIds: ['qwen3.8-max', 'qwen3.8-flash'],
+    modelIds: ['qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-max'],
   },
   {
     id: 'kimi',
     name: 'Kimi 分组',
     multiplier: 0.45,
     currency: 'cny',
-    description: 'K3 适合长程编程、知识工作和深度推理',
-    modelIds: ['kimi-k3'],
+    description: 'K3 系列适合长程编程、知识工作和深度推理',
+    modelIds: ['kimi-k3.1-pro', 'kimi-k3'],
   },
   {
     id: 'minimax',
@@ -236,7 +236,7 @@ export const TEXT_GROUPS = [
     multiplier: 0.45,
     currency: 'cny',
     description: 'Pro 用于复杂长程任务，Flash 用于高频多模态任务；按国内实时调用原价计算',
-    modelIds: ['mimo-v2.6-pro', 'mimo-v2.6-flash'],
+    modelIds: ['mimo-v2.6-flash'],
   },
   {
     id: 'hunyuan',
@@ -246,197 +246,6 @@ export const TEXT_GROUPS = [
     description: '适合长程编程、复杂任务和工具调用',
     modelIds: ['hy4-preview'],
   },
-]
-
-// 视频价格（2026-12-01，0.1.49）。13 个模型按现行价卡和开放的素材规格整理。
-// 独立参考视频时长附加价待主站实现；不把未来0.30/0.40元/参考秒作为当前售价。现价卡按输出秒或固定每条。
-export const VIDEO_GROUP = {
-  id: 'video',
-  name: '画图分组（视频）',
-  description: '按秒的型号按输出秒数计费，按条的型号按每条固定价格计费。表内为当前基础售价（人民币），费用以所用 Key 的实际分组价卡及倍率为准。各类素材上限和合计上限都需满足；主站上限不等于所有组合均已验收。',
-}
-
-export const VIDEO_MODELS = [
-  {
-    "id": "seedance2.0-fast(9图3视频3音频/4-15秒/720P/按秒)",
-    "description": "720P，日常快速出片，参考视频待开放",
-    "spec": "4–15 秒 · 9 图 3 音频 · 合计 ≤12 份",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "720p",
-        "cnyPerSecond": 0.53
-      }
-    ]
-  },
-  {
-    "id": "seedance2.0-mini(全参/9图3视频3音频/5-12秒/480P/按秒)",
-    "description": "480P，低成本生成",
-    "spec": "5–12 秒 · 9 图 3 视频 3 音频 · 主站合计 ≤15 份",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "480p",
-        "cnyPerSecond": 0.24
-      }
-    ]
-  },
-  {
-    "id": "seedance2.5(满血/30图10视频10音频/5-30秒/480P、720P/按秒)",
-    "description": "满血 2.5，双画质",
-    "spec": "5–30 秒 · 30 图 10 视频 10 音频 · 主站合计 ≤50 份",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "480p",
-        "cnyPerSecond": 0.5
-      },
-      {
-        "resolution": "720p",
-        "cnyPerSecond": 0.8
-      }
-    ]
-  },
-  {
-    "id": "wan3.0(满血/10图5视频5音频/4-30秒/480P、720P/按秒)",
-    "description": "Wan 3.0，可选画质和画幅",
-    "spec": "4–30 秒 · 10 图 5 视频 5 音频 · 主站合计 ≤20 份",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "480p",
-        "cnyPerSecond": 0.36
-      },
-      {
-        "resolution": "720p",
-        "cnyPerSecond": 0.42
-      }
-    ]
-  },
-  {
-    "id": "seedance2.0(满血/9图3视频3音频/5-15秒/480P、720P/按秒)",
-    "description": "满血 2.0，双画质",
-    "spec": "5–15 秒 · 9 图 3 视频 3 音频 · 主站合计 ≤15 份",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "480p",
-        "cnyPerSecond": 0.36
-      },
-      {
-        "resolution": "720p",
-        "cnyPerSecond": 0.6
-      }
-    ]
-  },
-  {
-    "id": "seedance2.0-mini(满血/9图3视频3音频/5-15秒/720P/按秒)",
-    "description": "满血 Mini，720P",
-    "spec": "5–15 秒 · 9 图 3 视频 3 音频 · 主站合计 ≤15 份",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "720p",
-        "cnyPerSecond": 0.34
-      }
-    ]
-  },
-  {
-    "id": "seedance2.5(原生过真人/30图10视频10音频/5-30秒/480P、720P/按秒)",
-    "description": "2.5 原生过真人档",
-    "spec": "5–30 秒 · 30 图 10 视频 10 音频 · 主站合计 ≤50 份",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "480p",
-        "cnyPerSecond": 0.7
-      },
-      {
-        "resolution": "720p",
-        "cnyPerSecond": 1.04
-      }
-    ]
-  },
-  {
-    "id": "seedance2.0(原生过真人/9图3视频3音频/5-15秒/480P、720P/按秒)",
-    "description": "2.0 原生过真人档，参考视频暂未开放",
-    "spec": "5–15 秒 · 9 图 0 视频 3 音频 · 主站合计 ≤12 份",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "480p",
-        "cnyPerSecond": 0.7
-      },
-      {
-        "resolution": "720p",
-        "cnyPerSecond": 1
-      }
-    ]
-  },
-  {
-    "id": "seedance2.5-flash(满血/10图5视频5音频/5-30秒/480P、720P/按秒)",
-    "description": "2.5 Flash，双画质",
-    "spec": "5–30 秒 · 10 图 5 视频 5 音频 · 主站合计 ≤20 份",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "480p",
-        "cnyPerSecond": 0.37
-      },
-      {
-        "resolution": "720p",
-        "cnyPerSecond": 0.6
-      }
-    ]
-  },
-  {
-    "id": "seedance2.5-pro(全参/过人脸/30图10视频10音频/4-30秒/720P/按秒)",
-    "description": "2.5 Pro，720P",
-    "spec": "4–30 秒 · 30 图 10 视频 10 音频 · 主站合计 ≤50 份",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "720p",
-        "cnyPerSecond": 0.91
-      }
-    ]
-  },
-  {
-    "id": "seedance2.0-fast(满血/9图3视频3音频/5-15秒/480P/按秒)",
-    "description": "满血 Fast，480P",
-    "spec": "5–15 秒 · 9 图 3 视频 3 音频 · 合计 ≤15 份（9+3+3 已测试）",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "480p",
-        "cnyPerSecond": 0.3
-      }
-    ]
-  },
-  {
-    "id": "seedance2.5(满血/30图10视频10音频/5-30秒/1080P/按秒)",
-    "description": "满血 2.5，1080P",
-    "spec": "5–30 秒 · 30 图 10 视频 10 音频 · 主站合计 ≤50 份",
-    "billingUnit": "per_second",
-    "resolutionPricesCny": [
-      {
-        "resolution": "1080p",
-        "cnyPerSecond": 1.3
-      }
-    ]
-  },
-  {
-    "id": "seedance2.0-fast(9图/5秒、10秒、15秒/720P/按次)",
-    "description": "固定每条价格，支持三个时长",
-    "spec": "5 / 10 / 15 秒 · 9 图 0 视频 0 音频 · 主站合计 ≤9 份",
-    "billingUnit": "per_item",
-    "resolutionPricesCny": [
-      {
-        "resolution": "720p",
-        "cnyPerItem": 3.9
-      }
-    ]
-  }
 ]
 
 export const MODEL_CATEGORIES = [
@@ -460,14 +269,14 @@ export const MODEL_CATEGORIES = [
     name: 'Grok',
     iconSvg: X_ICON,
     kind: 'text',
-    groupIds: ['grok-free', 'grok-4.5'],
+    groupIds: ['grok-4.5'],
   },
   {
     id: 'gemini',
     name: 'Gemini',
     iconSvg: GEMINI_ICON,
     kind: 'text',
-    groupIds: ['gemini-antigravity', 'gemini-per-request'],
+    groupIds: ['gemini-antigravity'],
   },
   {
     id: 'deepseek',
@@ -709,7 +518,7 @@ export const TEXT_MODELS = [
   {
     id: 'gemini-4-neon',
     name: 'Gemini 4 Neon',
-    description: '适合复杂编程、知识工作和科学任务，支持百万 tokens 上下文；待启用',
+    description: '适合复杂编程、知识工作和科学任务，支持百万 tokens 上下文；基础、low、medium、high、xhigh 同价',
     // 2026-11-20 核实：https://aistudio.google.com/docs/pricing#gemini-4-neon
     // 标准实时调用价格，输出包含思考 tokens，缓存读取按隐式缓存命中价计算。
     officialUsd: { input: 3, output: 15, cachedInput: 0.15 },
@@ -847,7 +656,7 @@ export const TEXT_MODELS = [
     officialPeakCny: { input: 2, output: 8, cachedInput: 0.04 },
   },
   {
-    id: 'deepseek-v4-pro',
+    id: 'deepseek-v4-pro-0813',
     name: 'DeepSeek V4 Pro 0813',
     description: 'V4-Pro-0813 正式版；官方继续提供 API 服务，计费方式保持不变',
     officialCny: { input: 4.5, output: 13.5, cachedInput: 0.15 },
@@ -894,6 +703,20 @@ export const TEXT_MODELS = [
     // 2026-10-16 核实：https://help.aliyun.com/zh/model-studio/qwen3-8-flash
     // 北京地域人民币原价；缓存读取采用普通缓存命中价。
     officialCny: { input: 0.8, output: 2.7, cachedInput: 0.1 },
+  },
+  {
+    id: 'qwen3.7-max',
+    name: 'Qwen3.7 Max',
+    description: '复杂编程与专业任务，按当前分组价卡基准计费',
+    priceBasisLabel: '分组报价基准',
+    officialCny: { input: 12, output: 36, cachedInput: 2.4 },
+  },
+  {
+    id: 'kimi-k3.1-pro',
+    name: 'Kimi K3.1 Pro',
+    description: '标准版，适合长程编程、复杂任务和深度推理',
+    // 2026-12-03 核实 Kimi 官方平台最新模型标准版人民币价：https://platform.kimi.com/
+    officialCny: { input: 13, output: 68, cachedInput: 1.3 },
   },
   {
     id: 'kimi-k3',
@@ -1019,20 +842,11 @@ export const IMAGE_MODELS = [
     ],
   },
   {
-    id: 'gpt-image-2-adobe',
-    name: 'GPT Image 2 Adobe',
-    description: '通用图片生成档，适合常规出图和改图任务',
-    route: '/v1/images/generations',
-    spec: '按尺寸 / 画质',
-    groupCnyPerImage: 0.12,
-    priceNote: '1/2/4k统一价',
-  },
-  {
-    id: 'grok-imagine-image',
-    name: 'Grok Imagine Image',
-    description: '自动尺寸图片生成，适合快速创意出图和多版本尝试',
-    route: '/v1/images/generations',
-    spec: '自动尺寸',
+    id: 'grok-imagine-image-2.0',
+    name: 'Grok Imagine Image 2.0',
+    description: '创意出图、参考图和图片修改，适合多版本尝试',
+    route: '/v1/images/generations · /v1/images/edits',
+    spec: '文生图 1K / 2K / 4K；修图不传尺寸',
     groupCnyPerImage: 0.10,
   },
   {
@@ -1048,15 +862,15 @@ export const IMAGE_MODELS = [
     name: 'Nano Banana 2',
     description: '快速图片生成，适合日常出图和成本平衡',
     route: '/v1/responses',
-    spec: '1K / 2K / 4K',
+    spec: '512 / 1K / 2K / 4K',
     groupCnyPerImage: 0.16,
   },
   {
     id: 'nano-banana-2.1',
     name: 'Nano Banana 2.1',
-    description: '图片生成，按张计费',
-    route: '接口待核实',
-    spec: '规格待核实',
+    description: '沿用 Nano Banana 2 的生图、参考图和修图规格',
+    route: '/v1/responses',
+    spec: '512 / 1K / 2K / 4K',
     groupCnyPerImage: 0.16,
   },
 ]

@@ -75,3 +75,24 @@ test('keeps the five primary sidebar paths in the requested order and visually n
   assert.match(customCssSource, /white-space:\s*nowrap/)
   assert.match(quickStartSource, /\[安装生图工具\]\(\/image-video-group-image\)/)
 })
+
+
+test('teaches the inherited Banana 2.1 and voice/format selection without a second install', () => {
+  const speech = readFileSync(new URL('../docs/video.md', import.meta.url), 'utf8').split('<details id="speech">')[1].split('</details>')[0]
+  assert.match(imageToolDocSource, /`nano-banana-2.1`/)
+  assert.match(imageToolDocSource, /V0.10.11/)
+  for (const value of ['alloy','aria','coral','nova','shimmer','sage','echo','helio','onyx','fable','bud','mp3','wav','opus','pcm']) {
+    assert.ok(speech.includes('`' + value + '`'), value)
+  }
+  assert.match(speech, /不返回音色列表/)
+  assert.match(speech, /其他音色名称或 ID/)
+})
+
+
+test('keeps canvas source-video editing on the canvas node and audio choices in current settings', () => {
+  const canvas = readFileSync(new URL('../docs/images/infinite-canvas.md', import.meta.url), 'utf8')
+  for (const phrase of ['新建画布','把源视频拖入画布','「视频」节点','全能参考模式','「参考内容」','只接一段源视频','gemini-omni-1.2-flash-v2v','omni-fast-v2v','自定义音色','MP3、WAV、Opus、PCM']) assert.ok(canvas.includes(phrase), phrase)
+  assert.match(canvas, /\]\(\/video#model-specs\)/)
+  assert.match(canvas, /\]\(\/video#speech\)/)
+  assert.match(canvas, /声音选 `Alloy`，格式选 `MP3`/)
+})

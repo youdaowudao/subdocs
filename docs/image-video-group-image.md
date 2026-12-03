@@ -4,11 +4,13 @@ title: 安装生图工具
 
 # 安装生图工具
 
-生图工具适合在 Codex 中直接制作图片、修改产品图或生成 GIF 动图：说出要求后，结果直接显示在对话中。本文安装 V0.9.6 工具与 Skill，安装器自动写入 Codex 的工具目录、Skill、生图规则和放行规则，生图时不弹权限申请，无需手工改配置；先完成 [快速开始](/quick-start)。
+生图工具适合在 Codex 中直接制作图片、修改产品图或生成 GIF 动图：说出要求后，结果直接显示在对话中。最新版 V0.10.11 支持视频生成和编辑、Grok Imagine Image 2.0、Nano Banana 2.1 及可选音色和格式的旁白音频；已装旧版先更新。安装器自动写入 Codex 的工具目录、Skill、生图规则和放行规则，生图时不弹权限申请，无需手工改配置；先完成 [快速开始](/quick-start)。
+
+<!-- 2026-12-03 文档版本 0.1.55；新增 Nano Banana 2.1 和音色格式说明随相应工具正式发布。 -->
 
 ## 1. 创建专门画图分组的 API Key
 
-在管理后台 **API 密钥** 页面另建一个 Key，名称写“画图专用”，分组选 **专门画图分组**，创建后复制。这个 Key 只给生图工具用，不是 Codex 对话用的 Key，两个不要复制反。
+在管理后台 **API 密钥** 页面另建一个 Key，名称写“画图专用”，分组选 **专门画图分组**，创建后复制。这把 Key 共用于生图、视频和旁白，不是 Codex 对话用的 Key，两个不要复制反。
 
 <details>
 <summary>查看分组截图</summary>
@@ -52,6 +54,18 @@ curl -fsSL https://docs.usegoodai.com/install/usegoodai-imagines-tool/install.sh
 
 生成动图时发送 `画一个红色立方体旋转的循环 GIF 动图`。默认使用 2.6 Flare 和自动尺寸；指定 `用 gpt-image-2.6-sunburst` 可换 Sunburst。当前接口不能保证精确帧数、时长或固定像素，工具会报告文件的实际动画信息，详细参数见 [GIF 动图](/images/params#gif)。
 
+### 生成视频和文字旁白
+
+使用 V0.10.11 或更新版本，在 Codex 的新任务中直接说：
+
+| 要完成的任务 | 发给 Codex 的说法 |
+| --- | --- |
+| 生成 MP4 视频 | `生成一段 10 秒的短片：海边日出，镜头缓慢推进。` |
+| 给短片生成旁白 | `把这段文字生成旁白并保存为 MP3：欢迎来到今天的展览。` |
+| 选择旁白音色和格式（V0.10.11） | `用温暖女声朗读这段文字，保存为 WAV：欢迎来到今天的展览。` |
+
+不用另装工具或再建 Key，也不用手动运行命令。视频模型、规格和售价看 [视频生成](/video)，旁白看 [文字转语音](/video#speech)。旁白默认保存在当前项目的 `audio` 目录，没有项目时保存在桌面的 `audio` 目录。
+
 <details>
 <summary>查看常用说法</summary>
 
@@ -83,9 +97,8 @@ curl -fsSL https://docs.usegoodai.com/install/usegoodai-imagines-tool/install.sh
 | `gpt-image-2.5-flare`、`gpt-image-2.5-sunburst` | 上一代静态图模型，明确指定时使用 |
 | `gpt-image-2` | 指定时使用 |
 | `gpt-image-1k-th` | 低成本 1K 方图，适合草图 |
-| `gpt-image-2-adobe` | 2:3 竖图，只能文生图 |
-| `grok-imagine-image` | 快速创意出图，输出尺寸固定 |
-| `nano-banana-2` | 需要特殊比例，例如 4:1、1:8 |
+| `grok-imagine-image-2.0` | 创意出图、参考图与修图；文生图支持 1K、2K、4K，修图不指定尺寸 |
+| `nano-banana-2`、`nano-banana-2.1` | 需要特殊比例，例如 4:1、1:8 |
 | `nano-banana-pro` | 复杂画面和细节，当前只输出 1024x1024 |
 
 用其它模型时，在说法里写模型名。尺寸和参数看 [生图参数汇总](/images/params)，价格看 [模型价格](/models)。
@@ -95,7 +108,7 @@ curl -fsSL https://docs.usegoodai.com/install/usegoodai-imagines-tool/install.sh
 <details>
 <summary>更新、卸载和文件位置</summary>
 
-更新：对 Codex 说“更新生图工具”，Codex 会自己完成更新，沿用已保存的专门画图 Key；不需要输入新 Key。也可重新运行第 2 步安装命令，自动显示已安装版本并保留 Key。缺少 Key 也能先升级程序。完成后完全退出并重新打开 Codex，新建任务。Windows 助手显示旧版本时点“生图工具（可更新）”，再点“一键更新”；Mac 重新下载最新合集后运行第二个 App。
+更新：对 Codex 说“更新生图工具”，Codex 会自己完成更新，沿用已保存的专门画图 Key；不需要输入新 Key。使用视频和旁白前，先更新到已正式发布的 V0.10.11 或更新版本。也可重新运行第 2 步安装命令，自动显示已安装版本并保留 Key。缺少 Key 也能先升级程序。完成后完全退出并重新打开 Codex，新建任务。Windows 助手打开「Codex 生图工具」，显示旧版本时点「一键更新到 V0.10.11」；Mac 重新下载最新合集后运行第二个 App。
 
 卸载：对 Codex 说“卸载中转站生图工具”。专门画图 Key 默认保留，永久删除前会单独确认。
 
@@ -106,7 +119,7 @@ curl -fsSL https://docs.usegoodai.com/install/usegoodai-imagines-tool/install.sh
 | 位置 | 内容 |
 | --- | --- |
 | `tools/usegoodai-imagines-tool/` | 工具程序和专门画图 Key |
-| `skills/usegoodai-image-generation/` | 生图 Skill |
+| `skills/usegoodai-image-video/` | 新版生图、视频与旁白 Skill |
 | `AGENTS.md` | 追加生图规则，不改动原有内容 |
 | `rules/usegoodai-imagines-tool.rules` | 放行规则：生图工具的命令直接运行，不弹权限申请 |
 

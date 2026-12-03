@@ -33,10 +33,10 @@ curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/in
 | 国产之光 | `glm-5.3`（不识图）、`glm-5.3-flash`（识图） | 看模型 |
 | Kimi 分组 | `kimi-k3` | 支持 |
 | MiniMax 分组 | `minimax-m3` | 支持 |
-| 小米 MiMo 分组 | `mimo-v2.6-pro`、`mimo-v2.6-flash` | 支持 |
+| 小米 MiMo 分组 | `mimo-v2.6-flash` | 支持 |
 | 腾讯混元分组 | `hy4-preview` | 不支持 |
 
-价格表里的其它模型（如 `deepseek-v4-pro`、`glm-5.2`、`LongCat-2.0`）按同样格式添加，`modalities` 那一项先删掉。价格看 [模型价格](/models)。
+价格表里的其它模型（如 `deepseek-v4-pro-0813`、`qwen3.7-max`、`kimi-k3.1-pro`）按同样格式添加，`modalities` 那一项先删掉。价格看 [模型价格](/models)。
 
 ## 3. 写入配置
 

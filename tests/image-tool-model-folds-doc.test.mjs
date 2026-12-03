@@ -18,16 +18,12 @@ const modelSections = [
     required: ['`1024x1024`', '`low` 或 `high`'],
   },
   {
-    heading: '## GPT Image 2 Adobe',
-    required: ['`1024x1536`', '`1536x2304`', '`2304x3456`', '只能 `low`', '不支持参考图和修图'],
+    heading: '## Grok Imagine Image 2.0 {#grok-imagine}',
+    required: ['`grok-imagine-image-2.0`', '`size`', '`aspect_ratio`', '`1K`、`2K`、`4K`', '`low`、`medium`、`high`', '`image[]`', '每次请求填 `1`', '1 至 9 张'],
   },
   {
-    heading: '## Grok Imagine',
-    required: ['`resolution`', '`aspect_ratio`', '`1k`、`2k`', '`low`、`medium`、`high`', '`768x1152`'],
-  },
-  {
-    heading: '## Nano Banana 2 和 Nano Banana Pro',
-    required: ['`response_format.image_size`','`512`、`1K`、`2K`、`4K`', '`1K`、`2K`、`4K`', '`1:4`、`4:1`', '`1024x1024`'],
+    heading: '## Nano Banana 2、2.1 和 Nano Banana Pro {#nano-banana-2-和-nano-banana-pro}',
+    required: ['`nano-banana-2.1`', '`response_format.image_size`','`512`、`1K`、`2K`、`4K`', '`1K`、`2K`、`4K`', '`1:4`、`4:1`', '`1024x1024`'],
   },
 ]
 
@@ -57,13 +53,14 @@ test('lists every model endpoint in one table', () => {
     'gpt-image-2.5-sunburst',
     'gpt-image-2',
     'gpt-image-1k-th',
-    'gpt-image-2-adobe',
-    'grok-imagine-image',
+    'grok-imagine-image-2.0',
     'nano-banana-2',
+    'nano-banana-2.1',
     'nano-banana-pro',
   ]) {
     assert.ok(content.includes(`| \`${model}\` |`), `missing endpoint row: ${model}`)
   }
+  assert.doesNotMatch(content, /gpt-image-2-adobe/)
   assert.match(content, /Authorization: Bearer <API_KEY>/)
   assert.match(content, /`image\[\]`/)
 })

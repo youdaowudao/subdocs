@@ -1,5 +1,7 @@
 # 生图参数汇总
 
+<!-- 2026-12-03 文档版本 0.1.55；随对应工具版本正式发布。 -->
+
 自己写脚本或调用接口时查本页。API Key 使用 **专门画图分组** 的 Key，价格看 [模型价格](/models)。
 
 ## 接口和鉴权
@@ -14,9 +16,9 @@
 | `gpt-image-2.5-sunburst` | `POST /v1/images/generations` | `POST /v1/images/edits` | `size` |
 | `gpt-image-2` | `POST /v1/images/generations` | `POST /v1/images/edits` | `size` |
 | `gpt-image-1k-th` | `POST /v1/images/generations` | `POST /v1/images/edits` | 固定 `1024x1024` |
-| `gpt-image-2-adobe` | `POST /v1/images/generations` | 不支持 | 三个固定尺寸 |
-| `grok-imagine-image` | `POST /v1/images/generations` | `POST /v1/images/edits` | `resolution` + `aspect_ratio` |
+| `grok-imagine-image-2.0` | `POST /v1/images/generations` | `POST /v1/images/edits` | `size` + `aspect_ratio` |
 | `nano-banana-2` | `POST /v1/responses` | `POST /v1/responses` | `image_size` + `aspect_ratio` |
+| `nano-banana-2.1` | `POST /v1/responses` | `POST /v1/responses` | `image_size` + `aspect_ratio` |
 | `nano-banana-pro` | `POST /v1/responses` | `POST /v1/responses` | `image_size` + `aspect_ratio` |
 
 `/v1/images/edits` 用 `multipart/form-data` 上传：一张图字段名 `image`，多张图用 `image[]`。Nano Banana 把图片放进请求体，见下文。
@@ -127,37 +129,30 @@
 
 只出 1K 方图，2K、4K 和其它比例会被拒绝。需要其它尺寸时换 GPT Image 2.6。
 
-## GPT Image 2 Adobe
+## Grok Imagine Image 2.0 {#grok-imagine}
 
 | 参数 | 写法 |
 | --- | --- |
-| `size` | `1024x1536`、`1536x2304`、`2304x3456`（都是 2:3 竖图） |
-| `quality` | 只能 `low` |
-| `n` | `1` 至 `10` |
-
-只能文生图，不支持参考图和修图。
-
-## Grok Imagine
-
-| 参数 | 写法 |
-| --- | --- |
-| `resolution` | `1k`、`2k` |
-| `aspect_ratio` | `1:1`、`16:9`、`9:16`、`4:3`、`3:4`、`3:2`、`2:3` |
+| `model` | `grok-imagine-image-2.0` |
+| `size` | `1K`、`2K`、`4K` |
+| `aspect_ratio` | `1:1`、`16:9`、`9:16`、`4:3`、`3:4` |
 | `quality` | `low`、`medium`、`high`；不填使用模型默认值 |
-| `n` | `1` 至 `9` |
-| `response_format` | `b64_json` |
+| `n` | 每次请求填 `1` |
+| `response_format` | `b64_json` 或 `url` |
 
-不能发送 `size`。参考图和修图时不传 `resolution`、`aspect_ratio` 和 `quality`，按原图规格输出。
+1K、2K、4K 表示输出图片长边的尺寸档位，短边按所选比例确定。4K 可以由生成结果缩放得到，不代表原生 4K。
 
-实测交付文件固定为 `768x1152`，不随 `resolution` 和 `aspect_ratio` 变化。需要确定尺寸或比例时，不用 Grok。
+参考图和修图使用 `POST /v1/images/edits`，以 multipart 上传单张 `image` 或多张 `image[]`，传入模型名称和修改提示词，不传尺寸、比例和质量参数。
 
-## Nano Banana 2 和 Nano Banana Pro
+使用本站生图工具 V0.10.11 或更新版本时，仍然可以一次要求生成 1 至 9 张图片，工具会逐张提交请求；参考多张图片时直接提供相应文件。
 
-两个模型都走 `POST /v1/responses`，文字、参考图和修改指令都放在 `input[0].content` 里，不能写成顶层 `prompt` 或 `images` 字段。
+## Nano Banana 2、2.1 和 Nano Banana Pro {#nano-banana-2-和-nano-banana-pro}
+
+三个模型都走 `POST /v1/responses`，`nano-banana-2.1` 沿用 Nano Banana 2 的规格，文字、参考图和修改指令都放在 `input[0].content` 里，不能写成顶层 `prompt` 或 `images` 字段。
 
 | 参数 | 写法 |
 | --- | --- |
-| `response_format.image_size` | Nano Banana 2：`512`、`1K`、`2K`、`4K`；Nano Banana Pro：`1K`、`2K`、`4K` |
+| `response_format.image_size` | Nano Banana 2 和 2.1：`512`、`1K`、`2K`、`4K`；Nano Banana Pro：`1K`、`2K`、`4K` |
 | `response_format.aspect_ratio` | `1:1`、`3:2`、`2:3`、`3:4`、`4:3`、`4:5`、`5:4`、`9:16`、`16:9`、`21:9`、`9:21`、`1:4`、`4:1`、`1:8`、`8:1` |
 | `response_format.mime_type` | `image/png` |
 | `stream` | `false` |

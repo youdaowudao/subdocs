@@ -20,11 +20,11 @@ npm install -g @google/gemini-cli
 
 Key 的分组选 **Gemini 分组（反重力 Antigravity 反代）**（创建方法看 [快速开始](/quick-start)）。
 
-反重力分组按 Token 计费，倍率为 1.1，包含 `gemini-4-hydrogen`、`gemini-4-carbon`、`gemini-4-argon` 和下表中的模型。Gemini CLI 后台的提示补全、分类等请求使用的 `gemini-2.5-flash-lite` 也在这个分组里。另一个分组「gemini按次」的模型和单次价格见 [模型价格](/models)。
+反重力分组按 Token 计费，倍率为 1.1，包含 `gemini-4-neon`、`gemini-4-hydrogen`、`gemini-4-carbon`、`gemini-4-argon` 和下表中的模型。Gemini CLI 后台的提示补全、分类等请求使用的 `gemini-2.5-flash-lite` 也在这个分组里。价格见 [模型价格](/models)。
 
 | 用途 | 模型 ID |
 | --- | --- |
-| 重要任务 | `gemini-4-barium`、`gemini-3.1-pro-preview` |
+| 重要任务 | `gemini-4-neon`、`gemini-4-barium`、`gemini-3.1-pro-preview` |
 | 日常编程（推荐默认） | `gemini-3.8-flash` |
 | 简单、高频操作 | `gemini-3.1-flash-lite` |
 

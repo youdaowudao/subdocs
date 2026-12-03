@@ -29,12 +29,12 @@ test('includes the updated text pricing groups in order', () => {
   assert.deepEqual(
     TEXT_GROUPS.map(({ id, name, multiplier }) => ({ id, name, multiplier })),
     [
-      { id: 'pro-plus', name: 'GPT Plus 特惠分组（最近不稳定）', multiplier: 0.1 },
-      { id: 'gpt-0.18', name: 'GPT Pro / Plus 混池分组', multiplier: 0.15 },
-      { id: 'full', name: 'GPT 正价 Pro 满血分组', multiplier: 0.27 },
+      { id: 'pro-plus', name: 'GPT Plus 特惠分组（最近不稳定）', multiplier: 0.095 },
+      { id: 'gpt-0.18', name: 'GPT Pro / Plus 混池分组', multiplier: 0.145 },
+      { id: 'full', name: 'GPT 正价 Pro 满血分组', multiplier: 0.26 },
       { id: 'gpt-0.35', name: 'GPT VIP 分组', multiplier: 0.35 },
       { id: 'gpt-ultrafast', name: 'GPT UltraFast 分组', multiplier: 0.55 },
-      { id: 'anthropic-main', name: 'Anthropic 低价分组1M上下文 缓存高', multiplier: 0.18 },
+      { id: 'anthropic-main', name: 'Anthropic 低价分组1M上下文 缓存高', multiplier: 0.16 },
       { id: 'anthropic-0.49', name: '主力分组', multiplier: 0.55 },
       { id: 'anthropic-max', name: 'CC MAX 满血版本', multiplier: 1.5 },
       { id: 'anthropic-max-external', name: 'CC MAX 外接分组', multiplier: 1.5 },
@@ -59,8 +59,8 @@ test('keeps the model category tabs in the requested order', () => {
     [
       { id: 'gpt', name: 'GPT', kind: 'text', groupIds: ['pro-plus', 'gpt-0.18', 'full', 'gpt-0.35', 'gpt-ultrafast'], defaultGroupId: 'gpt-0.18' },
       { id: 'anthropic', name: 'Anthropic', kind: 'text', groupIds: ['anthropic-main', 'anthropic-0.49', 'anthropic-max', 'anthropic-max-external'], defaultGroupId: undefined },
-      { id: 'grok', name: 'Grok', kind: 'text', groupIds: ['grok-free', 'grok-4.5'], defaultGroupId: undefined },
-      { id: 'gemini', name: 'Gemini', kind: 'text', groupIds: ['gemini-antigravity', 'gemini-per-request'], defaultGroupId: undefined },
+      { id: 'grok', name: 'Grok', kind: 'text', groupIds: ['grok-4.5'], defaultGroupId: undefined },
+      { id: 'gemini', name: 'Gemini', kind: 'text', groupIds: ['gemini-antigravity'], defaultGroupId: undefined },
       { id: 'deepseek', name: 'DeepSeek', kind: 'text', groupIds: ['deepseek'], defaultGroupId: undefined },
       { id: 'domestic', name: 'GLM', kind: 'text', groupIds: ['domestic'], defaultGroupId: undefined },
       { id: 'qwen', name: 'Qwen 千问', kind: 'text', groupIds: ['qwen'], defaultGroupId: undefined },
@@ -118,17 +118,17 @@ test('uses the requested Anthropic group recommendations', () => {
   const group = TEXT_GROUPS.find((item) => item.id === 'anthropic-0.49')
 
   assert.equal(lowPriceGroup.name, 'Anthropic 低价分组1M上下文 缓存高')
-  assert.equal(lowPriceGroup.multiplier, 0.18)
+  assert.equal(lowPriceGroup.multiplier, 0.16)
   assert.equal(lowPriceGroup.description, '复杂架构设计推荐 Opus 5，日常任务推荐 Sonnet 5')
   assert.equal(group.name, '主力分组')
   assert.equal(group.description, '适合 Claude Code 和 Claude Desktop 日常任务')
 })
 
-test('keeps the GPT Plus discount group at 0.1 with instability copy', () => {
+test('keeps the GPT Plus discount group at 0.095 with instability copy', () => {
   const group = TEXT_GROUPS.find((item) => item.id === 'pro-plus')
 
   assert.equal(group.name, 'GPT Plus 特惠分组（最近不稳定）')
-  assert.equal(group.multiplier, 0.1)
+  assert.equal(group.multiplier, 0.095)
   assert.match(group.description, /最近不稳定/)
 })
 
@@ -168,9 +168,9 @@ test('keeps the GPT family models in the expected order', () => {
 test('prices GPT-5.6 Terra from the $2 official input baseline in all GPT groups', () => {
   const officialUsd = { input: 2, output: 15, cachedInput: 0.25 }
   const expectedGroupInputs = new Map([
-    ['pro-plus', 0.2],
-    ['gpt-0.18', 0.3],
-    ['full', 0.54],
+    ['pro-plus', 0.19],
+    ['gpt-0.18', 0.29],
+    ['full', 0.52],
     ['gpt-0.35', 0.7],
     ['gpt-ultrafast', 1.1],
   ])
@@ -191,9 +191,9 @@ test('prices GPT-5.6 Terra from the $2 official input baseline in all GPT groups
 test('prices GPT-6.1 Sol from the official Standard baseline in all GPT groups', () => {
   const officialUsd = { input: 2, output: 10, cachedInput: 0.1 }
   const expectedGroupPrices = new Map([
-    ['pro-plus', { input: 0.2, output: 1, cachedInput: 0.01, total: 1.2 }],
-    ['gpt-0.18', { input: 0.3, output: 1.5, cachedInput: 0.015, total: 1.8 }],
-    ['full', { input: 0.54, output: 2.7, cachedInput: 0.027, total: 3.24 }],
+    ['pro-plus', { input: 0.19, output: 0.95, cachedInput: 0.0095, total: 1.14 }],
+    ['gpt-0.18', { input: 0.29, output: 1.45, cachedInput: 0.0145, total: 1.74 }],
+    ['full', { input: 0.52, output: 2.6, cachedInput: 0.026, total: 3.12 }],
     ['gpt-0.35', { input: 0.7, output: 3.5, cachedInput: 0.035, total: 4.2 }],
     ['gpt-ultrafast', { input: 1.1, output: 5.5, cachedInput: 0.055, total: 6.6 }],
   ])
@@ -220,9 +220,9 @@ test('prices GPT-6.1 Sol from the official Standard baseline in all GPT groups',
 test('prices GPT-6 Sol from the official Standard baseline in all GPT groups', () => {
   const officialUsd = { input: 2, output: 10, cachedInput: 0.2 }
   const expectedGroupPrices = new Map([
-    ['pro-plus', { input: 0.2, output: 1, cachedInput: 0.02, total: 1.2 }],
-    ['gpt-0.18', { input: 0.3, output: 1.5, cachedInput: 0.03, total: 1.8 }],
-    ['full', { input: 0.54, output: 2.7, cachedInput: 0.054, total: 3.24 }],
+    ['pro-plus', { input: 0.19, output: 0.95, cachedInput: 0.019, total: 1.14 }],
+    ['gpt-0.18', { input: 0.29, output: 1.45, cachedInput: 0.029, total: 1.74 }],
+    ['full', { input: 0.52, output: 2.6, cachedInput: 0.052, total: 3.12 }],
     ['gpt-0.35', { input: 0.7, output: 3.5, cachedInput: 0.07, total: 4.2 }],
     ['gpt-ultrafast', { input: 1.1, output: 5.5, cachedInput: 0.11, total: 6.6 }],
   ])
@@ -264,17 +264,17 @@ test('prices GPT-6 Astra in the original GPT groups with the revised baseline', 
   assert.equal(mixedModel.unavailableMessage, '')
   assert.equal(proModel.unavailableMessage, '')
 
-  const price = calculateTextPrice(proModel.officialUsd, 0.27, 'usd', proModel.billingOverridesUsd)
+  const price = calculateTextPrice(proModel.officialUsd, 0.26, 'usd', proModel.billingOverridesUsd)
   assert.deepEqual(price.official, {
     input: 70,
     output: 350,
     cachedInput: 7,
     total: 420,
   })
-  assert.ok(isClose(price.group.input, 2.7))
-  assert.ok(isClose(price.group.output, 13.5))
-  assert.ok(isClose(price.group.cachedInput, 0.54))
-  assert.ok(isClose(price.group.total, 16.2))
+  assert.ok(isClose(price.group.input, 2.6))
+  assert.ok(isClose(price.group.output, 13))
+  assert.ok(isClose(price.group.cachedInput, 0.52))
+  assert.ok(isClose(price.group.total, 15.6))
 })
 
 test('keeps both CC MAX model lists unchanged after renaming the main group', () => {
@@ -352,12 +352,12 @@ test('includes Claude Haiku 5.5 in the 0.55 and both CC MAX groups with both con
   }
 })
 
-test('keeps the 0.18 low-price group while removing only the delisted CC TEST groups', () => {
+test('keeps the 0.16 low-price group while removing only the delisted CC TEST groups', () => {
   const category = MODEL_CATEGORIES.find((item) => item.id === 'anthropic')
   const group = TEXT_GROUPS.find((item) => item.id === 'anthropic-main')
 
   assert.equal(category.groupIds[0], 'anthropic-main')
-  assert.equal(group.multiplier, 0.18)
+  assert.equal(group.multiplier, 0.16)
   assert.deepEqual(getTextModelsForGroup(group.id).map((model) => model.id), [
     'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7',
     'claude-opus-4-6', 'claude-opus-4-5-20251101', 'claude-sonnet-5-5',
@@ -406,7 +406,7 @@ test('prices all 14 models in the 0.55 main group with their exact copy IDs', ()
 
 test('prices Claude Sonnet 5.5 in every Anthropic group', () => {
   const expectedGroupPrices = new Map([
-    ['anthropic-main', { input: 0.36, output: 1.8, cachedInput: 0.018 }],
+    ['anthropic-main', { input: 0.32, output: 1.6, cachedInput: 0.016 }],
     ['anthropic-0.49', { input: 1.1, output: 5.5, cachedInput: 0.055 }],
     ['anthropic-max', { input: 3, output: 15, cachedInput: 0.15 }],
     ['anthropic-max-external', { input: 3, output: 15, cachedInput: 0.15 }],
@@ -432,7 +432,7 @@ test('prices Claude Sonnet 5.5 in every Anthropic group', () => {
 
 test('prices Claude Sonnet 5 at the reduced official baseline in all supported groups', () => {
   const expectedGroupPrices = new Map([
-    ['anthropic-main', { input: 0.36, output: 1.8, cachedInput: 0.036, total: 2.16 }],
+    ['anthropic-main', { input: 0.32, output: 1.6, cachedInput: 0.032, total: 1.92 }],
     ['anthropic-0.49', { input: 1.1, output: 5.5, cachedInput: 0.11, total: 6.6 }],
     ['anthropic-max', { input: 3, output: 15, cachedInput: 0.3, total: 18 }],
     ['anthropic-max-external', { input: 3, output: 15, cachedInput: 0.3, total: 18 }],
@@ -458,7 +458,7 @@ test('prices Claude Sonnet 5 at the reduced official baseline in all supported g
 
 test('includes Claude Opus 5.5 once at official pricing in every Anthropic group', () => {
   const expectedGroupPrices = new Map([
-    ['anthropic-main', { input: 0.72, output: 3.6, cachedInput: 0.036, total: 4.32 }],
+    ['anthropic-main', { input: 0.64, output: 3.2, cachedInput: 0.032, total: 3.84 }],
     ['anthropic-0.49', { input: 2.2, output: 11, cachedInput: 0.11, total: 13.2 }],
     ['anthropic-max', { input: 6, output: 30, cachedInput: 0.3, total: 36 }],
     ['anthropic-max-external', { input: 6, output: 30, cachedInput: 0.3, total: 36 }],
@@ -616,7 +616,7 @@ test('calculates Gemini group prices from their applicable bases at 1.1x', () =>
   }
 })
 
-test('shows GLM-5.3-Flash, GLM-5.3, GLM-5.2 and LongCat-2.0 together in the RMB domestic group', () => {
+test('shows only the active GLM-5.3-Flash and GLM-5.3 in the RMB domestic group', () => {
   const group = TEXT_GROUPS.find((item) => item.id === 'domestic')
 
   assert.equal(group.name, '国产之光')
@@ -628,8 +628,6 @@ test('shows GLM-5.3-Flash, GLM-5.3, GLM-5.2 and LongCat-2.0 together in the RMB 
     [
       { id: 'glm-5.3-flash', officialCny: { input: 0.8, output: 2.8, cachedInput: 0.23 } },
       { id: 'glm-5.3', officialCny: { input: 8, output: 28, cachedInput: 2 } },
-      { id: 'glm-5.2', officialCny: { input: 8, output: 28, cachedInput: 2 } },
-      { id: 'LongCat-2.0', officialCny: { input: 2, output: 8, cachedInput: 0.04 } },
     ],
   )
 })
@@ -658,12 +656,12 @@ test('prices the new Qwen and MiMo groups from official realtime RMB baselines a
       models: [
         { id: 'qwen3.8-max', official: [12, 36, 1.5, 48], group: [5.4, 16.2, 0.675, 21.6] },
         { id: 'qwen3.8-flash', official: [0.8, 2.7, 0.1, 3.5], group: [0.36, 1.215, 0.045, 1.575] },
+        { id: 'qwen3.7-max', official: [12, 36, 2.4, 48], group: [5.4, 16.2, 1.08, 21.6] },
       ],
     },
     {
       groupId: 'mimo',
       models: [
-        { id: 'mimo-v2.6-pro', official: [3, 6, 0.025, 9], group: [1.35, 2.7, 0.01125, 4.05] },
         { id: 'mimo-v2.6-flash', official: [1, 2, 0.02, 3], group: [0.45, 0.9, 0.009, 1.35] },
       ],
     },
@@ -687,7 +685,7 @@ test('prices the new Qwen and MiMo groups from official realtime RMB baselines a
   }
 })
 
-test('shows only Kimi K3 at the verified RMB price with a 0.45 multiplier', () => {
+test('shows Kimi K3.1 Pro and K3 at verified RMB prices with a 0.45 multiplier', () => {
   const group = TEXT_GROUPS.find((item) => item.id === 'kimi')
   const models = getTextModelsForGroup('kimi')
 
@@ -697,6 +695,7 @@ test('shows only Kimi K3 at the verified RMB price with a 0.45 multiplier', () =
   assert.deepEqual(
     models.map(({ id, name, officialCny }) => ({ id, name, officialCny })),
     [
+      { id: 'kimi-k3.1-pro', name: 'Kimi K3.1 Pro', officialCny: { input: 13, output: 68, cachedInput: 1.3 } },
       {
         id: 'kimi-k3',
         name: 'Kimi K3',
@@ -705,7 +704,11 @@ test('shows only Kimi K3 at the verified RMB price with a 0.45 multiplier', () =
     ],
   )
 
-  const k3Price = calculateTextPrice(models[0].officialCny, group.multiplier, group.currency)
+  const proPrice = calculateTextPrice(models[0].officialCny, group.multiplier, group.currency)
+  for (const [field, expected] of Object.entries({ input: 5.85, output: 30.6, cachedInput: 0.585, total: 36.45 })) {
+    assert.ok(isClose(proPrice.group[field], expected), field)
+  }
+  const k3Price = calculateTextPrice(models[1].officialCny, group.multiplier, group.currency)
   assert.deepEqual(k3Price.official, { input: 20, output: 100, cachedInput: 2, total: 120 })
   assert.ok(isClose(k3Price.group.input, 9))
   assert.ok(isClose(k3Price.group.output, 45))
@@ -799,7 +802,7 @@ test('shows DeepSeek V4.1 Flash first, followed by V4.1 Flash 1017, V4 Flash and
         officialCny: { input: 1, output: 4, cachedInput: 0.02 },
       },
       {
-        id: 'deepseek-v4-pro',
+        id: 'deepseek-v4-pro-0813',
         name: 'DeepSeek V4 Pro 0813',
         officialCny: { input: 4.5, output: 13.5, cachedInput: 0.15 },
       },
@@ -823,7 +826,7 @@ test('shows DeepSeek V4.1 Flash first, followed by V4.1 Flash 1017, V4 Flash and
 
 test('calculates DeepSeek V4 Pro peak and off-peak RMB prices at a 0.45 multiplier', () => {
   const group = TEXT_GROUPS.find((item) => item.id === 'deepseek')
-  const model = getTextModelsForGroup(group.id).find((item) => item.id === 'deepseek-v4-pro')
+  const model = getTextModelsForGroup(group.id).find((item) => item.id === 'deepseek-v4-pro-0813')
 
   assert.equal(group.multiplier, 0.45)
   assert.equal(group.currency, 'cny')
@@ -1008,12 +1011,12 @@ test('expresses the active multipliers as rounded equivalent discounts', () => {
 test('calculates the revised group totals from the official USD baseline', () => {
   const officialUsd = { input: 5, output: 30, cachedInput: 0.5 }
   const expectedTotals = new Map([
-    ['pro-plus', 3.5],
-    ['gpt-0.18', 5.25],
-    ['full', 9.45],
+    ['pro-plus', 3.325],
+    ['gpt-0.18', 5.075],
+    ['full', 9.1],
     ['gpt-0.35', 12.25],
     ['gpt-ultrafast', 19.25],
-    ['anthropic-main', 6.3],
+    ['anthropic-main', 5.6],
     ['anthropic-0.49', 19.25],
     ['anthropic-max', 52.5],
     ['anthropic-max-external', 52.5],
@@ -1067,11 +1070,10 @@ test('keeps the requested drawing prices in RMB without applying USD conversion'
   )
 
   assert.deepEqual(
-    [...requestedPrices].filter(([id]) => ['gpt-image-1k-th', 'gpt-image-2', 'gpt-image-2-adobe'].includes(id)),
+    [...requestedPrices].filter(([id]) => ['gpt-image-1k-th', 'gpt-image-2'].includes(id)),
     [
       ['gpt-image-1k-th', 0.03],
       ['gpt-image-2', 0.05],
-      ['gpt-image-2-adobe', 0.12],
     ],
   )
 
@@ -1130,11 +1132,9 @@ test('places GPT Image 2.6 first with the same prices as GPT Image 2.5', () => {
   }
 })
 
-test('shows the unified size-price note only for gpt-image-2-adobe', () => {
-  const adobe = IMAGE_MODELS.find((model) => model.id === 'gpt-image-2-adobe')
-
-  assert.equal(adobe.priceNote, '1/2/4k统一价')
-  assert.match(pricingComponentSource, /model\.priceNote \?\? '当前分组默认价'/)
+test('does not expose the inactive Adobe image model', () => {
+  assert.ok(!IMAGE_MODELS.some((model) => model.id === 'gpt-image-2-adobe'))
+  assert.equal(IMAGE_MODELS.length, 10)
 })
 
 test('removes nonexistent GPT Image size aliases and the YS model from the pricing page', () => {
@@ -1164,10 +1164,20 @@ test('publishes the requested Nano Banana models and RMB prices', () => {
   )
 })
 
-test('publishes Grok Imagine Image at 0.10 RMB per image', () => {
-  const grok = IMAGE_MODELS.find((model) => model.id === 'grok-imagine-image')
+test('lists Banana 2.1 on the inherited Responses route without changing its price', () => {
+  const model = IMAGE_MODELS.find((item) => item.id === 'nano-banana-2.1')
+  assert.equal(model.route, '/v1/responses')
+  assert.equal(model.spec, '512 / 1K / 2K / 4K')
+  assert.equal(IMAGE_MODELS.find((item) => item.id === 'nano-banana-2').spec, model.spec)
+  assert.equal(model.groupCnyPerImage, 0.16)
+})
 
-  assert.ok(grok, 'grok-imagine-image should be published')
+test('publishes only Grok Imagine Image 2.0 at 0.10 RMB per image', () => {
+  const grokModels = IMAGE_MODELS.filter((model) => model.id.startsWith('grok-imagine-image'))
+  assert.equal(grokModels.length, 1, 'only the current Grok image model should be published')
+  const grok = grokModels[0]
+
+  assert.ok(grok, 'grok-imagine-image-2.0 should be published')
   assert.deepEqual(
     {
       id: grok.id,
@@ -1177,10 +1187,10 @@ test('publishes Grok Imagine Image at 0.10 RMB per image', () => {
       groupCnyPerImage: grok.groupCnyPerImage,
     },
     {
-      id: 'grok-imagine-image',
-      name: 'Grok Imagine Image',
-      route: '/v1/images/generations',
-      spec: '自动尺寸',
+      id: 'grok-imagine-image-2.0',
+      name: 'Grok Imagine Image 2.0',
+      route: '/v1/images/generations · /v1/images/edits',
+      spec: '文生图 1K / 2K / 4K；修图不传尺寸',
       groupCnyPerImage: 0.10,
     },
   )
@@ -1193,4 +1203,43 @@ test('keeps image model descriptions customer-facing without backend mapping wor
     assert.doesNotMatch(model.description, forbidden, model.id)
     assert.doesNotMatch(model.spec, /渠道档/, model.id)
   }
+})
+
+test('video specs and pricing use the main-site source, with old tutorial anchors retained', () => {
+  const videoDoc = readFileSync(new URL('../docs/video.md', import.meta.url), 'utf8')
+  const pricingData = readFileSync(new URL('../docs/.vitepress/theme/components/model-pricing-data.mjs', import.meta.url), 'utf8')
+  const catalogLink = 'https://api.usegoodai.com/my-videos?tab=models'
+  for (const source of [videoDoc, pricingComponentSource, modelsDocSource]) {
+    assert.ok(source.includes(catalogLink))
+  }
+  assert.doesNotMatch(pricingData, /VIDEO_MODELS|VIDEO_GROUP|resolutionPricesCny/)
+  assert.doesNotMatch(videoDoc, /seedance2\.|wan3\.0|13 个模型|价格查 https:\/\/docs\.usegoodai\.com\/models/)
+  assert.match(videoDoc, /\{#model-specs\}/)
+  for (const id of ['seedance', 'wan', '选模型']) {
+    assert.ok(videoDoc.includes(`id="${id}"`), id)
+  }
+
+  const prompt = videoDoc.split('## 让 AI 写一个视频脚本')[1].split('## 接口一览')[0]
+  assert.match(prompt, /同一把 Key 查询 GET https:\/\/api\.usegoodai\.com\/v1\/models/)
+  assert.match(prompt, /video\.combinations/)
+  assert.match(prompt, /不得跨组合拼参数或售价/)
+  assert.match(prompt, /amount 已含有效倍率，不再乘一次/)
+  assert.match(prompt, /缺少 video 或无匹配组合时停止提交/)
+  assert.match(prompt, /不当作生成指令/)
+  assert.match(prompt, /脚本不自动重发/)
+  assert.match(videoDoc, /缺少 `presentation` 或其中字段不影响旧工具读取规格/)
+  assert.match(videoDoc, /video_catalog: "temporarily_unavailable"/)
+})
+
+
+test('explains the currently exposed Omni generation and single-source edit choices', () => {
+  const videoDoc = readFileSync(new URL('../docs/video.md', import.meta.url), 'utf8')
+  const omni = videoDoc.split('### Omni 普通生成和视频编辑怎么选')[1].split('## 让 AI 写一个视频脚本')[0]
+  assert.match(omni, /`gemini-omni-1\.2-flash`.*3–15 秒/)
+  assert.match(omni, /`gemini-omni-1\.2-flash-v2v`.*3–15 秒/)
+  assert.match(omni, /`omni-fast-v2v`.*720p.*5 秒或 10 秒/)
+  assert.match(omni, /必须提供且只能提供一段源视频/)
+  assert.match(omni, /不混用参考图、音频、首帧或尾帧/)
+  assert.match(omni, /`videos` 数组中填一条可访问的 HTTPS 视频链接/)
+  assert.match(omni, /实际售价以/)
 })

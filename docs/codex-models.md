@@ -46,7 +46,9 @@ Linux 需要已安装 Node.js 16 以上。
 | Kimi 分组 | `kimi-k3` |
 | MiniMax 分组 | `minimax-m3` |
 | 腾讯混元分组 | `hy4-preview` |
-| 小米 MiMo 分组 | `mimo-v2.6-pro`、`mimo-v2.6-flash` |
+| 小米 MiMo 分组 | `mimo-v2.6-flash` |
+
+表中是当前导入工具内已经提供、且主站已开放的模型。主站新开放的模型可在 [Qwen Code](/domestic/qwen-code) 按完整 ID 手工添加。
 
 切到国产分组后，这个 Key 暂时不能用 GPT 模型；要用 GPT 时把分组切回来。想同时用多个国产分组、不来回切，用 [Qwen Code](/domestic/qwen-code)。
 

@@ -7,8 +7,6 @@ import {
   IMAGE_MODELS,
   MODEL_CATEGORIES,
   TEXT_GROUPS,
-  VIDEO_GROUP,
-  VIDEO_MODELS,
   calculateImagePriceCny,
   calculateTextPrice,
   formatCny,
@@ -47,7 +45,7 @@ const activeGroups = computed(() =>
 
 const isImageCategory = computed(() => activeCategoryConfig.value.kind === 'image')
 const isVideoCategory = computed(() => activeCategoryConfig.value.kind === 'video')
-// 生图、视频都是人民币固定价，没有官方价和分组倍率。
+// 生图固定价与视频规格入口均不使用文本模型的计价及官方价切换。
 const isFixedPriceCategory = computed(() => isImageCategory.value || isVideoCategory.value)
 
 const activeGroup = computed(
@@ -110,11 +108,6 @@ const pricingRuleExample = computed(() => {
   if (isImageCategory.value) {
     const imageModel = IMAGE_MODELS.find((model) => model.id === 'gpt-image-2.6-flare')
     return `示例：GPT Image 2.6 Flare 当前分组价 ${formatCny(calculateImagePriceCny(imageModel.groupCnyPerImage))} / 张`
-  }
-
-  if (isVideoCategory.value) {
-    const price = VIDEO_MODELS[0].resolutionPricesCny[0]
-    return `示例：Seedance 2.0 Fast ${price.resolution} 生成 5 秒，${formatCny(price.cnyPerSecond)} × 5 = ${formatCny(price.cnyPerSecond * 5)}`
   }
 
   const exampleModel = activeTextModels.value[0]
@@ -198,7 +191,7 @@ const PRICE_FIELDS = [
       </button>
     </nav>
 
-    <section class="pricing-rule" aria-label="计价规则">
+    <section v-if="!isVideoCategory" class="pricing-rule" aria-label="计价规则">
       <div>
         <strong>计价规则</strong>
         <span v-if="isPerRequestGroup">{{ activeGroup.description }}</span>
@@ -209,7 +202,6 @@ const PRICE_FIELDS = [
         <span v-else-if="isRmbTextCategory">分组价格 = 官方人民币价格 × 分组倍率</span>
         <span v-else-if="!isFixedPriceCategory && !isPerRequestGroup">分组价格 = 美元计费基准 × 分组倍率</span>
         <span v-else-if="isImageCategory">生图分组价格按人民币固定价计费</span>
-        <span v-else-if="isVideoCategory">按秒型号按输出秒数计费，按条型号按每条固定价格计费</span>
       </div>
       <span v-if="!isPerRequestGroup" class="pricing-rule-example">
         {{ pricingRuleExample }}
@@ -219,15 +211,14 @@ const PRICE_FIELDS = [
     <section class="pricing-panel">
       <header class="pricing-panel-header">
         <div>
-          <span class="pricing-panel-icon" aria-hidden="true">{{ isPerRequestGroup ? '$' : '¥' }}</span>
-          <h2>价格列表</h2>
+          <span v-if="!isVideoCategory" class="pricing-panel-icon" aria-hidden="true">{{ isPerRequestGroup ? '$' : '¥' }}</span>
+          <h2>{{ isVideoCategory ? '视频模型规格与实时售价' : '价格列表' }}</h2>
         </div>
-        <div v-if="!isPerRequestGroup" class="price-mode-wrap">
+        <div v-if="!isVideoCategory && !isPerRequestGroup" class="price-mode-wrap">
           <span v-if="!isFixedPriceCategory">{{ isRmbTextCategory
             ? (priceMode === 'group' ? (isDeepSeekCategory ? '分组峰谷价格按人民币计算' : '分组价按人民币计算') : (isDeepSeekCategory ? '官方峰谷价格按人民币显示' : '官方价按人民币显示'))
             : (priceMode === 'group' ? '分组价已按人民币计算' : '官方价按固定汇率换算') }}</span>
           <span v-else-if="isImageCategory">分组价按人民币 / 张显示</span>
-          <span v-else>分组价按人民币 / 秒或人民币 / 条显示</span>
           <div v-if="!isFixedPriceCategory" class="price-mode-switch" role="group" aria-label="价格类型">
             <button
               type="button"
@@ -429,7 +420,7 @@ const PRICE_FIELDS = [
 
         <div class="pricing-description">
           <strong>绘图价格：</strong>
-          <span>当前分组按模型设置默认人民币价格，图片请求按张计费。</span>
+          <span>当前分组按模型设置默认人民币价格，图片请求按张计费。文字转语音 muse-tts：0.138 元/次。</span>
         </div>
 
         <div class="pricing-table-scroll">
@@ -495,67 +486,11 @@ const PRICE_FIELDS = [
         </div>
       </div>
 
-      <div v-else class="pricing-content">
-        <div class="pricing-groups pricing-groups--image">
-          <div class="pricing-group-card pricing-group-static is-active">
-            <span class="pricing-group-title">
-              <strong>{{ VIDEO_GROUP.name }}</strong>
-              <em>按模型计价</em>
-            </span>
-          </div>
-        </div>
-
-        <div class="pricing-description">
-          <strong>视频价格：</strong>
-          <span>{{ VIDEO_GROUP.description }}</span>
-          <a href="/video">查看视频生成教程</a>
-        </div>
-
-        <div class="pricing-table-scroll">
-          <table class="pricing-table pricing-table--image">
-            <thead>
-              <tr>
-                <th scope="col">模型 ID</th>
-                <th scope="col">模型介绍</th>
-                <th scope="col">时长 / 参考素材</th>
-                <th scope="col">当前分组价（人民币）</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="model in VIDEO_MODELS" :key="model.id">
-                <td class="pricing-cell-model">
-                  <div class="model-id-cell">
-                    <span class="video-model-id">{{ model.id }}</span>
-                    <button
-                      type="button"
-                      class="copy-model-button"
-                      :aria-label="`复制 ${model.id}`"
-                      :title="copiedModel === model.id ? '已复制' : '复制模型 ID'"
-                      @click="copyModelId(model.id)"
-                    ><span aria-hidden="true"></span></button>
-                  </div>
-                </td>
-                <td class="pricing-cell-wide" data-label="模型介绍"><span class="model-description">{{ model.description }}</span></td>
-                <td class="pricing-cell-wide" data-label="时长 / 参考素材">
-                  <span class="table-plain-value">{{ model.spec }}</span>
-                </td>
-                <td class="pricing-cell-wide" data-label="当前分组价">
-                  <div class="image-size-prices image-size-prices--video">
-                    <span
-                      v-for="item in model.resolutionPricesCny"
-                      :key="item.resolution"
-                      class="image-size-price"
-                    >
-                      <span class="image-size-label">{{ item.resolution }}</span>
-                      <strong class="group-price">{{ formatCny(model.billingUnit === 'per_item' ? item.cnyPerItem : item.cnyPerSecond) }}</strong>
-                      <span class="price-unit">{{ model.billingUnit === 'per_item' ? '/ 条' : '/ 秒' }}</span>
-                    </span>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+      <div v-else class="pricing-content video-catalog-entry">
+        <p>登录主站，在「我的视频 → 视频模型规格」选择有权使用的分组，查看完整模型 ID、分辨率、时长、参考素材限制及实时售价。无需开启模型广场。</p>
+        <p>价格以所用 API Key 的有效价格和倍率为准，不同用户或分组的价格不一定相同。</p>
+        <a class="video-catalog-link" href="https://api.usegoodai.com/my-videos?tab=models">查看视频模型规格与实时售价 →</a>
+        <p><a href="/video">查看视频生成教程</a></p>
       </div>
     </section>
 
@@ -1192,19 +1127,36 @@ const PRICE_FIELDS = [
   color: #2f6fca;
 }
 
-/* 视频模型 ID 很长，允许换行，不撑开表格。 */
-.model-id-cell .video-model-id {
-  min-width: 0;
-  color: var(--vp-c-text-1);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.45;
-  white-space: normal;
-  overflow-wrap: anywhere;
+/* 视频价格由主站统一维护，文档站只保留入口。 */
+.model-pricing-page .video-catalog-entry p {
+  margin: 0 0 12px;
+  color: var(--vp-c-text-2);
 }
 
-.image-size-prices--video .image-size-price {
-  grid-template-columns: 52px 64px auto;
+.model-pricing-page .video-catalog-entry p:last-child {
+  margin: 16px 0 0;
+}
+
+.model-pricing-page .video-catalog-link {
+  display: inline-block;
+  max-width: 100%;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #a64b0d;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1.5;
+  text-decoration: none;
+}
+
+.model-pricing-page .video-catalog-link:hover {
+  background: #843c0a;
+  text-decoration: underline;
+}
+
+.model-pricing-page .video-catalog-link:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 3px;
 }
 
 .copy-model-button {
