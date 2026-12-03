@@ -21,7 +21,7 @@ import threading
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "docs/public/install/usegoodai-imagines-tool"
 CURRENT = json.loads((PUBLIC / "latest.json").read_text())['version']
-PREVIOUS = "0.9.6"
+PREVIOUS = "0.9.7"
 SYSTEM = {"Windows": "windows", "Darwin": "darwin", "Linux": "linux"}[platform.system()]
 HOST_ARCH = os.environ.get("PROCESSOR_ARCHITEW6432") or platform.machine()
 # Windows ships an x64 program, including for the Windows 11 ARM test runner.
@@ -32,6 +32,15 @@ SUFFIX = ".exe" if SYSTEM == "windows" else ""
 
 def program(version: str) -> Path:
     return PUBLIC / f"releases/v{version}/usegoodai-imagines-tool-v{version}-{SYSTEM}-{ARCH}{SUFFIX}"
+
+
+def check_skill(home: Path):
+    skill = home / "skills/usegoodai-image-video"
+    assert not (home / "skills/usegoodai-image-generation").exists()
+    for relative in ("SKILL.md", "references/images.md", "references/speech.md"):
+        installed = skill / relative
+        assert installed.is_file(), relative
+        assert b"{{USEGOODAI_IMAGE_TOOL}}" not in installed.read_bytes(), relative
 
 
 def digest(path: Path) -> str:
@@ -154,6 +163,7 @@ def main():
                 installed = tool / f"usegoodai-imagines-tool{SUFFIX}"
                 assert digest(installed) == digest(candidate)
                 check_key(key, before)
+                check_skill(home)
                 for name, contents in unrelated.items():
                     assert (home / name).read_bytes() == contents, f"{name} changed"
 
@@ -186,17 +196,14 @@ def main():
             tool = home / "tools/usegoodai-imagines-tool"
             tool.rename(work / "removed-previous-tool")
             original = snapshot(home)
-            failed = run([str(previous), "install", "--key-stdin"], env, input="new-image-key\n", success=False)
-            assert "目标目录无法确认由本工具管理" in failed, failed
-            assert snapshot(home) == original
             for _ in range(2):
                 run([str(candidate), "install", "--key-stdin"], env, input="new-image-key\n")
-                assert skill.is_file() and not skill.read_bytes().count(b"{{USEGOODAI_IMAGE_TOOL}}")
+                check_skill(home)
                 assert json.loads((tool / "install-manifest.json").read_text())["version"] == CURRENT
                 assert digest(tool / f"usegoodai-imagines-tool{SUFFIX}") == digest(candidate)
                 assert (tool / "api-key").read_text() == "new-image-key"
                 assert auth.read_bytes() == original["auth.json"]
-            report["recover_leftover_skill"] = "passed: prior release reproduced the failure, current release repaired and re-imported"
+            report["recover_leftover_skill"] = "passed: current release migrated and recovered the previous official Skill, then re-imported"
 
             # First install asks at most once. Empty input never loops or fails.
             env["CODEX_HOME"] = str(work / "首次 空输入")

@@ -5,8 +5,9 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.For
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $Work = Join-Path $env:RUNNER_TEMP 'image-upgrade-window'
 New-Item -ItemType Directory -Force $Work | Out-Null
-$Candidate = (Get-Content -LiteralPath (Join-Path $Repo 'docs/public/install/usegoodai-imagines-tool/latest.json') -Raw | ConvertFrom-Json).version
-$Previous = Join-Path $Repo 'docs/public/install/usegoodai-imagines-tool/releases/v0.9.6/usegoodai-imagines-tool-v0.9.6-windows-amd64.exe'
+$Manifest = Get-Content -LiteralPath (Join-Path $Repo 'docs/public/install/usegoodai-imagines-tool/latest.json') -Raw | ConvertFrom-Json
+$Candidate = $Manifest.version
+$Previous = Join-Path $Repo 'docs/public/install/usegoodai-imagines-tool/releases/v0.9.7/usegoodai-imagines-tool-v0.9.7-windows-amd64.exe'
 $OriginalHome = $env:CODEX_HOME
 $OriginalBrowserArguments = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
@@ -74,7 +75,7 @@ try {
       Wait-Text $window '导入国产模型' | Out-Null
       Screen "codex-$KeyState"
       Click (Wait-Text $window 'Codex 生图工具')
-      $title = "V0.9.6 已安装，可更新到 V$Candidate"
+      $title = "V0.9.7 已安装，可更新到 V$Candidate"
       if ($KeyState -eq 'missing') { $title += '，尚未配置 Key' }
       Wait-Text $window $title | Out-Null
       Screen "before-$KeyState"
@@ -85,6 +86,13 @@ try {
         $version = (Get-Content -LiteralPath (Join-Path $Tool 'install-manifest.json') -Raw | ConvertFrom-Json).version
       } until ($version -eq $Candidate -or (Get-Date) -gt $deadline)
       if ($version -ne $Candidate) { throw '点击更新后实际安装版本未更新' }
+      $installedExe = Join-Path $Tool 'usegoodai-imagines-tool.exe'
+      if ((Get-FileHash -LiteralPath $installedExe).Hash -ine $Manifest.files.'windows/amd64'.sha256) { throw '更新后的原生程序与候选不一致' }
+      $skill = Join-Path $env:CODEX_HOME 'skills/usegoodai-image-video'
+      foreach ($file in @('SKILL.md','references/images.md','references/speech.md')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $skill $file))) { throw "更新后缺少 $file" }
+      }
+      if (Test-Path -LiteralPath (Join-Path $env:CODEX_HOME 'skills/usegoodai-image-generation')) { throw '旧官方 Skill 未迁移' }
       $After = if (Test-Path -LiteralPath $KeyPath) { [IO.File]::ReadAllText($KeyPath) } else { $null }
       if ($Before -cne $After) { throw '升级修改或新增了密钥' }
       $finished = "V$Candidate 已安装"; if ($KeyState -eq 'missing') {$finished += '，缺少 Key'}

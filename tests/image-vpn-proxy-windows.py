@@ -63,7 +63,9 @@ def install_tool(source, codex_home, work, report):
         raise SystemExit(f'生图工具安装失败：{result.stdout[-2000:]}{result.stderr[-2000:]}')
     tool_dir = codex_home / 'tools' / 'usegoodai-imagines-tool'
     (tool_dir / 'api-key').write_text(mac.FAKE_KEY + '\n')
-    skill = (codex_home / 'skills' / 'usegoodai-image-generation' / 'SKILL.md').read_text(encoding='utf-8')
+    # V0.10.11 separates image instructions into a referenced file.
+    image_reference = codex_home / 'skills/usegoodai-image-video/references/images.md'
+    skill = (image_reference if image_reference.is_file() else (codex_home / 'skills' / 'usegoodai-image-generation' / 'SKILL.md')).read_text(encoding='utf-8')
     match = re.search(r'^(.+?) generate --model ', skill, re.MULTILINE)
     if not match:
         raise SystemExit('已安装 Skill 中找不到工具命令')

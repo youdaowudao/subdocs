@@ -9,7 +9,10 @@ $originalHome = $env:CODEX_HOME
 $originalArguments = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 $authPath = Join-Path $homePath 'auth.json'
 $toolDir = Join-Path $homePath 'tools/usegoodai-imagines-tool'
-$skillPath = Join-Path $homePath 'skills/usegoodai-image-generation/SKILL.md'
+$skillPath = Join-Path $homePath 'skills/usegoodai-image-video/SKILL.md'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
+$manifest = Get-Content -LiteralPath (Join-Path $repo 'docs/public/install/usegoodai-imagines-tool/latest.json') -Raw | ConvertFrom-Json
+$Candidate = $manifest.version
 $keyPath = Join-Path $homePath 'tools/usegoodai-imagines-tool/api-key'
 $log = Join-Path $work 'imports.txt'
 $hold = Join-Path $work 'hold'
@@ -46,8 +49,10 @@ function Verify-Result([int]$Count, [string]$Case) {
   Wait-For {
     $names = @(Window-Names)
     @($names | Where-Object { $_ -like '画图密钥已导入*' }).Count -gt 0 -and
-      @($names | Where-Object { $_ -like 'V0.9.7 已安装*' }).Count -gt 0
+      @($names | Where-Object { $_ -like "V$Candidate 已安装*" }).Count -gt 0
   } "显示画图成功和工具状态 $Case"
+  if ((Get-FileHash -LiteralPath (Join-Path $toolDir 'usegoodai-imagines-tool.exe')).Hash -ine $manifest.files.'windows/amd64'.sha256) { throw "原生程序与候选不一致 $Case" }
+  if (-not (Test-Path -LiteralPath $skillPath)) { throw "新 Skill 未安装 $Case" }
   if ((Get-FileHash -LiteralPath $authPath).Hash -ne $authHash) { throw "Codex 凭据被改写 $Case" }
   if ([IO.File]::ReadAllText($keyPath).Trim() -cne 'sk-picture-test-fixture') { throw "画图凭据错误 $Case" }
   if ((Import-Count) -ne $Count) { throw "同一条链接被重复处理 $Case" }

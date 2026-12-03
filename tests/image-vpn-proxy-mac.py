@@ -227,7 +227,9 @@ def install_tool(tool_source, codex_home, work, report):
     key.write_text(FAKE_KEY + '\n')
     key.chmod(0o600)
     tool = tool_dir / 'usegoodai-imagines-tool'
-    skill = (codex_home / 'skills' / 'usegoodai-image-generation' / 'SKILL.md').read_text()
+    # V0.10.11 separates image instructions into a referenced file.
+    image_reference = codex_home / 'skills/usegoodai-image-video/references/images.md'
+    skill = (image_reference if image_reference.is_file() else (codex_home / 'skills' / 'usegoodai-image-generation' / 'SKILL.md')).read_text()
     if f'{tool} generate --model' not in skill:
         raise SystemExit('已安装 Skill 中的工具命令与安装位置不一致')
     rules = codex_home / 'rules' / 'usegoodai-imagines-tool.rules'

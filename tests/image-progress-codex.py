@@ -255,7 +255,7 @@ MODEL = SkillCodeModeModel()
 
 
 def skill_script(skill_text, command, workdir):
-    section = skill_text.split('### Code Mode 结果与进度转发', 1)[1]
+    section = skill_text.split('Code Mode 结果与进度转发', 1)[1]
     snippet = section.split('```javascript', 1)[1].split('```', 1)[0].strip('\n')
     first, rest = snippet.split('\n', 1)
     if not first.startswith('// @exec:'):
@@ -424,7 +424,7 @@ def main():
         tool = mac.install_tool(Path(args.tool), codex_home, work, report)
         skill_command = str(tool)
     report['backend_version'] = subprocess.run([str(backend), '--version'], capture_output=True, text=True).stdout.strip()
-    skill_text = (codex_home / 'skills' / 'usegoodai-image-generation' / 'SKILL.md').read_text(encoding='utf-8')
+    skill_text = (codex_home / 'skills' / 'usegoodai-image-video' / 'references' / 'execution.md').read_text(encoding='utf-8')
 
     # 全新安装后的诊断：放行规则一项不应报“不一致”。
     doctor = subprocess.run([str(tool), 'doctor'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
