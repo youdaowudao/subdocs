@@ -133,27 +133,35 @@ function Complete-PrivacyPageByScreen($s,[int]$page) {
   $name="privacy-ocr-$page";Capture $name;$path=Join-Path $Evidence "$name.png";$r=Read-PrivacyScreen $path
   if($r.text -notmatch 'Choose privacy settings for your device'){throw 'Screenshot OCR did not recognize the exact system privacy page'}
   $r.text|Set-Content -Encoding UTF8 (Join-Path $Evidence "$name.txt")
-  # OCR omits the tiny Yes/No labels on this exact runner image. The two
-  # observed pages are separately identified by their visible text and layout;
-  # recognize each switch's actual blue/on or dark-knob/off image before input.
+  # The tiny Yes/No labels are omitted by OCR, and changing an option
+  # reflows the explanation and moves the remaining switches. Find the
+  # visible blue switch shape anew after each ordinary click. Text and size
+  # checks restrict this fallback to the two observed system privacy pages.
   $bounds=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  if($bounds.Width -ne 1024 -or $bounds.Height -ne 768){throw 'Unknown privacy page geometry; refusing coordinate fallback'}
-  if($r.text -match 'Location' -and $r.text -match 'Find my device' -and $r.text -match 'Inking & typing'){$ys=@(375,478,598)}
-  elseif($r.text -match 'Personalized offers' -and $r.text -match 'inking' -and $r.text -match 'Accept'){$ys=@(327,499)}
-  else {throw 'Unknown privacy options; refusing coordinate fallback'}
-  function Switch-State([string]$file,[int]$y){
-    $bmp=[System.Drawing.Bitmap]::FromFile($file)
+  if($bounds.Width -ne 1024 -or $bounds.Height -ne 768){throw 'Unknown privacy page geometry'}
+  if(-not (($r.text -match 'Location' -and $r.text -match 'Find my device' -and $r.text -match 'Inking & typing') -or ($r.text -match 'Personalized offers' -and $r.text -match 'inking' -and $r.text -match 'Accept'))){throw 'Unknown privacy options'}
+  function Find-BlueSwitches([string]$file){
+    $bmp=[System.Drawing.Bitmap]::FromFile($file); $points=@();$first=-1
     try {
-      $c=$bmp.GetPixel(565,$y);$knob=$bmp.GetPixel(559,$y);$tail=$bmp.GetPixel(584,$y)
-      if($c.B -gt 130 -and $c.R -lt 100 -and $c.B -gt ($c.G+25)){return 'on'}
-      if($knob.R -lt 100 -and $knob.G -lt 100 -and $knob.B -lt 100 -and $tail.R -gt 150 -and $tail.G -gt 150 -and $tail.B -gt 150){return 'off'}
-      throw "Unrecognized visible switch state at $y"
+      for($y=245;$y -le 610;$y++){
+        $blue=$true
+        foreach($x in @(557,565,575)){$c=$bmp.GetPixel($x,$y);if(-not ($c.B -gt 130 -and $c.R -lt 100 -and $c.B -gt ($c.G+25))){$blue=$false;break}}
+        if($blue -and $first -eq -1){$first=$y}
+        if(-not $blue -and $first -ge 0){$height=$y-$first;if($height -ge 9 -and $height -le 23){$points+=([int](($y+$first-1)/2))};$first=-1}
+      }
     } finally {$bmp.Dispose()}
+    return $points
   }
-  foreach($y in $ys){if((Switch-State $path $y) -eq 'on'){Click-PrivacyPoint 572 $y $owner}}
+  for($i=0;$i -lt 6;$i++){
+    $on=@(Find-BlueSwitches $path)
+    if(-not $on.Count){break}
+    $y=$on[0];Click-PrivacyPoint 572 $y $owner
+    Capture "$name-change-$i";$path=Join-Path $Evidence "$name-change-$i.png"
+    $updated=@(Find-BlueSwitches $path)
+    if($updated.Count -ge $on.Count){throw 'Visible blue switch count did not decrease'}
+  }
   Capture "$name-selected";$selected=Join-Path $Evidence "$name-selected.png";$r=Read-PrivacyScreen $selected
-  if($r.text -notmatch 'Choose privacy settings for your device'){throw 'Lost privacy page during selection'}
-  foreach($y in $ys){if((Switch-State $selected $y) -ne 'off'){throw "Privacy selection not visible as off at $y"}}
+  if($r.text -notmatch 'Choose privacy settings for your device' -or @(Find-BlueSwitches $selected).Count){throw 'Could not confirm visible blue switches cleared'}
   $action=@($r.words|Where-Object {$_.Text -cin @('Next','Accept')})
   # Instructions mention Accept too; select only text in the visible bottom action row.
   $action=@($action|Where-Object {$_.BoundingRect.Y -gt ([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height*0.75)})
