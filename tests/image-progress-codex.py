@@ -4,7 +4,8 @@
 1. 安装官方 Codex（Windows 用 npm 版，与 Windows App 同一内核；Mac 用官方 App 内置后端）。
 2. 把候选生图工具装进真实的 ~/.codex，写入临时假 Key；全新安装后先跑一次 doctor，核对放行规则一项。
 3. 本机冒充 api.usegoodai.com：自签证书加入系统信任，hosts 指向 127.0.0.1，按提示词里的场景控制返回：
-   正常（35 秒后返回约 6 MB）、慢速（约 2.5 MB，每秒约 60 KB）、中断（返回 1 MB 后不再发送）、不返回（一直不回应）。
+   当前工具默认异步，已有独立任务恢复与 VPN 回归；本专项明确要求原同步接口 --sync，验证该路径。
+   正常（70 秒后返回约 6 MB）、慢速（约 2.5 MB，每秒约 32 KB）、中断（返回 1 MB 后暂停 75 秒再由服务端断开）、不返回（等待工具当前 10 分钟首响应上限）。
 4. 先在 Codex 外直接运行一次“正常”，按到达时间记录每条进度行，确认是边跑边输出而不是结束时一次性输出。
 5. 替身模型扮演 gpt-6.1-sol（代码模式），逐字使用已安装 Skill 里的 Code Mode 脚本运行每个场景，
    记录模型在命令结束前收到了哪些进度行、最终结果，以及服务器看到连接断开的时间。
@@ -41,8 +42,8 @@ API_HOST = 'api.usegoodai.com'
 TINY_PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/T6R2JQAAAABJRU5ErkJggg==')
 SCENARIOS = {
     # 场景：(返回前等待秒数, 图片填充字节数, 每秒发送字节数, 发送多少后停住；None 表示发完)
-    '正常': (35, 4_500_000, 1_000_000, None),
-    '慢速': (5, 1_800_000, 60_000, None),
+    '正常': (70, 4_500_000, 1_000_000, None),
+    '慢速': (5, 1_800_000, 30_000, None),
     '中断': (5, 4_500_000, 1_000_000, 1_100_000),
     '不返回': (None, 0, 0, None),
 }
@@ -151,13 +152,16 @@ def serve_api(paths):
             """不再发送数据，等客户端自己断开，记下断开的时间。"""
             self.connection.settimeout(1)
             deadline = time.time() + limit
+            entry['peer_closed'] = False
             while time.time() < deadline:
                 try:
                     if not self.connection.recv(1):
+                        entry['peer_closed'] = True
                         break
                 except socket.timeout:
                     continue
                 except (OSError, ssl.SSLError):
+                    entry['peer_closed'] = True
                     break
             entry['closed_at'] = time.time()
             self.close_connection = True
@@ -166,10 +170,13 @@ def serve_api(paths):
             payload = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
             scenario = next((name for name in SCENARIOS if name in payload.get('prompt', '')), '正常')
             delay, padding, rate, stop_after = SCENARIOS[scenario]
-            entry = {'scenario': scenario, 'received_at': time.time()}
+            entry = {'scenario': scenario, 'received_at': time.time(), 'path': self.path}
             SERVER_LOG.append(entry)
+            if self.path != '/v1/images/generations':
+                self.send_error(400, 'Expected explicit synchronous image endpoint')
+                return
             if delay is None:
-                self.wait_for_close(entry, 400)
+                self.wait_for_close(entry, 660)
                 return
             time.sleep(delay)
             body = image_body(padding)
@@ -184,7 +191,7 @@ def serve_api(paths):
                 while sent < len(body):
                     if stop_after is not None and sent >= stop_after:
                         entry['stalled_at'] = time.time()
-                        self.wait_for_close(entry, 400)
+                        self.wait_for_close(entry, 75)
                         entry['sent'] = sent
                         return
                     piece = body[sent:sent + chunk]
@@ -289,7 +296,7 @@ def final_result(outputs):
 
 def run_direct(tool, output_dir):
     """Codex 外直接运行，按到达时间记录每条 stderr 进度行。"""
-    command = [str(tool), 'generate', '--model', 'gpt-image-2.6-flare', '--prompt', '正常 进度直连测试',
+    command = [str(tool), 'generate', '--sync', '--model', 'gpt-image-2.6-flare', '--prompt', '正常 进度直连测试',
                '--n', '1', '--size', '2048x2048', '--quality', 'high', '--output-name', '进度直连测试',
                '--output-dir', str(output_dir)]
     started = time.time()
@@ -374,18 +381,21 @@ def expect(name, result, server_entry):
     if name == '慢速' and not any(re.search(r'接收中 .*近 \d+ 秒 \d+ KB/s', line) for line in seen):
         problems.append('慢速接收没有报告速度')
     if name == '中断':
-        if not re.match(r'^接收中断：60 秒没有新数据，已收 1\.0 MB/[\d.]+ MB。$', str(tool.get('error', ''))) \
-                or tool.get('request_sent') is not True:
+        if tool.get('error') != '请求已发出，但未收到完整图片结果，生成状态暂未确认。' \
+                or tool.get('request_sent') is not True or '接收中' not in tool.get('diagnostic', ''):
             problems.append(f'中断结论不对：{tool}')
         stalled, closed = server_entry.get('stalled_at'), server_entry.get('closed_at')
-        if not (stalled and closed and 58 <= closed - stalled <= 75):
-            problems.append(f'停止时间不对：停住后 {None if not (stalled and closed) else round(closed - stalled, 1)} 秒断开')
+        if not (stalled and closed and closed - stalled >= 74 and server_entry.get('peer_closed') is False):
+            problems.append('接收阶段不应按旧版60秒空闲上限提前取消；本场景由假网关断开')
     if name == '不返回':
-        if tool.get('error') != '请求已发出，已等 3 分钟，中转站没有开始返回。' or tool.get('request_sent') is not True:
+        if tool.get('error') != '请求已发出，但未收到完整图片结果，生成状态暂未确认。' \
+                or tool.get('request_sent') is not True or '等待首个响应达到上限 10 分钟' not in tool.get('diagnostic', ''):
             problems.append(f'不返回结论不对：{tool}')
         received, closed = server_entry.get('received_at'), server_entry.get('closed_at')
-        if not (received and closed and 178 <= closed - received <= 195):
+        if not (received and closed and 598 <= closed - received <= 615 and server_entry.get('peer_closed') is True):
             problems.append(f'停止时间不对：收到请求后 {None if not (received and closed) else round(closed - received, 1)} 秒断开')
+    if server_entry.get('path') != '/v1/images/generations':
+        problems.append('同步专项没有走明确的同步入口')
     if any('扣费' in line for line in seen) or '扣费' in json.dumps(tool, ensure_ascii=False):
         problems.append('输出提到扣费')
     return problems
@@ -457,15 +467,18 @@ def main():
     port = model_server.server_address[1]
     scenarios = {}
     for name in SCENARIOS:
-        command = (f"{skill_command} generate --model 'gpt-image-2.6-flare' --prompt '{name} 进度测试' --n '1' "
+        command = (f"{skill_command} generate --sync --model 'gpt-image-2.6-flare' --prompt '{name} 进度测试' --n '1' "
                    f"--size '2048x2048' --quality 'high' --output-name '进度测试-{name}' --output-dir '{desktop_images}'")
         before = len(SERVER_LOG)
         result = run_codex(name, backend, command, skill_script(skill_text, command, workspace), codex_home,
                            workspace, port, report_dir, env_change)
-        entry = next((item for item in SERVER_LOG[before:] if item['scenario'] == name), {})
+        matching = [item for item in SERVER_LOG[before:] if item['scenario'] == name]
+        entry = matching[0] if matching else {}
         result['server'] = {key: round(value - entry['received_at'], 1) if key.endswith('_at') else value
                             for key, value in entry.items()}
         result['problems'] = expect(name, result, entry)
+        if len(matching) != 1:
+            result['problems'].append(f'预期一次且仅一次 POST，实际 {len(matching)} 次')
         scenarios[name] = result
         failures += [f'{name}：{problem}' for problem in result['problems']]
         print(json.dumps({name: {k: result[k] for k in ['codex_exit', 'seconds', 'exit_code', 'tool_result', 'problems']}},
