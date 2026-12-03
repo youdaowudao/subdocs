@@ -86,6 +86,11 @@ try {
         $version = (Get-Content -LiteralPath (Join-Path $Tool 'install-manifest.json') -Raw | ConvertFrom-Json).version
       } until ($version -eq $Candidate -or (Get-Date) -gt $deadline)
       if ($version -ne $Candidate) { throw '点击更新后实际安装版本未更新' }
+      # The native manifest can be visible before the installer finishes
+      # verifying writes and removing empty old Skill directories. The GUI's
+      # completed status is emitted only after the native process exits.
+      $finished = "V$Candidate 已安装"; if ($KeyState -eq 'missing') {$finished += '，缺少 Key'}
+      Wait-Text $window $finished | Out-Null
       $installedExe = Join-Path $Tool 'usegoodai-imagines-tool.exe'
       if ((Get-FileHash -LiteralPath $installedExe).Hash -ine $Manifest.files.'windows/amd64'.sha256) { throw '更新后的原生程序与候选不一致' }
       $skill = Join-Path $env:CODEX_HOME 'skills/usegoodai-image-video'
@@ -95,8 +100,6 @@ try {
       if (Test-Path -LiteralPath (Join-Path $env:CODEX_HOME 'skills/usegoodai-image-generation')) { throw '旧官方 Skill 未迁移' }
       $After = if (Test-Path -LiteralPath $KeyPath) { [IO.File]::ReadAllText($KeyPath) } else { $null }
       if ($Before -cne $After) { throw '升级修改或新增了密钥' }
-      $finished = "V$Candidate 已安装"; if ($KeyState -eq 'missing') {$finished += '，缺少 Key'}
-      Wait-Text $window $finished | Out-Null
       Screen "after-$KeyState"
       $Results += @{ key=$KeyState; old_version_display='passed'; clicked_upgrade_button='passed'; actual_version=$version; key_preserved='passed' }
     } finally {
