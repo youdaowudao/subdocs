@@ -20,6 +20,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestAntigravityMacNativeProduct(t *testing.T) {
@@ -181,6 +182,17 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		t.Logf("candidate command %s bridge=%v: %s", action, bridge, out)
 		if (err == nil) != want {
 			t.Fatalf("unexpected candidate command result: %v", err)
+		}
+		// Real Bash 3.2 must retain the error code/field name and
+		// complete UTF-8 message, not merely exit nonzero.
+		if !utf8.Valid(out) {
+			t.Fatal("invalid UTF-8 in candidate command output")
+		}
+		if k == "sk-synthetic-rejected" && !strings.Contains(string(out), "HTTP 401") {
+			t.Fatal("missing HTTP rejection code")
+		}
+		if len(extraEnv) > 0 && !strings.Contains(string(out), "AGY_LLM_GATEWAY_URL") {
+			t.Fatal("missing conflicting gateway field")
 		}
 	}
 	// Invalid and external mixed credentials must leave baseline untouched.

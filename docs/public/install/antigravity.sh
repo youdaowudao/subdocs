@@ -3,7 +3,7 @@
 # Parse the complete downloaded script before executing any early-return action.
 main() {
 set -euo pipefail
-VERSION="1.0.5"
+VERSION="1.0.6"
 BASE_URL="https://api.usegoodai.com"
 system="$(uname -s)"
 case "$system" in
@@ -445,7 +445,7 @@ mac_preflight() {
   mac_legacy_env "$cli_env" bash && mac_legacy_env "$cli_fish" fish || { mac_fail '原 CLI 配置存在外部修改，未覆盖。';return 1; }
   for rc in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile" "${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zprofile" "${ZDOTDIR:-$HOME}/.zshenv" "${ZDOTDIR:-$HOME}/.zlogin" "${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"; do
     [[ -f "$rc" ]] || continue
-    if /usr/bin/grep -q 'AGY_LLM_GATEWAY_' "$rc"; then mac_fail "检测到外来终端网关设置：$rc。未改动。";return 1; fi
+    if /usr/bin/grep -q 'AGY_LLM_GATEWAY_' "$rc"; then mac_fail "检测到外来终端网关设置：${rc}。未改动。";return 1; fi
     if /usr/bin/grep -Fxq -- "$cli_hook" "$rc"; then
       mac_owned_path "$rc" file || { mac_fail '原终端配置文件权限或链接不安全，未改动。';return 1; }
       mac_rc_files+=("$rc")
@@ -454,13 +454,13 @@ mac_preflight() {
   for n in $(compgen -e); do
     case "$n" in
       AGY_LLM_GATEWAY_URL|AGY_LLM_GATEWAY_API_KEY|AGY_LLM_GATEWAY_WIRE_PROTOCOL|AGY_LLM_GATEWAY_MODELS)
-        [[ "$mac_legacy_match" = 1 ]] || { mac_fail "当前终端有外来 $n，未覆盖。";return 1; };;
-      AGY_LLM_GATEWAY_*) mac_fail "当前终端有外来 $n，未覆盖。";return 1;;
+        [[ "$mac_legacy_match" = 1 ]] || { mac_fail "当前终端有外来 ${n}，未覆盖。";return 1; };;
+      AGY_LLM_GATEWAY_*) mac_fail "当前终端有外来 ${n}，未覆盖。";return 1;;
     esac
   done
   for n in URL API_KEY WIRE_PROTOCOL MODELS CA_CERT HEADERS PROXY_URL ROUTE_WEB_FETCH; do
     val="$(/bin/launchctl getenv "AGY_LLM_GATEWAY_$n" 2>/dev/null || true)"
-    [[ -z "$val" ]] || { mac_fail "当前图形会话有外来 AGY_LLM_GATEWAY_$n，未覆盖。";return 1; }
+    [[ -z "$val" ]] || { mac_fail "当前图形会话有外来 AGY_LLM_GATEWAY_${n}，未覆盖。";return 1; }
   done
 }
 
@@ -608,7 +608,7 @@ mac_native_main() {
     response="$(mktemp "${TMPDIR:-/tmp}/usegoodai-agy-models.XXXXXX")"
     local http_code
     if ! http_code="$(printf 'Authorization: Bearer %s\n' "$key" | curl -q -sS --max-time 10 -H @- -H 'Accept: application/json' -o "$response" -w '%{http_code}' "$BASE_URL/v1beta/models")"; then /bin/rm -f "$response";mac_fail '无法连接 UseGoodAI 查询 Gemini 模型，配置没有改动。';return 1;fi
-    if [[ "$http_code" != 200 ]]; then /bin/rm -f "$response";mac_fail "Gemini 分组密钥或模型查询未通过（HTTP $http_code），配置没有改动。";return 1;fi
+    if [[ "$http_code" != 200 ]]; then /bin/rm -f "$response";mac_fail "Gemini 分组密钥或模型查询未通过（HTTP ${http_code}），配置没有改动。";return 1;fi
     models="$(json_tool models < "$response")" || { /bin/rm -f "$response";mac_fail '模型列表返回异常，配置没有改动。';return 1; }
     /bin/rm -f "$response"
   fi
@@ -732,7 +732,7 @@ if [[ "$action" = connect || "$action" = cli ]]; then
     echo '无法连接 UseGoodAI 查询 Gemini 模型，配置没有改动。' >&2; exit 1
   fi
   if [[ "$http_code" != 200 ]]; then
-    echo "Gemini 分组密钥或模型查询未通过（HTTP $http_code），配置没有改动。" >&2; exit 1
+    echo "Gemini 分组密钥或模型查询未通过（HTTP ${http_code}），配置没有改动。" >&2; exit 1
   fi
   models="$(json_tool models < "$response")" || { echo '当前密钥没有可用的 Gemini 编程模型，或模型列表返回异常。配置没有改动。' >&2; exit 1; }
   if [[ "$action" = cli ]]; then save_cli_env; exit; fi
