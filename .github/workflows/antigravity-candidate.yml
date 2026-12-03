@@ -248,12 +248,14 @@ jobs:
       - name: 精确签名 App 接收网页 v2 链接与假 Key 失败保护
         run: |
           mkdir "$RUNNER_TEMP/signed-candidate"
-          ditto -x -k "$RUNNER_TEMP/candidate/usegoodai-quick-connect-mac-arm64.zip" "$RUNNER_TEMP/signed-candidate"
+          # Test the frozen delivery ZIP, not a separately reconstructed executable.
+          ditto -x -k ../../docs/public/download/usegoodai-quick-connect-mac-arm64.zip "$RUNNER_TEMP/signed-candidate"
           app="$(find "$RUNNER_TEMP/signed-candidate" -maxdepth 1 -name '*.app' -print -quit)"
           codesign --verify --deep --strict "$app"
+          cmp "$app/Contents/Resources/antigravity.sh" ../install/antigravity.sh
           lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-          fixture="$(find "$RUNNER_TEMP/native-fixture" -maxdepth 1 -name '*.app' -print -quit)"
-          if [ -n "$fixture" ]; then "$lsregister" -u "$fixture"; fi
+          # The product fixture already unregisters itself on exit. Do not
+          # call lsregister -u a second time (macOS returns -10814).
           "$lsregister" -f "$app"
           handler="$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var u=$.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("usegoodai://import")); u.isNil() ? "" : u.path.js')"
           test "$(cd "$handler" && pwd -P)" = "$(cd "$app" && pwd -P)"
