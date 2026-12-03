@@ -1,0 +1,67 @@
+﻿param([Parameter(Mandatory=$true)][string]$Exe,[Parameter(Mandatory=$true)][string]$Evidence)
+$ErrorActionPreference='Stop'
+$exePath=(Resolve-Path $Exe).Path
+$repo=Split-Path $PSScriptRoot -Parent
+. "$repo/usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1" -Evidence $Evidence -Library
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--force-renderer-accessibility'
+$names=@('AGY_LLM_GATEWAY_URL','AGY_LLM_GATEWAY_API_KEY','AGY_LLM_GATEWAY_WIRE_PROTOCOL','AGY_LLM_GATEWAY_MODELS')
+$profile=Join-Path $env:APPDATA 'UseGoodAI/Antigravity/connection.json'
+foreach($n in $names){if([Environment]::GetEnvironmentVariable($n,'User')){throw 'Refusing preexisting gateway settings'}}
+if(Test-Path $profile){throw 'Refusing preexisting helper profile'}
+function Wait-Condition([scriptblock]$check,[string]$description,[int]$seconds=50){
+ $until=(Get-Date).AddSeconds($seconds);while((Get-Date)-lt $until){$v=& $check;if($v){return $v};Start-Sleep -Milliseconds 200};throw "Timed out: $description"
+}
+function Current-Helper {Get-Process -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq $exePath -and $_.MainWindowHandle -ne [IntPtr]::Zero}|Select-Object -First 1}
+function Nodes { $p=Current-Helper;if($p){$w=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle);@($w.FindAll($desc,$all))} }
+function Wait-Name([string]$name){Wait-Condition {Nodes|Where-Object {$_.Current.Name -ceq $name}|Select-Object -First 1} $name}
+function Real-Click($element,[string]$label){
+ $p=Current-Helper;Assert-VisibleTarget $p.MainWindowHandle $label
+ if($element.Current.IsOffscreen){$scroll=$null;if($element.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView();Start-Sleep -Milliseconds 400}}
+ Click-Visible $element $p.MainWindowHandle
+}
+function Assert-Registry([string]$fixture,[string]$key){
+ $actual=@($names|ForEach-Object {[Environment]::GetEnvironmentVariable($_,'User')}); $expected=@('http://127.0.0.1:19481',$key,'genai','gemini-3.8-flash')
+ for($i=0;$i -lt $names.Count;$i++){if($actual[$i] -cne $expected[$i]){throw "Registry mismatch: $fixture $($names[$i])"}}
+ if(-not (Test-Path $profile)){throw 'Missing persisted profile'}
+ @{fixture=$fixture;allFourValuesMatched=$true;profileExists=$true}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $Evidence "$fixture-registry.json")
+}
+function Assert-Restored([string]$fixture){
+ foreach($n in $names){if([Environment]::GetEnvironmentVariable($n,'User')){throw "Restore did not remove managed $n"}}
+ if(Test-Path $profile){throw 'Restore did not remove helper profile'}
+ @{fixture=$fixture;registryRestored=$true;profileRemoved=$true}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $Evidence "$fixture-restored.json")
+}
+function Screen-Helper([string]$label){$p=Current-Helper;Assert-VisibleTarget $p.MainWindowHandle $label;Start-Sleep -Milliseconds 400;Capture $label}
+function Stop-TestHelper {Get-Process -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq $exePath}|ForEach-Object {if($_.MainWindowHandle -ne [IntPtr]::Zero){$_.CloseMainWindow()|Out-Null}};Start-Sleep -Seconds 2;Get-Process -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq $exePath}|Stop-Process -ErrorAction SilentlyContinue}
+function Command-Entry([string]$action,[string]$key=''){
+ $stdin=Join-Path $Evidence 'synthetic-stdin.txt';$stdout=Join-Path $Evidence "command-$action.txt";$stderr=Join-Path $Evidence "command-$action-error.txt"
+ $key|Set-Content -Encoding ascii $stdin
+ try{$p=Start-Process $exePath -ArgumentList '--antigravity',$action -RedirectStandardInput $stdin -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru;if(-not $p.WaitForExit(30000)){throw 'Command did not exit'};if($p.ExitCode -ne 0){throw "Command $action exit $($p.ExitCode)"}}finally{Remove-Item $stdin -ErrorAction SilentlyContinue}
+}
+$server=$null
+try {
+ $server=Start-Process python -ArgumentList @('"'+(Join-Path $PSScriptRoot 'antigravity-entrypoints-mock.py')+'"','"'+$Evidence+'"') -WindowStyle Hidden -PassThru
+ Wait-Condition {Test-Path (Join-Path $Evidence 'server-ready')} 'mock gateway' | Out-Null
+ Start-Process $exePath
+ Wait-Condition {Current-Helper} 'actual helper window'|Out-Null
+ Real-Click (Wait-Name 'Antigravity') 'antigravity-tab'
+ Wait-Name '将 Antigravity 接入 UseGoodAI' | Out-Null
+ Screen-Helper 'ui-before'
+ $keyEntry=Wait-Name '粘贴 API Key';Real-Click $keyEntry 'key-input';[System.Windows.Forms.SendKeys]::SendWait('sk-fake-ui-entry')
+ Real-Click (Wait-Name '一键连接 Antigravity') 'connect-click'
+ Wait-Name '已保存 UseGoodAI 配置' | Out-Null
+ Assert-Registry 'ui' 'sk-fake-ui-entry';Screen-Helper 'ui-connected'
+ Real-Click (Wait-Name '恢复接入前设置') 'restore-click';Wait-Name '还没连接' | Out-Null;Assert-Restored 'ui';Screen-Helper 'ui-restored'
+ # Genuine Windows custom protocol entry; ensure it is our disposable test helper.
+ $registration=(Get-Item 'HKCU:\Software\Classes\usegoodai\shell\open\command').GetValue('')
+ if($registration -notlike ('*'+$exePath+'*')){throw 'Unexpected protocol registration'}
+ Start-Process 'usegoodai://import?v=2&app=antigravity&key=sk-fake-web-entry&name=Actions'
+ Wait-Name '已保存 UseGoodAI 配置' | Out-Null
+ Assert-Registry 'web' 'sk-fake-web-entry';Screen-Helper 'web-connected'
+ Real-Click (Wait-Name '恢复接入前设置') 'web-restore-click';Wait-Name '还没连接' | Out-Null;Assert-Restored 'web'
+ Stop-TestHelper
+ Command-Entry 'connect' 'sk-fake-command-entry';Assert-Registry 'command' 'sk-fake-command-entry'
+ Command-Entry 'status';Command-Entry 'restore';Assert-Restored 'command'
+ $records=@(Get-Content (Join-Path $Evidence 'mock-requests.jsonl')|ForEach-Object {$_|ConvertFrom-Json})
+ foreach($fixture in @('ui','web','command')){if(-not @($records|Where-Object {$_.fixture -eq $fixture -and $_.accepted -and $_.path -eq '/v1beta/models'}).Count){throw "Missing original method gateway request $fixture"}}
+ @{passed=$true;ui=$true;webProtocol=$true;command=$true;syntheticFixture=$true}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $Evidence 'result.json')
+} catch {Capture 'entrypoint-failure'; throw} finally {Stop-TestHelper;if(Test-Path $profile){try{Command-Entry 'restore'}catch{}};if($server -and -not $server.HasExited){Stop-Process -Id $server.Id -ErrorAction SilentlyContinue}}
