@@ -46,6 +46,8 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var requests []string
+	var expectedPrompt, expectedReply string
+	var matchedPrompt bool
 	const fake = "sk-fake-explorer-probe"
 	expectedKey := fake
 	const reply = "EXPLORER_NATIVE_GATEWAY_OK"
@@ -75,8 +77,16 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 			w.WriteHeader(400)
 			return
 		}
+		mu.Lock()
+		response := reply
+		if expectedPrompt != "" && strings.Contains(string(body["contents"]), expectedPrompt) {
+			matchedPrompt = true
+			response = expectedReply
+			requests = append(requests, "actual App prompt matched unique marker, reply returned")
+		}
+		mu.Unlock()
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":%q}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":12,\"candidatesTokenCount\":8,\"totalTokenCount\":20}}\n\n", reply)
+		fmt.Fprintf(w, "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":%q}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":12,\"candidatesTokenCount\":8,\"totalTokenCount\":20}}\n\n", response)
 	}))
 	defer s.Close()
 	defer func() {
@@ -131,7 +141,11 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 			for pass := 1; pass <= 2; pass++ {
 				// App launch, with no process-level environment injection. The test
 				// does not count a process or an inaccessible GUI window as success.
-				start := func() int { mu.Lock(); defer mu.Unlock(); return len(requests) }()
+				marker := fmt.Sprintf("%d", time.Now().UnixNano())
+				prompt, appReply := "test-"+marker, reply+"_"+marker
+				mu.Lock()
+				expectedPrompt, expectedReply, matchedPrompt = prompt, appReply, false
+				mu.Unlock()
 				_ = exec.Command("powershell.exe", "-NoProfile", "-Command", "Get-Process Antigravity -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue").Run()
 				defer exec.Command("powershell.exe", "-NoProfile", "-Command", "Get-Process Antigravity -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue").Run()
 				if out, err := exec.Command("powershell.exe", "-NoProfile", "-Command", fmt.Sprintf(`$w=New-Object -ComObject WScript.Shell; $l=$w.CreateShortcut(%s); $l.TargetPath=%s; $l.Save(); Start-Process explorer.exe -ArgumentList ('"'+%s+'"')`, quote(filepath.Join(dir, "app.lnk")), quote(app), quote(filepath.Join(dir, "app.lnk")))).CombinedOutput(); err != nil {
@@ -141,7 +155,7 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 				cmd := exec.Command("powershell.exe", "-NoProfile", "-File", os.Getenv("AGY_TEST_INTERACT"))
 				shot := filepath.Join(evidence, fmt.Sprintf("app-%d", pass))
 				_ = os.MkdirAll(shot, 0700)
-				cmd.Env = append(os.Environ(), "AGY_TEST_EVIDENCE="+shot, "AGY_TEST_PID=")
+				cmd.Env = append(os.Environ(), "AGY_TEST_EVIDENCE="+shot, "AGY_TEST_PID=", "AGY_TEST_PROMPT="+prompt, "AGY_TEST_REPLY="+appReply)
 				out, err := cmd.CombinedOutput()
 				_ = os.WriteFile(filepath.Join(shot, "interaction.txt"), out, 0600)
 				if err != nil {
@@ -149,12 +163,8 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 					return
 				}
 				mu.Lock()
-				ok := false
-				for _, r := range requests[start:] {
-					if strings.HasPrefix(r, "POST ") && strings.Contains(r, ":streamGenerateContent") && strings.HasSuffix(r, "bearer=true") {
-						ok = true
-					}
-				}
+				ok := matchedPrompt
+				expectedPrompt, expectedReply = "", ""
 				mu.Unlock()
 				if !ok {
 					t.Error("actual App request not observed")

@@ -139,6 +139,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version,OSArchitecture,ProductType
           if ((Get-CimInstance Win32_OperatingSystem).ProductType -ne 1) { throw 'Windows Server is prohibited' }
+          # Actual desktop readiness first; never count background UIA or an OOBE screenshot as a pass.
+          powershell.exe -NoProfile -STA -File tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/agy-evidence/desktop-readiness"
+          if ($LASTEXITCODE -ne 0) { throw 'Runner desktop not ready; actual App test unverified' }
           $installer = Join-Path $env:RUNNER_TEMP 'Antigravity-x64.exe'
           curl.exe -fL --retry 3 -o $installer 'https://storage.googleapis.com/antigravity-public/antigravity-hub/2.37.0-6712985268387840/windows-x64/Antigravity-x64.exe'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -150,7 +153,6 @@ jobs:
           if (-not $app) { $app=Get-ChildItem "$env:LOCALAPPDATA/Programs" -Filter Antigravity.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName -First 1 }
           if (-not $app) {throw 'Official App not found after installation'}
           Get-Process Antigravity -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
-          Get-Process WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
           $cli = Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe'
           New-Item -ItemType Directory -Force (Split-Path $cli) | Out-Null
           curl.exe -fL --retry 3 -o $cli 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/windows-x64/cli_windows_x64.exe'

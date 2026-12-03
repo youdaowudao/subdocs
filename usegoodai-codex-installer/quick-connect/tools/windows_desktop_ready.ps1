@@ -1,0 +1,218 @@
+# Windows desktop readiness experiment. Test-only: never shipped with the helper.
+param([Parameter(Mandatory=$true)][string]$Evidence, [switch]$ProbeChild, [string]$Nonce, [switch]$Library)
+$ErrorActionPreference='Stop'
+if ($env:GITHUB_ACTIONS -ne 'true') {throw 'Disposable Actions runner only'}
+if ((Get-CimInstance Win32_OperatingSystem).ProductType -ne 1) {throw 'Windows desktop only'}
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
+New-Item -ItemType Directory -Force $Evidence | Out-Null
+if ($ProbeChild) {
+  if ($Nonce -notmatch '^[a-f0-9]{12}$') {throw 'Invalid synthetic probe'}
+  $form=New-Object System.Windows.Forms.Form
+  $form.Text="UseGoodAI Desktop Probe $Nonce"; $form.StartPosition='CenterScreen'; $form.Width=560; $form.Height=290
+  $label=New-Object System.Windows.Forms.Label; $label.Text='Desktop readiness: click the button and type the test marker'; $label.SetBounds(20,20,510,40)
+  $button=New-Object System.Windows.Forms.Button; $button.Text='Probe click'; $button.SetBounds(20,75,150,44)
+  $edit=New-Object System.Windows.Forms.TextBox; $edit.SetBounds(20,140,490,35)
+  $status=New-Object System.Windows.Forms.Label; $status.SetBounds(20,188,500,35); $status.Text='Waiting for input'
+  $script:click=$false; $script:mouseXY=@()
+  function Write-Result { @{pid=$PID;clicked=$script:click;mouseXY=$script:mouseXY;text=$edit.Text} | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 (Join-Path $Evidence 'probe-result.json') }
+  $button.Add_MouseDown({param($sender,$e) $script:click=$true; $script:mouseXY=@($e.X,$e.Y); $status.Text='Mouse event received'; $edit.Focus() | Out-Null; Write-Result})
+  $edit.Add_TextChanged({Write-Result})
+  $form.Controls.AddRange(@($label,$button,$edit,$status)); $form.Add_Shown({Write-Result})
+  [System.Windows.Forms.Application]::Run($form)
+  exit
+}
+Add-Type @"
+using System;using System.Text;using System.Collections.Generic;using System.Runtime.InteropServices;
+public class DesktopReadyNative {
+ [StructLayout(LayoutKind.Sequential)] public struct Point {public int X,Y;public Point(int x,int y){X=x;Y=y;}}
+ [StructLayout(LayoutKind.Sequential)] public struct Rect {public int Left,Top,Right,Bottom;}
+ public delegate bool Enumerator(IntPtr h,IntPtr l);
+ [DllImport("user32.dll")] static extern bool EnumWindows(Enumerator cb,IntPtr l);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
+ [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h,uint f);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder s,int n);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder s,int n);
+ [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int n);
+ [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect r);
+ [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h,int a,out int value,int size);
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);
+ [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId();
+ [DllImport("user32.dll",SetLastError=true)] static extern IntPtr OpenInputDesktop(uint flags,bool inherit,uint access);
+ [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr h);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern bool GetUserObjectInformation(IntPtr h,int i,StringBuilder s,int len,out int needed);
+ public static long[] Windows(){var list=new List<long>();EnumWindows((h,l)=>{if(IsWindowVisible(h))list.Add(h.ToInt64());return true;},IntPtr.Zero);return list.ToArray();}
+ public static int Owner(IntPtr h){uint p;GetWindowThreadProcessId(h,out p);return (int)p;}
+ public static string Title(IntPtr h){var s=new StringBuilder(512);GetWindowText(h,s,s.Capacity);return s.ToString();}
+ public static string Class(IntPtr h){var s=new StringBuilder(256);GetClassName(h,s,s.Capacity);return s.ToString();}
+ public static bool Topmost(IntPtr h){return (GetWindowLong(h,-20)&8)!=0;}
+ public static bool Cloaked(IntPtr h){int v;return DwmGetWindowAttribute(h,14,out v,4)==0&&v!=0;}
+ public static string InputDesktop(){var h=OpenInputDesktop(0,false,1);if(h==IntPtr.Zero)return "unavailable";try{var s=new StringBuilder(256);int n;return GetUserObjectInformation(h,2,s,s.Capacity*2,out n)?s.ToString():"unknown";}finally{CloseDesktop(h);}}
+ public static void Click(int x,int y){SetCursorPos(x,y);mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);}
+}
+"@
+function Capture([string]$name) {
+  $bounds=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $bmp=New-Object System.Drawing.Bitmap($bounds.Width,$bounds.Height); $g=[System.Drawing.Graphics]::FromImage($bmp)
+  try {$g.CopyFromScreen($bounds.X,$bounds.Y,0,0,$bmp.Size);$bmp.Save((Join-Path $Evidence "$name.png"))} finally {$g.Dispose();$bmp.Dispose()}
+}
+function Describe([IntPtr]$h) {
+  $ownerId=[DesktopReadyNative]::Owner($h); $proc=Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+  $r=New-Object DesktopReadyNative+Rect; [void][DesktopReadyNative]::GetWindowRect($h,[ref]$r)
+  @{hwnd=$h.ToInt64();pid=$ownerId;name=$proc.ProcessName;session=$proc.SessionId;title=[DesktopReadyNative]::Title($h);class=[DesktopReadyNative]::Class($h);topmost=[DesktopReadyNative]::Topmost($h);cloaked=[DesktopReadyNative]::Cloaked($h);rect=@($r.Left,$r.Top,$r.Right,$r.Bottom)}
+}
+$root=[System.Windows.Automation.AutomationElement]::RootElement
+$scope=[System.Windows.Automation.TreeScope]::Children; $desc=[System.Windows.Automation.TreeScope]::Descendants; $all=[System.Windows.Automation.Condition]::TrueCondition
+function Element-Info($e) {try { @{name=$e.Current.Name;class=$e.Current.ClassName;pid=$e.Current.ProcessId;hwnd=$e.Current.NativeWindowHandle;type=$e.Current.ControlType.ProgrammaticName;patterns=@($e.GetSupportedPatterns()|ForEach-Object {$_.ProgrammaticName})} } catch { @{error=$_.Exception.GetType().Name} }}
+function Snapshot([string]$name) {
+  $bounds=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $center=New-Object DesktopReadyNative+Point([int]($bounds.X+$bounds.Width/2),[int]($bounds.Y+$bounds.Height/2))
+  $windows=@([DesktopReadyNative]::Windows()|ForEach-Object {Describe ([IntPtr]$_)})
+  $ui=@($root.FindAll($scope,$all)|ForEach-Object {Element-Info $_})
+  $result=@{time=(Get-Date).ToUniversalTime().ToString('o');session=(Get-Process -Id $PID).SessionId;console=[DesktopReadyNative]::WTSGetActiveConsoleSessionId();desktop=[DesktopReadyNative]::InputDesktop();foreground=(Describe ([DesktopReadyNative]::GetForegroundWindow()));center=(Describe ([DesktopReadyNative]::WindowFromPoint($center)));windows=$windows;uia=$ui}
+  $result|ConvertTo-Json -Depth 8|Set-Content -Encoding UTF8 (Join-Path $Evidence "$name.json")
+  Capture $name
+  Write-Host "$name session=$($result.session) console=$($result.console) desktop=$($result.desktop) foreground=$($result.foreground.name) center=$($result.center.name)"
+  return $result
+}
+function Assert-Session($s) {
+  if ($s.session -eq 0 -or $s.session -ne $s.console -or $s.desktop -ne 'Default' -or -not @($s.windows|Where-Object {$_.name -eq 'explorer' -and $_.session -eq $s.session}).Count) {throw 'Runner does not have the active ordinary desktop/session'}
+}
+function Owner-Root([IntPtr]$h) {if($h -eq [IntPtr]::Zero){return $h};[DesktopReadyNative]::GetAncestor($h,2)}
+function Privacy-Page($s) {
+  # Look through the desktop roots belonging to the visible First Sign-in UI,
+  # not just the HWND returned by GetForegroundWindow().
+  $known=@('WWAHost','UserOOBEBroker','CloudExperienceHostBroker','CloudExperienceHost')
+  $pids=@($s.windows | Where-Object {$_.name -in $known -and -not $_.cloaked}|ForEach-Object {$_.pid})
+  foreach ($e in $root.FindAll($scope,$all)) {
+    if ($e.Current.ProcessId -notin $pids -and $e.Current.Name -notmatch 'Choose privacy settings for your device') {continue}
+    $items=@($e)+@($e.FindAll($desc,$all))
+    if (@($items|Where-Object {$_.Current.Name -match 'Choose privacy settings for your device'}).Count) {return @{root=$e;items=$items}}
+  }
+  return $null
+}
+function Click-Visible($e,[IntPtr]$owner) {
+  $r=$e.Current.BoundingRectangle
+  if ($e.Current.IsOffscreen -or -not $e.Current.IsEnabled -or $r.Width -le 0 -or $r.Height -le 0) {throw 'Control is not visible/enabled'}
+  $x=[int]($r.X+$r.Width/2);$y=[int]($r.Y+$r.Height/2)
+  $hit=Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))
+  if ($hit -ne $owner -or (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $owner) {throw 'Refusing input: target not the foreground hit window'}
+  [DesktopReadyNative]::Click($x,$y)
+  Start-Sleep -Milliseconds 400
+}
+# The system's web-hosted wizard can expose no accessible child controls.
+# In that case use the installed OS OCR on the actual screen, not guessed
+# coordinates. Only act on a recognized privacy page and its visible controls.
+function Read-PrivacyScreen([string]$imagePath) {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $null=[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+  $null=[Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime]
+  $null=[Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+  $null=[Windows.Graphics.Imaging.SoftwareBitmap,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+  $null=[Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+  $null=[Windows.Media.Ocr.OcrResult,Windows.Foundation,ContentType=WindowsRuntime]
+  $asTask=[System.WindowsRuntimeSystemExtensions].GetMethods()|Where-Object {$_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'}|Select-Object -First 1
+  function Await-Result($operation,[Type]$type) {$t=$asTask.MakeGenericMethod($type).Invoke($null,@($operation));$t.Wait();return $t.Result}
+  $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+  if(-not $engine){throw 'Windows OCR language unavailable'}
+  $f=Await-Result ([Windows.Storage.StorageFile]::GetFileFromPathAsync($imagePath)) ([Windows.Storage.StorageFile]);$stream=Await-Result ($f.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+  try {$decoder=Await-Result ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder]);$bitmap=Await-Result ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap]);try {$r=Await-Result ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult]); return @{text=$r.Text;words=@($r.Lines|ForEach-Object {$_.Words})}} finally {$bitmap.Dispose()}} finally {$stream.Dispose()}
+}
+function Click-PrivacyPoint([int]$x,[int]$y,[IntPtr]$owner) {
+  $hit=Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))
+  if($hit -ne $owner -or (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $owner){throw 'Privacy click refuses non-foreground or obscured target'}
+  [DesktopReadyNative]::Click($x,$y);Start-Sleep -Milliseconds 650
+}
+function Complete-PrivacyPageByScreen($s,[int]$page) {
+  $owner=Owner-Root ([DesktopReadyNative]::GetForegroundWindow())
+  if($s.foreground.name -notin @('WWAHost','UserOOBEBroker','CloudExperienceHostBroker','CloudExperienceHost') -or $owner -eq [IntPtr]::Zero){throw 'Cannot safely identify the foreground privacy host'}
+  $name="privacy-ocr-$page";Capture $name;$path=Join-Path $Evidence "$name.png";$r=Read-PrivacyScreen $path
+  if($r.text -notmatch 'Choose privacy settings for your device'){throw 'Screenshot OCR did not recognize the exact system privacy page'}
+  $r.text|Set-Content -Encoding UTF8 (Join-Path $Evidence "$name.txt")
+  $yes=@($r.words|Where-Object {$_.Text -ceq 'Yes'})
+  $noBefore=@($r.words|Where-Object {$_.Text -ceq 'No'}).Count
+  foreach($word in $yes){
+    $b=$word.BoundingRect;$x=[int]($b.X-29);$y=[int]($b.Y+$b.Height/2)
+    # A genuine blue toggle immediately left of the visible Yes label.
+    $bmp=[System.Drawing.Bitmap]::FromFile($path);try{$color=$bmp.GetPixel($x,$y);if(-not ($color.B -gt 130 -and $color.R -lt 100 -and $color.B -gt ($color.G+25))){throw 'Yes label is not beside a recognized enabled privacy switch'}}finally{$bmp.Dispose()}
+    Click-PrivacyPoint $x $y $owner
+  }
+  Capture "$name-selected";$r=Read-PrivacyScreen (Join-Path $Evidence "$name-selected.png")
+  if($r.text -notmatch 'Choose privacy settings for your device' -or @($r.words|Where-Object {$_.Text -ceq 'Yes'}).Count -or @($r.words|Where-Object {$_.Text -ceq 'No'}).Count -lt ($noBefore+$yes.Count)){throw 'Could not confirm optional visible Yes switches are No'}
+  $action=@($r.words|Where-Object {$_.Text -cin @('Next','Accept')})
+  # Instructions mention Accept too; select only text in the visible bottom action row.
+  $action=@($action|Where-Object {$_.BoundingRect.Y -gt ([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height*0.75)})
+  if($action.Count -ne 1){throw 'Could not identify the unique visible privacy action'}
+  $b=$action[0].BoundingRect;$x=[int]($b.X+$b.Width/2);$y=[int]($b.Y+$b.Height/2)
+  Click-PrivacyPoint $x $y $owner
+  Write-Host "Normally clicked visible $($action[0].Text) after confirming screen and privacy switches with OS OCR"
+}
+function Complete-Privacy {
+  $s=Snapshot '01-before'; Assert-Session $s
+  $driver=@("${env:ProgramFiles(x86)}\Windows Application Driver\WinAppDriver.exe","$env:ProgramFiles\Windows Application Driver\WinAppDriver.exe") | Where-Object {Test-Path $_} | Select-Object -First 1
+  @{driver=$driver;version=$(if($driver){(Get-Item $driver).VersionInfo.FileVersion});developerMode=(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -ErrorAction SilentlyContinue).AllowDevelopmentWithoutDevLicense}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'driver.json')
+  for ($page=1;$page -le 6;$page++) {
+    $privacy=Privacy-Page $s
+    if (-not $privacy) {
+      if ($s.center.name -in @('WWAHost','UserOOBEBroker','CloudExperienceHostBroker','CloudExperienceHost')) {
+        # Pre-installed driver: read the actual Root UI tree as a second source.
+        if ($driver -and -not (Get-NetTCPConnection -LocalPort 4723 -State Listen -ErrorAction SilentlyContinue)) {
+          $dp=Start-Process $driver -ArgumentList '127.0.0.1','4723' -WindowStyle Hidden -PassThru
+          try {Start-Sleep -Seconds 3; $resp=Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:4723/session' -ContentType 'application/json' -Body '{"desiredCapabilities":{"app":"Root","platformName":"Windows","deviceName":"WindowsPC"}}' -TimeoutSec 8; $sid=$resp.sessionId;if(-not $sid){$sid=$resp.value.sessionId};if($sid){$xml=Invoke-RestMethod -Uri "http://127.0.0.1:4723/session/$sid/source" -TimeoutSec 8; $document=[xml]$xml.value; @($document.SelectNodes('//*[@Name]')|Where-Object {$_.Name -match 'Choose privacy settings|^Next$|^Accept$|^Yes$|^No$'}|ForEach-Object {@{name=$_.Name;class=$_.ClassName}})|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'privacy-root-controls.json');Invoke-RestMethod -Method Delete -Uri "http://127.0.0.1:4723/session/$sid" -TimeoutSec 5|Out-Null}} catch {Write-Host "WinAppDriver Root read: $($_.Exception.Message)"} finally {if(-not $dp.HasExited){$dp.CloseMainWindow()|Out-Null; if(-not $dp.WaitForExit(2000)){Stop-Process -Id $dp.Id -ErrorAction SilentlyContinue}}}
+        }
+        Complete-PrivacyPageByScreen $s $page; Start-Sleep -Seconds 4; $s=Snapshot "privacy-$page-after"; continue
+      }
+      break
+    }
+    $privacy.items|ForEach-Object {Element-Info $_}|ConvertTo-Json -Depth 6|Set-Content -Encoding UTF8 (Join-Path $Evidence "privacy-$page.json")
+    Capture "privacy-$page-before"
+    $owner=Owner-Root ([IntPtr]$privacy.root.Current.NativeWindowHandle)
+    if($owner -eq [IntPtr]::Zero){throw 'Privacy root has no normal window handle'}
+    $toggles=@($privacy.items | Where-Object {$_.Current.IsEnabled -and -not $_.Current.IsOffscreen -and @($_.GetSupportedPatterns()|Where-Object {$_.Id -eq [System.Windows.Automation.TogglePattern]::Pattern.Id}).Count})
+    if(-not $toggles.Count){Complete-PrivacyPageByScreen $s $page; Start-Sleep -Seconds 4; $s=Snapshot "privacy-$page-after"; continue}
+    foreach ($e in $toggles) {
+      $t=$e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+      if($t.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On){Click-Visible $e $owner}
+      if($t.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::Off){throw 'Unable to confirm optional setting off'}
+    }
+    $buttons=@($privacy.items|Where-Object {$_.Current.Name -in @('Next','Accept') -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled -and -not $_.Current.IsOffscreen})
+    if($buttons.Count -ne 1){throw 'Expected precisely one visible Next/Accept'}
+    $name=$buttons[0].Current.Name; Click-Visible $buttons[0] $owner;Write-Host "Normally selected $name in the visible privacy wizard"
+    Start-Sleep -Seconds 4; $s=Snapshot "privacy-$page-after"
+  }
+  Start-Sleep -Seconds 2; $s=Snapshot '02-after'; Assert-Session $s
+  if(Privacy-Page $s){throw 'Privacy wizard still visible'}
+  if($s.foreground.name -eq 'StartMenuExperienceHost'){[System.Windows.Forms.SendKeys]::SendWait('{ESC}');Start-Sleep -Seconds 2;$s=Snapshot '03-start-dismissed'}
+}
+function Test-Probe {
+  $token=[Guid]::NewGuid().ToString('N').Substring(0,12);$shortcut=Join-Path $Evidence 'desktop-probe.lnk'
+  $w=New-Object -ComObject WScript.Shell;$l=$w.CreateShortcut($shortcut);$l.TargetPath="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe";$l.Arguments='-NoProfile -STA -WindowStyle Hidden -File "'+$PSCommandPath+'" -ProbeChild -Evidence "'+$Evidence+'" -Nonce '+$token;$l.Save()
+  Start-Process explorer.exe -ArgumentList ('"'+$shortcut+'"')
+  $title="UseGoodAI Desktop Probe $token";$p=$null
+  for($i=0;$i -lt 30;$i++){Start-Sleep -Seconds 1;$p=Get-Process|Where-Object {$_.MainWindowTitle -eq $title}|Select-Object -First 1;if($p){break}}
+  if(-not $p){throw 'Normal launcher did not open readiness probe'}
+  try {
+    if($p.SessionId -ne (Get-Process -Id $PID).SessionId){throw 'Probe opened in a different session'}
+    $h=$p.MainWindowHandle;$win=[System.Windows.Automation.AutomationElement]::FromHandle($h)
+    $s=Snapshot '04-probe-before';Assert-Session $s
+    $button=@($win.FindAll($desc,$all)|Where-Object {$_.Current.Name -eq 'Probe click'})|Select-Object -First 1
+    if(-not $button){throw 'Probe button not readable'}
+    Click-Visible $button $h
+    $edit=@($win.FindAll($desc,$all)|Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit})|Select-Object -First 1
+    if(-not $edit){throw 'Probe input not readable'}
+    Click-Visible $edit $h
+    if([System.Windows.Automation.AutomationElement]::FocusedElement.Current.ProcessId -ne $p.Id){throw 'Probe did not get keyboard focus'}
+    if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Probe lost foreground before input'}
+    [System.Windows.Forms.SendKeys]::SendWait($token);Start-Sleep -Seconds 1
+    $r=Get-Content (Join-Path $Evidence 'probe-result.json') -Raw|ConvertFrom-Json
+    if(-not $r.clicked -or $r.text -cne $token -or $r.mouseXY.Count -ne 2){throw 'Actual mouse and keyboard events were not received'}
+    $s=Snapshot '05-probe-after';if($s.foreground.pid -ne $p.Id){throw 'Probe lost foreground before evidence'}
+    @{ready=$true;probe=$token;session=$p.SessionId;mouse=$r.mouseXY;textMatch=$true;foreground=$s.foreground.pid}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'readiness.json')
+    Write-Host 'Normal Explorer desktop probe received actual mouse and keyboard events'
+  } finally {if(-not $p.HasExited){$p.CloseMainWindow()|Out-Null}}
+}
+if ($Library) {return}
+try {Complete-Privacy; Test-Probe} catch {Capture 'failed';@{ready=$false;error=$_.Exception.Message}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'readiness.json');throw}
