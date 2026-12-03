@@ -30,6 +30,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: Windows 真实交互桌面就绪检查
+        shell: powershell
+        run: ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/helper-start/desktop-readiness"
       - name: 按客户电脑的样子打开线上版与候选版
         shell: powershell
         run: .\usegoodai-codex-installer\quick-connect\tools\windows_start_check.ps1 -Candidate docs\public\download\usegoodai-quick-connect-windows-x64.exe -Report "$env:RUNNER_TEMP\helper-start\report.json"

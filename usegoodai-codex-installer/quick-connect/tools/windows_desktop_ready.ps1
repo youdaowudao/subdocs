@@ -15,7 +15,7 @@ if ($ProbeChild) {
   $edit=New-Object System.Windows.Forms.TextBox; $edit.SetBounds(20,140,490,35)
   $status=New-Object System.Windows.Forms.Label; $status.SetBounds(20,188,500,35); $status.Text='Waiting for input'
   $script:click=$false; $script:mouseXY=@()
-  function Write-Result { @{pid=$PID;clicked=$script:click;mouseXY=$script:mouseXY;text=$edit.Text} | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 (Join-Path $Evidence 'probe-result.json') }
+  function Write-Result { $point=$edit.PointToScreen(([System.Drawing.Point]::new([int]($edit.Width/2),[int]($edit.Height/2)))); @{pid=$PID;clicked=$script:click;mouseXY=$script:mouseXY;text=$edit.Text;editCenter=@($point.X,$point.Y);editFocused=$edit.Focused} | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 (Join-Path $Evidence 'probe-result.json') }
   $button.Add_MouseDown({param($sender,$e) $script:click=$true; $script:mouseXY=@($e.X,$e.Y); $status.Text='Mouse event received'; $edit.Focus() | Out-Null; Write-Result})
   $edit.Add_TextChanged({Write-Result})
   $form.Controls.AddRange(@($label,$button,$edit,$status)); $form.Add_Shown({Write-Result})
@@ -248,14 +248,18 @@ function Test-Probe {
     $button=@($win.FindAll($desc,$all)|Where-Object {$_.Current.Name -eq 'Probe click'})|Select-Object -First 1
     if(-not $button){throw 'Probe button not readable'}
     Click-Visible $button $h
-    $edit=@($win.FindAll($desc,$all)|Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit})|Select-Object -First 1
-    if(-not $edit){throw 'Probe input not readable'}
-    Click-Visible $edit $h
-    if([System.Windows.Automation.AutomationElement]::FocusedElement.Current.ProcessId -ne $p.Id){throw 'Probe did not get keyboard focus'}
+    $clicked=Get-Content (Join-Path $Evidence 'probe-result.json') -Raw|ConvertFrom-Json
+    if(-not $clicked.clicked -or $clicked.pid -ne $p.Id -or $clicked.editCenter.Count -ne 2){throw 'Actual mouse event not confirmed'}
+    # This is our own test form: the child reports its real edit control center.
+    # Still require a matching OS hit before clicking and the focused control's
+    # actual TextChanged event with the unique marker afterwards.
+    $x=[int]$clicked.editCenter[0];$y=[int]$clicked.editCenter[1]
+    if((Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))) -ne $h -or (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Probe edit is not in its actual visible foreground window'}
+    [DesktopReadyNative]::Click($x,$y);Start-Sleep -Milliseconds 300
     if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Probe lost foreground before input'}
     [System.Windows.Forms.SendKeys]::SendWait($token);Start-Sleep -Seconds 1
     $r=Get-Content (Join-Path $Evidence 'probe-result.json') -Raw|ConvertFrom-Json
-    if(-not $r.clicked -or $r.text -cne $token -or $r.mouseXY.Count -ne 2){throw 'Actual mouse and keyboard events were not received'}
+    if(-not $r.clicked -or $r.text -cne $token -or $r.mouseXY.Count -ne 2 -or -not $r.editFocused){throw 'Actual mouse and keyboard events were not received'}
     $s=Snapshot '05-probe-after';if($s.foreground.pid -ne $p.Id){throw 'Probe lost foreground before evidence'}
     @{ready=$true;probe=$token;session=$p.SessionId;mouse=$r.mouseXY;textMatch=$true;foreground=$s.foreground.pid}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'readiness.json')
     Write-Host 'Normal Explorer desktop probe received actual mouse and keyboard events'

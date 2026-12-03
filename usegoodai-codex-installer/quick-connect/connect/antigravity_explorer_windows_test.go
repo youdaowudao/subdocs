@@ -141,8 +141,8 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 			for pass := 1; pass <= 2; pass++ {
 				// App launch, with no process-level environment injection. The test
 				// does not count a process or an inaccessible GUI window as success.
-				marker := fmt.Sprintf("%d", time.Now().UnixNano())
-				prompt, appReply := "test-"+marker, reply+"_"+marker
+				marker := fmt.Sprintf("%08d", time.Now().UnixNano()%100000000)
+				prompt, appReply := "test-"+marker, "UseGoodAI reply "+marker
 				mu.Lock()
 				expectedPrompt, expectedReply, matchedPrompt = prompt, appReply, false
 				mu.Unlock()

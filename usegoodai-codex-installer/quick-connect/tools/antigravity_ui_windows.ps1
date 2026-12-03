@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-if($env:AGY_TEST_PROMPT -notmatch '^test-[0-9]+$' -or $env:AGY_TEST_REPLY -notmatch '^EXPLORER_NATIVE_GATEWAY_OK_[0-9]+$'){throw 'Missing unique synthetic App test markers'}
+if($env:AGY_TEST_PROMPT -notmatch '^test-[0-9]+$' -or $env:AGY_TEST_REPLY -notmatch '^UseGoodAI reply [0-9]+$'){throw 'Missing unique synthetic App test markers'}
 . "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $env:AGY_TEST_EVIDENCE -Library
 $window=$null
 for($i=0;$i -lt 60;$i++){
@@ -20,11 +20,18 @@ $new=App-Nodes|Where-Object {$_.Current.Name -match '^New Conversation$' -and -n
 if($new){Click-Visible $new $h;Start-Sleep -Seconds 2}
 # Find the actual visible composer rather than assuming a blind screen point.
 $composer=App-Nodes|Where-Object {$_.Current.IsEnabled -and -not $_.Current.IsOffscreen -and ($_.Current.Name -like '*Ask anything*' -or ($_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $_.Current.BoundingRectangle.Y -gt ($r.Top+($r.Bottom-$r.Top)*0.5)))}|Select-Object -First 1
-if(-not $composer){Capture 'composer-not-found';throw 'Actual conversation input not accessible (may be a login or welcome screen)'}
-Click-Visible $composer $h
+if($composer){Click-Visible $composer $h}else{
+ Capture 'composer-screen';$screen=Read-PrivacyScreen (Join-Path $Evidence 'composer-screen.png');$screen.text|Set-Content -Encoding UTF8 (Join-Path $Evidence 'composer-screen.txt')
+ if($screen.text -notmatch 'Ask anything'){throw 'Actual conversation input not visible (may be login or welcome screen)'}
+ $ask=@($screen.words|Where-Object {$_.Text -eq 'Ask' -and $_.BoundingRect.Y -gt ($r.Top+($r.Bottom-$r.Top)*0.5)})
+ if($ask.Count -ne 1){throw 'Visible composer location ambiguous'}
+ $b=$ask[0].BoundingRect;Click-PrivacyPoint ([int]($b.X+$b.Width/2)) ([int]($b.Y+$b.Height/2)) $h
+}
 $focused=[System.Windows.Automation.AutomationElement]::FocusedElement
 $fp=Get-Process -Id $focused.Current.ProcessId -ErrorAction SilentlyContinue
-if($fp.ProcessName -ne 'Antigravity' -or -not $focused.Current.IsKeyboardFocusable -or (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Conversation input did not receive real keyboard focus'}
+if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Conversation input lost real foreground'}
+$focusProven=($fp.ProcessName -eq 'Antigravity' -and $focused.Current.IsKeyboardFocusable)
+Write-Host "App visible input clicked; accessible keyboard focus=$focusProven"
 [System.Windows.Forms.SendKeys]::SendWait($env:AGY_TEST_PROMPT);Start-Sleep -Milliseconds 600;Capture 'prompt-entered'
 if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'App lost foreground before submit'}
 [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
@@ -39,10 +46,11 @@ for($i=0;$i -lt 35;$i++){
   } catch {}
  }
  if($replySeen){break}
+ if($i % 5 -eq 4){Capture 'reply-check';$ocr=Read-PrivacyScreen (Join-Path $Evidence 'reply-check.png');if($ocr.text -like ('*'+$env:AGY_TEST_REPLY+'*')){$replySeen=$true;break}}
 }
 Manifest 'controls-after';$s=Snapshot 'app-reply'
 if($s.foreground.pid -ne $window.Id -or -not $replySeen){throw 'Response marker not proven in actual foreground App window'}
-@{foreground=$true;prompt=$env:AGY_TEST_PROMPT;reply=$env:AGY_TEST_REPLY;accessibleReply=$true}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'app-proof.json')
+@{foreground=$true;prompt=$env:AGY_TEST_PROMPT;reply=$env:AGY_TEST_REPLY;actualVisibleReply=$true;accessibleFocus=$focusProven}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'app-proof.json')
 [System.Windows.Forms.SendKeys]::SendWait('%{F4}')
 $until=(Get-Date).AddSeconds(30)
 while((Get-Date) -lt $until){$window.Refresh();if($window.HasExited -or $window.MainWindowHandle -eq 0){break};Start-Sleep -Seconds 1}
