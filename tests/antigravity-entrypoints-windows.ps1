@@ -14,11 +14,28 @@ function Wait-Condition([scriptblock]$check,[string]$description,[int]$seconds=5
 function Current-Helper {Get-Process -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq $exePath -and $_.MainWindowHandle -ne [IntPtr]::Zero}|Select-Object -First 1}
 function Nodes { $p=Current-Helper;if($p){$w=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle);@($w.FindAll($desc,$all))} }
 function Wait-Name([string]$name){Wait-Condition {Nodes|Where-Object {$_.Current.Name -ceq $name}|Select-Object -First 1} $name}
-function Real-Click($element,[string]$label){
+function Scroll-Helper([int]$delta,[string]$label){
  $p=Current-Helper;Assert-VisibleTarget $p.MainWindowHandle $label
- if($element.Current.IsOffscreen){$scroll=$null;if($element.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView();Start-Sleep -Milliseconds 400}}
+ $r=New-Object DesktopReadyNative+Rect;[void][DesktopReadyNative]::GetWindowRect($p.MainWindowHandle,[ref]$r)
+ $x=[int](($r.Left+$r.Right)/2);$y=[int](($r.Top+$r.Bottom)/2)
+ if((Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))) -ne $p.MainWindowHandle){throw 'Scroll target obscured'}
+ [void][DesktopReadyNative]::SetCursorPos($x,$y)
+ $data=[BitConverter]::ToUInt32([BitConverter]::GetBytes($delta),0)
+ [DesktopReadyNative]::mouse_event(0x800,0,0,$data,[UIntPtr]::Zero)
+ Start-Sleep -Milliseconds 650
+}
+function Real-Click($element,[string]$label){
+ $name=$element.Current.Name
+ if($name -eq '恢复接入前设置'){
+   # WebView accessibility can expose the button even while the scrolling
+   # page clips it. Move the actual visible page down before hit testing.
+   Scroll-Helper -960 "$label-scroll"
+   $element=Wait-Name $name
+ }
+ $p=Current-Helper;Assert-VisibleTarget $p.MainWindowHandle $label
  Click-Visible $element $p.MainWindowHandle
 }
+
 function Assert-Registry([string]$fixture,[string]$key){
  $actual=@($names|ForEach-Object {[Environment]::GetEnvironmentVariable($_,'User')}); $expected=@('http://127.0.0.1:19481',$key,'genai','gemini-3.8-flash')
  for($i=0;$i -lt $names.Count;$i++){if($actual[$i] -cne $expected[$i]){throw "Registry mismatch: $fixture $($names[$i])"}}
@@ -50,13 +67,13 @@ try {
  Real-Click (Wait-Name '一键连接 Antigravity') 'connect-click'
  Wait-Name '已保存 UseGoodAI 配置' | Out-Null
  Assert-Registry 'ui' 'sk-fake-ui-entry';Screen-Helper 'ui-connected'
- Real-Click (Wait-Name '恢复接入前设置') 'restore-click';Wait-Name '还没连接' | Out-Null;Assert-Restored 'ui';Screen-Helper 'ui-restored'
+ Real-Click (Wait-Name '恢复接入前设置') 'restore-click';Wait-Name '还没连接' | Out-Null;Assert-Restored 'ui';Scroll-Helper 960 'ui-restored-scroll';Screen-Helper 'ui-restored'
  # Genuine Windows custom protocol entry; ensure it is our disposable test helper.
  $registration=(Get-Item 'HKCU:\Software\Classes\usegoodai\shell\open\command').GetValue('')
  if($registration -notlike ('*'+$exePath+'*')){throw 'Unexpected protocol registration'}
  Start-Process 'usegoodai://import?v=2&app=antigravity&key=sk-fake-web-entry&name=Actions'
  Wait-Name '已保存 UseGoodAI 配置' | Out-Null
- Assert-Registry 'web' 'sk-fake-web-entry';Screen-Helper 'web-connected'
+ Assert-Registry 'web' 'sk-fake-web-entry';Scroll-Helper 960 'web-connected-scroll';Screen-Helper 'web-connected'
  Real-Click (Wait-Name '恢复接入前设置') 'web-restore-click';Wait-Name '还没连接' | Out-Null;Assert-Restored 'web'
  Stop-TestHelper
  Command-Entry 'connect' 'sk-fake-command-entry';Assert-Registry 'command' 'sk-fake-command-entry'
