@@ -58,7 +58,11 @@ function Command-Entry([string]$action,[string]$key=''){
  $p=[System.Diagnostics.Process]::Start($info)
  try{
   $outTask=$p.StandardOutput.ReadToEndAsync();$errTask=$p.StandardError.ReadToEndAsync()
-  $p.StandardInput.WriteLine($key);$p.StandardInput.Close()
+  # Write the exact ASCII fixture without a PowerShell/.NET console
+  # encoding preamble, just like the earlier redirected ASCII file.
+  $bytes=[System.Text.Encoding]::ASCII.GetBytes($key+"`r`n")
+  $p.StandardInput.BaseStream.Write($bytes,0,$bytes.Length)
+  $p.StandardInput.BaseStream.Flush();$p.StandardInput.BaseStream.Close()
   if(-not $p.WaitForExit(30000)){$p.Kill();throw 'Command did not exit'}
   $outTask.Result|Set-Content -Encoding utf8 $stdout
   $errTask.Result|Set-Content -Encoding utf8 $stderr
