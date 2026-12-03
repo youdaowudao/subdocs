@@ -131,14 +131,14 @@ function Dismiss-WebViewError {
     if($fg.title -ne "We couldn't create the data directory"){break}
     $h=[IntPtr]$fg.hwnd;$dialog=[System.Windows.Automation.AutomationElement]::FromHandle($h)
     $n=@($dialog.FindAll($desc,$all));$labels=($n|ForEach-Object {$_.Current.Name}) -join ' '
-    if($labels -notmatch 'Microsoft Edge' -or $labels -notmatch 'UseGoodAI'){throw 'Unexpected WebView error dialog'}
+    if($labels -notmatch 'Microsoft Edge' -or $labels -notmatch 'UseGoodAI'){Capture 'webview-error-diagnostic';$ocr=Read-PrivacyScreen (Join-Path $Shots 'webview-error-diagnostic.png');if($ocr.text -notmatch 'Microsoft Edge' -or $ocr.text -notmatch 'UseGoodAI'){throw 'Unexpected WebView error dialog'}}
     $ok=$n|Where-Object {$_.Current.Name -eq 'OK' -and -not $_.Current.IsOffscreen}|Select-Object -First 1
     if(-not $ok){throw 'Expected visible WebView OK not found'}
     Click-Visible $ok $h;Start-Sleep -Seconds 1
   }
 }
 function Save-Screen([string]$Name,[IntPtr]$Target=[IntPtr]::Zero) {
-  if($Target -ne [IntPtr]::Zero){Assert-VisibleTarget $Target $Name; Start-Sleep -Milliseconds 450}
+  if($Target -ne [IntPtr]::Zero){if($Name -eq '4-no-webview-candidate'){Assert-VisibleTarget $Target $Name {Dismiss-WebViewError}}else{Assert-VisibleTarget $Target $Name}; Start-Sleep -Milliseconds 450}
   try {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -304,7 +304,7 @@ try {
     if ($item.Name -eq 'candidate' -and $dialog) {
       # 点「确定」：应打开改用的命令窗口（网站的 PowerShell 接入脚本）。
       $before = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | ForEach-Object { $_.ProcessId })
-      Assert-VisibleTarget $dialog.Hwnd 'fallback-actual-dialog'
+      Assert-VisibleTarget $dialog.Hwnd 'fallback-actual-dialog' {Dismiss-WebViewError}
       $okHandle=[StartNative]::GetDlgItem($dialog.Hwnd,1)
       if($okHandle -eq [IntPtr]::Zero){throw 'Fallback dialog has no OK control'}
       $ok=[System.Windows.Automation.AutomationElement]::FromHandle($okHandle)

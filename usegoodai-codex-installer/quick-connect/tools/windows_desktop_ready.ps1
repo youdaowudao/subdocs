@@ -215,7 +215,7 @@ function Complete-Transient($s) {
       [System.Windows.Forms.SendKeys]::SendWait('{ESC}');Start-Sleep -Seconds 1
     } elseif($name -in @('wsl','WindowsTerminal','OpenConsole') -and $s.foreground.title -match 'wsl\.exe') {
       Capture "wsl-prompt-$i";$r=Read-PrivacyScreen (Join-Path $Evidence "wsl-prompt-$i.png")
-      if($r.text -match 'Press ESC or CTRL-C to cancel' -and (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h){[System.Windows.Forms.SendKeys]::SendWait('{ESC}');Start-Sleep -Seconds 2}else{Start-Sleep -Seconds 7}
+      if($r.text -match 'Windows Subsystem for Linux' -and $r.text -match 'cancel' -and (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h){[System.Windows.Forms.SendKeys]::SendWait('{ESC}');Start-Sleep -Seconds 1;if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h){[System.Windows.Forms.SendKeys]::SendWait('%{F4}');Start-Sleep -Seconds 1}}else{Start-Sleep -Seconds 3}
     } elseif($name -eq 'SystemPropertiesPerformance' -and $s.foreground.title -in @('System Properties','Performance Options')) {
       $dialog=[System.Windows.Automation.AutomationElement]::FromHandle($h)
       $cancel=@($dialog.FindAll($desc,$all)|Where-Object {$_.Current.Name -eq 'Cancel' -and $_.Current.IsEnabled -and -not $_.Current.IsOffscreen})
@@ -234,12 +234,13 @@ function Activate-VisibleWindow([IntPtr]$h) {
   [DesktopReadyNative]::Click($x,$y);Start-Sleep -Milliseconds 500
   if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Visible target did not receive ordinary activation'}
 }
-function Assert-VisibleTarget([IntPtr]$h,[string]$name) {
+function Assert-VisibleTarget([IntPtr]$h,[string]$name,[scriptblock]$BeforeAttempt=$null) {
   # Recheck the actual frontmost and hit-tested window throughout the job;
   # a later WSL/Start notification cannot be accepted as product evidence.
   for($i=0;$i -lt 25;$i++){
     $fg=Describe ([DesktopReadyNative]::GetForegroundWindow())
     if($fg.name -in @('SearchHost','StartMenuExperienceHost','wsl','WindowsTerminal','OpenConsole','SystemPropertiesPerformance') -and $fg.hwnd -ne $h.ToInt64()) {Complete-Transient @{foreground=$fg}}
+    if($BeforeAttempt){ & $BeforeAttempt }
     try {
       Activate-VisibleWindow $h
       $r=New-Object DesktopReadyNative+Rect;[void][DesktopReadyNative]::GetWindowRect($h,[ref]$r)
