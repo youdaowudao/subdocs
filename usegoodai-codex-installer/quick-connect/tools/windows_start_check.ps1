@@ -313,13 +313,33 @@ try {
       $fallback = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $before -notcontains $_.ProcessId -and $_.CommandLine -like '*install/codex.ps1*' })
       $entry.fallback_started = ($fallback.Count -gt 0)
       $visibleFallback=$false
+      $fallbackIds=@($fallback|ForEach-Object {[int]$_.ProcessId})
       for($i=0;$i -lt 20;$i++){
-        $fg=Describe ([DesktopReadyNative]::GetForegroundWindow())
-        if($fg.title -match 'wsl\.exe'){Complete-Transient @{foreground=$fg};continue}
+        $state=Snapshot "fallback-search-$i";$fg=$state.foreground
+        if($fg.title -match 'wsl\.exe'){Complete-Transient $state;continue}
+        # The newly started PowerShell may be hosted by Windows Terminal,
+        # and the runner's own console can remain in front after WSL closes.
+        # Identify specific visible candidates by the verified new process or
+        # a PowerShell-labelled terminal, then use normal desktop activation.
+        $targets=@($state.windows|Where-Object {-not $_.cloaked -and $_.title -and ($_.pid -in $fallbackIds -or ($_.name -in @('WindowsTerminal','OpenConsole','conhost') -and $_.title -match 'PowerShell|powershell\.exe')) -and $_.title -notmatch 'wsl\.exe'})
+        foreach($target in $targets){
+          $h=[IntPtr]$target.hwnd
+          try {Activate-VisibleWindow $h} catch {
+            # Normal Windows AppActivate is subject to the OS focus rules;
+            # never treat it as proof unless actual foreground/hit test agrees.
+            $activation=New-Object -ComObject WScript.Shell;[void]$activation.AppActivate([int]$target.pid);Start-Sleep -Milliseconds 400
+          }
+          if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){continue}
+          Capture 'fallback-check';$ocr=Read-PrivacyScreen (Join-Path $Shots 'fallback-check.png')
+          if($ocr.text -match 'UseGoodAI|Codex|API Key'){Save-Screen '4-fallback-window' $h;$visibleFallback=$true;break}
+        }
+        if($visibleFallback){break}
+        # The current foreground may itself be the newly opened terminal.
         if($fg.name -in @('powershell','WindowsTerminal','OpenConsole','conhost') -and $fg.title -notmatch 'wsl\.exe'){
           Capture 'fallback-check';$ocr=Read-PrivacyScreen (Join-Path $Shots 'fallback-check.png')
-          if($ocr.text -match 'UseGoodAI|Codex'){Save-Screen '4-fallback-window' ([IntPtr]$fg.hwnd);$visibleFallback=$true;break}
-        };Start-Sleep -Seconds 2
+          if($ocr.text -match 'UseGoodAI|Codex|API Key'){Save-Screen '4-fallback-window' ([IntPtr]$fg.hwnd);$visibleFallback=$true;break}
+        }
+        Start-Sleep -Seconds 2
       }
       $entry.fallback_visible=$visibleFallback
       if(-not $visibleFallback){Problem 'Fallback command window exists but visible screenshot was not verified'}
