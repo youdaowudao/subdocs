@@ -32,7 +32,7 @@ App 和 CLI 共用这份设置，接一次两个都能用。
 
 ### Mac
 
-支持 Antigravity App 2.37.0 及以上、CLI 1.5.22 及以上。App 和 CLI 共用当前用户的配置，接一次两个都能用。
+已实测 Antigravity App 2.37.0、CLI 1.5.22。低于这两个版本先升级。App 和 CLI 共用当前用户的配置，接一次两个都能用。
 
 1. 彻底退出 App（Cmd-Q）及正在运行的 agy。
 2. 打开 [Mac 接入助手](/download/usegoodai-quick-connect-mac-arm64.zip)，首次打开到「系统设置 → 隐私与安全性」点「仍要打开」。选择 **Antigravity** → **1. 接入/换 Key**，按提示输入密钥；也可在网站 API 密钥页点一键导入。

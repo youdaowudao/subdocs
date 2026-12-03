@@ -7,16 +7,16 @@
 
 技术选型：Go 1.25 + Wails v2（WebView2）。不需要管理员权限；系统缺少 WebView2 时弹出中文提示并打开微软下载页。
 
-## Mac 1.1.19 / Shell 1.0.6（2026-12-03，开发候选，未正式发布）
+## Mac 1.1.19 / Shell 1.0.6（2026-12-03，验收候选，未正式发布）
 
 - 修复 Mac 系统 Bash 3.2 在中文标点前解析未加花括号变量造成的错误提示截断；实际签名成品的假 Key 拒绝测试发现 HTTP 状态码和外来网关字段名显示不完整。原生用户配置接入、两次普通 App 启动/对话、CLI、网站链接、换 Key 和恢复的产品逻辑不变。
-- 本次重新构建并验证新版本签名成品，旧 1.1.18 是未发布测试候选。Windows 1.2.6 冻结，Linux 的原接入方式保持。
+- 本次重新构建新版本签名成品。Mac Apple 芯片官方 App 2.37.0、CLI 1.5.22 的正常入口、网站和终端共享配置、换 Key、恢复实测以及冻结成品命令/网页拒绝假 Key 均通过。旧 1.1.18 是未发布测试候选。Windows 1.2.6 冻结，Linux 的原接入方式保持。详见[Mac 验收记录](../test-records/20261203-antigravity-mac.md)。
 
 ## Mac 1.1.18 / Shell 1.0.5（2026-12-03，开发候选，未正式发布）
 
 - 修复 Mac App 从程序坞 / Finder 正常启动仍显示 Google 登录的问题。新版原生用户文件 `~/.gemini/config/config.json` 已在官方 App 2.37.0/CLI 1.5.22 合成网关实验中证实可读；官方尚未明确文档化这个 gateway 路径。此次 Mac 助手菜单、网站导入、命令与站点 Shell 共用同一份实现，一次接入 App 和 CLI。
 - 保留其他用户设置，仅写网关与所需模型字段，记录受管指纹和恢复所需模型原值；拒绝外部网关、管理员配置及冲突环境。原受管旧档在成功迁移后去除，不改应用签名或全局会话环境，不新增常驻程序。接入前退出 App 和 agy，真实 Key 不作命令参数，用户配置 600。
-- Windows 1.2.6 冻结，Linux Shell 的现有接入行为不变；Linux 最新 App 是否支持同一原生文件另行实测。候选本地 Go 和 Linux Shell 六项回归、[Mac 构建和打包](https://github.com/youdaowudao/subdocs/actions/runs/47077271386)通过。Mac App 两次普通入口及新 Terminal CLI 已得到实际回复（合成网关），换 Key 与恢复补验尚未完成。Linux 新文件路径的 App 两次 GIO 普通启动、CLI 对话和恢复实测已通过（[Linux 研究](https://github.com/youdaowudao/subdocs/actions/runs/47081222726)，Ubuntu 24.04 虚拟 X11），暂不改变 Linux 交付行为。真实中转鉴权、计费、重启、第二 GUI 账户、Intel 未验证。
+- Windows 1.2.6 冻结，Linux Shell 的现有接入行为不变；Linux 最新 App 是否支持同一原生文件另行实测。候选本地 Go 和 Linux Shell 六项回归、[Mac 构建和打包](https://github.com/youdaowudao/subdocs/actions/runs/47077271386)通过。Mac App 两次普通入口、新 Terminal CLI、换 Key、恢复及网站入口实测得到正确结果（合成网关）。后续干净 Mac 精确成品测试发现 Bash 3.2 错误提示截断，1.1.19 修复后取代此未发布候选。Linux 新文件路径的 App 两次 GIO 普通启动、CLI 对话和恢复实测已通过（[Linux 研究](https://github.com/youdaowudao/subdocs/actions/runs/47081222726)，Ubuntu 24.04 虚拟 X11），暂不改变 Linux 交付行为。真实中转鉴权、计费、重启、第二 GUI 账户、Intel 未验证。
 
 ## Windows 1.2.6（2026-12-03，候选，未正式发布）
 
