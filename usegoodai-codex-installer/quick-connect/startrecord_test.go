@@ -88,13 +88,13 @@ func TestStartRecordKeepsGoCrashes(t *testing.T) {
 		record := openStartRecord(directory, false)
 		record.crashOutput()
 		record.stage("窗口已建立", "")
-		done := make(chan struct{})
 		go func() {
-			defer close(done)
 			panic("测试用崩溃")
 		}()
-		<-done
-		return
+		// Keep the child alive until the unrecovered panic terminates it.
+		// Closing a channel in the panicking goroutine would let the test
+		// process exit successfully before Go writes its crash output.
+		select {}
 	}
 	directory := t.TempDir()
 	child := exec.Command(os.Args[0], "-test.run=^TestStartRecordKeepsGoCrashes$")
