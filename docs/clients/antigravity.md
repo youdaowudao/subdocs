@@ -46,40 +46,18 @@ curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash
 
 ### Linux
 
-App 和 CLI 各接一次，只装了哪个就接哪个。
+已实测 App 2.37.0、CLI 1.5.22 所用的原生配置。低于这两个版本先升级；本机需已有 Python 3。App 和 CLI 接一次即可。
 
-<details>
-<summary>接入 App 桌面版</summary>
-
-1. 彻底退出 App。
-2. 打开终端，粘贴运行，按提示粘贴密钥：
+1. 完全退出 Antigravity App 和正在运行的 agy。
+2. 打开终端，运行下面命令，按提示输入密钥：
 
 ```bash
 curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash
 ```
 
-3. 接好后 App 自动打开。提示找不到 App 时，粘贴 App 解压后的文件夹路径，只需填一次。
+找不到 App 时，输入官方 App 解压后的文件夹路径。
 
-以后用这条命令打开 App：
-
-```bash
-curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash -s -- open
-```
-
-</details>
-
-<details>
-<summary>接入 CLI 终端版</summary>
-
-1. 打开终端，粘贴运行，按提示粘贴密钥：
-
-```bash
-curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash -s -- cli
-```
-
-2. 重开终端，运行 `agy`。
-
-</details>
+3. 从原桌面菜单或解压文件夹正常打开 App；CLI 关闭整个终端程序再打开，运行 `agy`。
 
 ## 4. 发送测试消息
 
@@ -88,7 +66,7 @@ curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash -s -- cli
 <details>
 <summary>改了哪些设置</summary>
 
-Windows 改当前用户注册表环境变量；Mac 改当前用户的 `~/.gemini/config/config.json`；Linux 改接入配置和终端启动配置。不需要管理员权限。Mac 密钥保存在权限为 600 的用户配置文件中。
+Windows 改当前用户注册表环境变量；Mac 和 Linux 改当前用户的 `~/.gemini/config/config.json`。不需要管理员权限。Mac 和 Linux 的密钥保存在权限为 600 的用户配置文件中。
 
 </details>
 
@@ -97,16 +75,13 @@ Windows 改当前用户注册表环境变量；Mac 改当前用户的 `~/.gemini
 
 Windows：在助手的 Antigravity 页面点 **恢复接入前设置**。
 
-Mac：退出 App 和 agy，双击助手选 **Antigravity** → **3. 恢复官方登录**，App 和 CLI 同时恢复；也可运行下方恢复 App 命令。
-
-Linux：在终端运行对应命令：
+Mac / Linux：退出 App 和 agy，在终端运行：
 
 ```bash
-# 恢复 App
 curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash -s -- restore
-# 恢复 CLI
-curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash -s -- cli-restore
 ```
+
+App 和 CLI 同时恢复。Mac 也可双击助手选 **Antigravity** → **3. 恢复官方登录**。
 
 重新打开 App 或终端，就回到原来的登录方式。
 

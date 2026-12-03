@@ -3,7 +3,7 @@
 # Parse the complete downloaded script before executing any early-return action.
 main() {
 set -euo pipefail
-VERSION="1.0.6"
+VERSION="1.0.7"
 BASE_URL="https://api.usegoodai.com"
 system="$(uname -s)"
 case "$system" in
@@ -17,31 +17,6 @@ cli_fish="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/usegoodai-antigravity-cl
 cli_marker='# UseGoodAI Antigravity CLI'
 cli_hook="$(printf '[ ! -r %q ] || . %q %s' "$cli_env" "$cli_env" "$cli_marker")"
 
-managed_cli_file() {
-  [[ -f "$1" ]] && [[ "$(head -n 1 "$1")" = "$cli_marker" ]]
-}
-
-remove_cli_hook() {
-  local rc="$1" temp
-  [[ -f "$rc" ]] && grep -Fxq -- "$cli_hook" "$rc" || return 0
-  temp="$(mktemp "${TMPDIR:-/tmp}/usegoodai-agy-rc.XXXXXX")" || return 1
-  # Keep every user line, removing only the exact source line we added.
-  grep -Fxv -- "$cli_hook" "$rc" > "$temp" || [[ $? -eq 1 ]] || { rm -- "$temp"; return 1; }
-  if ! cat "$temp" > "$rc"; then rm -- "$temp"; return 1; fi
-  rm -- "$temp"
-}
-
-restore_cli() {
-  local rc file
-  for file in "$cli_env" "$cli_fish"; do
-    if managed_cli_file "$file"; then rm -- "$file"; fi
-  done
-  for rc in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile" "${ZDOTDIR:-$HOME}/.zshrc"; do
-    remove_cli_hook "$rc" || { echo 'CLI 环境配置已撤销，但无法清理终端启动文件中的本助手引用。' >&2; return 1; }
-  done
-  echo '已撤销 Antigravity CLI 接入配置。关闭并重新打开终端后，运行 agy 使用原登录方式。'
-}
-
 find_cli() {
   local p
   p="$(command -v agy 2>/dev/null || true)"
@@ -50,59 +25,6 @@ find_cli() {
   return 1
 }
 
-add_cli_hook() {
-  local rc="$1"
-  mkdir -p "$(dirname "$rc")"
-  if [[ ! -f "$rc" ]] || ! grep -Fxq -- "$cli_hook" "$rc"; then
-    printf '\n%s\n' "$cli_hook" >> "$rc"
-  fi
-}
-
-save_cli_env() {
-  local login_shell="${SHELL:-/bin/bash}" login_rc rc file need_path=0
-  login_shell="${login_shell##*/}"
-  case "$login_shell" in bash|zsh|fish) ;; *) echo '当前终端不是 Bash、Zsh 或 Fish。未修改 CLI 配置。' >&2; return 1 ;; esac
-  for file in "$cli_env" "$cli_fish"; do
-    if [[ -e "$file" ]] && ! managed_cli_file "$file"; then
-      echo "已有同名配置文件，未覆盖：$file" >&2; return 1
-    fi
-  done
-  if ! command -v agy >/dev/null 2>&1; then need_path=1; fi
-  umask 077
-  mkdir -p "$profile_dir"
-  if [[ "$login_shell" != fish || -f "$cli_env" ]]; then
-    staged="$(mktemp "$profile_dir/.cli.env.XXXXXX")"
-    {
-      printf '%s\n' "$cli_marker"
-      printf 'export AGY_LLM_GATEWAY_URL=%q\nexport AGY_LLM_GATEWAY_API_KEY=%q\n' "$BASE_URL" "$key"
-      printf 'export AGY_LLM_GATEWAY_WIRE_PROTOCOL=genai\nexport AGY_LLM_GATEWAY_MODELS=%q\n' "$models"
-      if [[ "$need_path" = 1 ]]; then printf '%s\n' 'export PATH="$HOME/.local/bin:$PATH"'; fi
-    } > "$staged"
-    if [[ "$login_shell" = bash ]]; then
-      login_rc="$HOME/.profile"
-      for rc in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
-        if [[ -f "$rc" ]]; then login_rc="$rc"; break; fi
-      done
-      add_cli_hook "$HOME/.bashrc"
-      add_cli_hook "$login_rc"
-    elif [[ "$login_shell" = zsh ]]; then
-      add_cli_hook "${ZDOTDIR:-$HOME}/.zshrc"
-    fi
-    chmod 600 "$staged"; mv -f -- "$staged" "$cli_env"; staged=""
-  fi
-  if [[ "$login_shell" = fish || -f "$cli_fish" ]]; then
-    mkdir -p "$(dirname "$cli_fish")"
-    staged="$(mktemp "$(dirname "$cli_fish")/.usegoodai-agy.XXXXXX")"
-    {
-      printf '%s\n' "$cli_marker"
-      printf 'set -gx AGY_LLM_GATEWAY_URL %s\nset -gx AGY_LLM_GATEWAY_API_KEY %s\n' "$BASE_URL" "$key"
-      printf 'set -gx AGY_LLM_GATEWAY_WIRE_PROTOCOL genai\nset -gx AGY_LLM_GATEWAY_MODELS %s\n' "$models"
-      if [[ "$need_path" = 1 ]]; then printf '%s\n' 'fish_add_path --path "$HOME/.local/bin"'; fi
-    } > "$staged"
-    chmod 600 "$staged"; mv -f -- "$staged" "$cli_fish"; staged=""
-  fi
-  echo '已保存 Antigravity CLI 接入配置。关闭并重新打开终端，运行 agy，新建对话发送“测试”。'
-}
 action=connect
 if [[ ${1:-} != --* && -n ${1:-} ]]; then action="$1"; shift; fi
 explicit=""
@@ -114,22 +36,15 @@ while [[ $# -gt 0 ]]; do
     *) echo '用法：connect [--app 路径]、open [--app 路径]、restore、status、cli、cli-restore、version'; exit 2 ;;
   esac
 done
-if [[ "$system" != Darwin ]]; then
 case "$action" in
   version) echo "$VERSION"; exit ;;
-  restore)
-    if [[ -f "$profile" ]]; then rm -- "$profile"; fi
-    echo '已撤销本助手的接入配置。完全退出 Antigravity 后，从官方入口重新打开。'; exit ;;
-  cli-restore) restore_cli; exit ;;
-  connect|open|status|cli) ;;
-  *) echo '用法：connect [--app 路径]、open [--app 路径]、restore、status、cli、cli-restore、version'; exit 2 ;;
+  connect|open|status|cli|restore|cli-restore) ;;
+  menu) [[ "$system" = Darwin ]] || exit 2;;
+  *) echo '用法：connect、open、restore、status、cli、cli-restore、version'; exit 2 ;;
 esac
-else
-  case "$action" in
-    version) echo "$VERSION"; exit ;;
-    connect|open|status|cli|restore|cli-restore|menu) ;;
-    *) echo "用法：connect、open、restore、status、cli、cli-restore、version"; exit 2 ;;
-  esac
+if [[ "$system" = Linux ]] && ! command -v python3 >/dev/null 2>&1; then
+  echo '本机需要已有 Python 3 来读取和合并 JSON 配置；未安装任何依赖。' >&2
+  exit 1
 fi
 
 # JSON: Linux uses existing Python 3; Mac uses built-in JXA, no new tool installation.
@@ -257,20 +172,33 @@ find_app() {
   return 1
 }
 
-# macOS 2.37+/CLI 1.5.22+ share their native per-user gateway configuration.
-# This is the single Mac backend used by the downloaded command and signed App.
+# Mac and Linux App 2.37+/CLI 1.5.22+ share native per-user configuration.
+# Reuse the same transaction in the downloaded command and signed Mac App.
 # No key is passed in argv, exported to the graphical session, or kept in metadata.
 mac_fail() { printf '%s\n' "$1" >&2; return 1; }
+native_stat() {
+  if [[ "$system" = Darwin ]];then
+    case "$1" in owner) /usr/bin/stat -f '%u' "$2";; mode) /usr/bin/stat -f '%Lp' "$2";; esac
+  else
+    case "$1" in owner) /usr/bin/stat -c '%u' -- "$2";; mode) /usr/bin/stat -c '%a' -- "$2";; esac
+  fi
+}
 mac_owned_path() {
   local p="$1" kind="$2" owner mode
   [[ ! -L "$p" ]] || return 1
   if [[ "$kind" = dir ]]; then [[ -d "$p" ]] || return 1; else [[ -f "$p" ]] || return 1; fi
-  owner="$(/usr/bin/stat -f '%u' "$p")" || return 1
-  mode="$(/usr/bin/stat -f '%Lp' "$p")" || return 1
+  owner="$(native_stat owner "$p")" || return 1
+  mode="$(native_stat mode "$p")" || return 1
   [[ "$owner" = "$(id -u)" && "$mode" =~ ^[0-7]{3,4}$ ]] || return 1
   (( (8#$mode & 022) == 0 )) || return 1
   # Do not silently inherit an unknown ACL which might grant other accounts access.
-  /bin/ls -lde "$p" | /usr/bin/awk 'NR>1 && $0 !~ /everyone deny delete$/ {bad=1} END {exit bad?1:0}'
+  if [[ "$system" = Darwin ]]; then
+    /bin/ls -lde "$p" | /usr/bin/awk 'NR>1 && $0 !~ /everyone deny delete$/ {bad=1} END {exit bad?1:0}'
+  else
+    # GNU ls uses + for extended ACLs. Refuse unknown grants rather than
+    # accepting a mode which alone does not describe the effective access.
+    LC_ALL=C /bin/ls -ld -- "$p" | /usr/bin/awk 'NR==1 {exit substr($1,11,1)=="+"?1:0}'
+  fi
 }
 mac_safe_existing() {
   [[ ! -e "$1" && ! -L "$1" ]] || mac_owned_path "$1" "$2"
@@ -283,18 +211,69 @@ mac_ver_at_least() {
   x=${BASH_REMATCH[1]}; y=${BASH_REMATCH[2]}; z=${BASH_REMATCH[3]}
   (( 10#$a > 10#$x || (10#$a==10#$x && (10#$b>10#$y || (10#$b==10#$y && 10#$c>=10#$z))) ))
 }
+# The official archive's top-level version is Electron, not Antigravity.
+# Read only package.json from its bounded ASAR index; do not execute the App.
+linux_app_version() {
+  python3 -c '
+import json, re, struct, sys
+from pathlib import Path
+try:
+    p=Path(sys.argv[1]).parent/"resources/app.asar"
+    with p.open("rb") as f:
+        marker,header_size=struct.unpack("<II",f.read(8))
+        if marker!=4 or not 8<=header_size<=16*1024*1024:raise ValueError()
+        header=f.read(header_size)
+        if len(header)!=header_size:raise ValueError()
+        n=struct.unpack("<I",header[4:8])[0]
+        if not 0<n<=header_size-8:raise ValueError()
+        item=json.loads(header[8:8+n])["files"]["package.json"]
+        offset=int(item["offset"]);size=int(item["size"])
+        if offset<0 or not 0<size<=1024*1024 or 8+header_size+offset+size>p.stat().st_size:raise ValueError()
+        f.seek(8+header_size+offset)
+        data=json.loads(f.read(size))
+        if data.get("name")!="antigravity" or data.get("productName")!="Antigravity":raise ValueError()
+        v=data["version"]
+        if not isinstance(v,str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v):raise ValueError()
+        print(v)
+except (OSError,ValueError,KeyError,TypeError,struct.error):
+    sys.exit(1)
+' "$1" 2>/dev/null
+}
+linux_session_conflicts() {
+  local p state cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+  # Inspect names, never print environment values. The user manager may not
+  # exist in non-systemd desktop sessions or a headless shell.
+  if command -v systemctl >/dev/null 2>&1;then
+    state="$(timeout 3s systemctl --user show-environment 2>/dev/null | /usr/bin/awk -F= '$1 ~ /^AGY_LLM_GATEWAY_/ || $1=="GEMINI_HOME" {found=1} END {if(found)print "conflict"}')" || state=""
+    [[ "$state" != conflict ]] || { mac_fail 'Linux 用户会话存在外来网关或 GEMINI_HOME 设置，未覆盖。';return 1; }
+  fi
+  # Only known environment sources; no recursive home-directory search.
+  for p in /etc/environment /etc/environment.d/*.conf /usr/lib/environment.d/*.conf /usr/local/lib/environment.d/*.conf \
+    /etc/profile /etc/profile.d/*.sh "$HOME/.pam_environment" "$HOME/.xprofile" "$HOME/.xsessionrc" \
+    "$cfg"/environment.d/*.conf "$cfg"/plasma-workspace/env/*.sh "$cfg"/fish/conf.d/*.fish;do
+    [[ -f "$p" && "$p" != "$cli_fish" ]] || continue
+    if /usr/bin/grep -Eq 'AGY_LLM_GATEWAY_|GEMINI_HOME' "$p";then
+      mac_fail "检测到外来 Linux 会话设置：${p}。未改动。";return 1
+    fi
+  done
+}
 mac_clients() {
   local app cli ver bundle
   app_path=""
   if [[ -f "$native_meta" ]];then app_path="$(mac_json app-path "$native_meta")" || return 1
   elif [[ -f "$profile" ]];then app_path="$(mac_json app-path "$profile")" || return 1;fi
   if app="$(find_app)"; then
-    bundle="${app%/Contents/MacOS/*}"
-    [[ "$bundle" != "$app" ]] || return 1
-    ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$bundle/Contents/Info.plist" 2>/dev/null)" || return 1
+    if [[ "$system" = Darwin ]];then
+      bundle="${app%/Contents/MacOS/*}"
+      [[ "$bundle" != "$app" ]] || return 1
+      ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$bundle/Contents/Info.plist" 2>/dev/null)" || return 1
+    else
+      ver="$(linux_app_version "$app")" || { mac_fail '无法读取官方 App 版本，请确认完整解压了新版 Antigravity。';return 1; }
+    fi
     mac_ver_at_least "$ver" 2.37.0 || { mac_fail '请先将 Antigravity App 更新到 2.37.0 或更新版本。配置没有改动。'; return 1; }
     app_path="$app"
-  elif [[ -n "$explicit" ]]; then mac_fail '未找到指定的官方 Antigravity App。配置没有改动。'; return 1; fi
+  elif [[ -n "$explicit" ]]; then mac_fail '未找到指定的官方 Antigravity App。配置没有改动。'; return 1
+  elif [[ "$system" = Linux ]];then app_path="";fi
   cli_path=""
   if cli="$(find_cli)"; then
     ver="$("$cli" --version 2>/dev/null)" || return 1
@@ -302,9 +281,41 @@ mac_clients() {
     cli_path="$cli"
   fi
   if [[ "$action" = cli && -z "$cli_path" ]]; then mac_fail '未找到官方 CLI，请安装 agy 后重试。'; return 1; fi
+  if [[ "$system" = Linux && -z "$app_path" && -z "$cli_path" && -z "$explicit" && "$action" = connect ]];then
+    # Preserve the existing manual path entry for archive installations.
+    if ! { exec 3</dev/tty; } 2>/dev/null;then mac_fail '未找到 Antigravity App 或 CLI，请用 --app 指定已解压的 App 路径。';return 1;fi
+    printf '未在常用目录找到 App。请输入官方 App 解压后的文件夹路径：' >&2
+    IFS= read -r -u 3 explicit || return 1
+    [[ -n "$explicit" ]] || return 1
+    mac_clients;return
+  fi
   [[ -n "$app_path" || -n "$cli_path" ]] || { mac_fail '请先安装新版 Antigravity App 或 CLI。配置没有改动。'; return 1; }
 }
 mac_not_running() {
+  if [[ "$system" = Linux ]];then
+    local name pid state exe installed flag first
+    installed="$(find_cli || true)"
+    [[ -z "$installed" ]] || installed="$(readlink -f -- "$installed" 2>/dev/null || true)"
+    for name in Antigravity antigravity agy;do
+      for pid in $(/usr/bin/pgrep -u "$(id -u)" -x "$name" 2>/dev/null || true);do
+        state="$(/bin/ps -p "$pid" -o stat= 2>/dev/null || true)"
+        # A reaped/exited or zombie process cannot write the native file.
+        [[ -n "$state" && "$state" != Z* ]] || continue
+        # Official Linux CLI 1.5.22 can leave its background software updater
+        # alive after a conversation exits. Only ignore this exact mode when
+        # the executable is the detected CLI, never ignore an App or a session.
+        exe="$(readlink -f -- "/proc/$pid/exe" 2>/dev/null || true)"
+        if [[ -n "$installed" && "$exe" = "$installed" ]];then
+          first="";flag=""
+          if { IFS= read -r -d "" first && IFS= read -r -d "" flag; } < "/proc/$pid/cmdline" 2>/dev/null;then
+            [[ "$flag" != --bg-updater ]] || continue
+          fi
+        fi
+        mac_fail '请完全退出 Antigravity App 及正在运行的 agy 后再试。配置没有改动。';return 1
+      done
+    done
+    return 0
+  fi
   if /usr/bin/pgrep -u "$(id -u)" -x Antigravity >/dev/null 2>&1 ||
      /usr/bin/pgrep -u "$(id -u)" -x antigravity >/dev/null 2>&1 ||
      /usr/bin/pgrep -u "$(id -u)" -x agy >/dev/null 2>&1; then
@@ -315,7 +326,104 @@ mac_not_running() {
 
 # JSON manipulation is pure data processing. All arguments are paths/modes or
 # fingerprints; key input is stdin. No file content or key is reported on error.
+# Linux uses the already-required system Python 3. The transaction and all
+# ownership/legacy handling are shared with the Mac backend.
+linux_json() {
+  python3 -c '
+import json, re, sys
+from pathlib import Path
+def require(ok):
+    if not ok: raise ValueError("conflict")
+def unique(pairs):
+    result={}
+    for k,v in pairs:
+        require(k not in result)
+        result[k]=v
+    return result
+def read(p):
+    value=json.loads(Path(p).read_text(encoding="utf-8"),object_pairs_hook=unique,parse_constant=lambda _:require(False))
+    require(isinstance(value,dict))
+    return value
+def emit(value, compact=False):
+    print(json.dumps(value,ensure_ascii=False,allow_nan=False,sort_keys=compact,
+                     separators=(",",":") if compact else None,indent=None if compact else 2))
+def valid_model(v):
+    return isinstance(v,str) and re.fullmatch(r"gemini-[a-z0-9][a-z0-9.-]*",v) and not re.search(r"image|embedding|audio|tts|live|robotics",v)
+def valid_key(v):
+    return isinstance(v,str) and re.fullmatch(r"sk-[A-Za-z0-9_-]+",v)
+def field(o,k):
+    return {"present":True,"value":o[k]} if k in o else {"present":False}
+def models(c):
+    m=c.get("models",{})
+    require(isinstance(m,dict))
+    return m
+try:
+    a=sys.argv[1:];mode=a[0];c=read(a[1])
+    if mode=="app-path":
+        print(c.get("appPath","") if isinstance(c.get("appPath",""),str) else "")
+    elif mode=="legacy-file":
+        require("gateway" not in c);print("ok")
+    elif mode=="legacy-profile":
+        require(set(c)<= {"key","models","appPath","name"} and valid_key(c.get("key"))
+                and isinstance(c.get("models"),list) and c["models"] and all(valid_model(v) for v in c["models"]))
+        print("ok")
+    elif mode=="hash-input":
+        m=models(c);emit({"gateway":field(c,"gateway"),"defaultModelId":field(m,"defaultModelId"),"list":field(m,"list")},True)
+    elif mode=="extract":
+        if c[a[2]] is not None:emit(c[a[2]])
+    elif mode=="stamp":
+        c["fingerprint"]=a[2];emit(c)
+    else:
+        meta=read(a[2]);fp=a[3];existed=a[4]=="1";managed=a[5]=="1";url=a[6];m=models(c)
+        require("caCertPath" not in c and "listSource" not in m)
+        if managed:
+            g=c.get("gateway")
+            require(meta.get("version")==1 and isinstance(meta.get("fingerprint"),str) and re.fullmatch(r"[0-9a-f]{64}",meta["fingerprint"])
+                and meta["fingerprint"]==fp and isinstance(meta.get("previous"),dict)
+                and type(meta.get("createdConfig")) is bool and type(meta.get("createdModels")) is bool
+                and isinstance(g,dict) and g.get("enabled") is True and g.get("url")==url
+                and g.get("wireProtocol")=="genai" and valid_key(g.get("apiKey")))
+            for k in ("defaultModelId","list"):
+                f=meta["previous"].get(k)
+                require(isinstance(f,dict) and type(f.get("present")) is bool and (not f["present"] or "value" in f))
+        else:
+            require("gateway" not in c)
+        if mode=="status":
+            print("connected" if managed else "none")
+        elif mode=="restore":
+            if not managed:
+                emit({"config":c,"meta":None,"keepConfig":True})
+            else:
+                del c["gateway"]
+                for k in ("defaultModelId","list"):
+                    old=meta["previous"][k]
+                    if old["present"]:m[k]=old["value"]
+                    else:m.pop(k,None)
+                if meta["createdModels"] and not m:c.pop("models",None)
+                emit({"config":None if meta["createdConfig"] and not c else c,"meta":None,"keepConfig":False})
+        else:
+            require(mode=="connect")
+            lines=sys.stdin.read().splitlines()
+            require(len(lines)==2)
+            key=lines[0];ids=lines[1].split(",")
+            require(valid_key(key) and ids and all(valid_model(v) for v in ids))
+            if not managed:
+                require("defaultModelId" not in m or isinstance(m["defaultModelId"],str) and re.fullmatch(r"[-A-Za-z0-9._/]+",m["defaultModelId"]))
+                allowed={"modelId","displayName","provider","maxTokens","maxOutputTokens","supportsImages","supportsPdf","supportsVideo","supportsThinking","thinkingBudget"}
+                require("list" not in m or isinstance(m["list"],list) and all(isinstance(v,dict) and set(v)<=allowed and all(type(w) in (str,int,float,bool) for w in v.values()) for v in m["list"]))
+                meta={"version":1,"createdConfig":not existed,"createdModels":"models" not in c,
+                      "previous":{"defaultModelId":field(m,"defaultModelId"),"list":field(m,"list")}}
+            if len(a)>7 and a[7]:meta["appPath"]=a[7]
+            c["gateway"]={"enabled":True,"url":url,"apiKey":key,"wireProtocol":"genai"}
+            m.update(defaultModelId=ids[0],list=[{"modelId":v} for v in ids]);c["models"]=m
+            emit({"config":c,"meta":meta,"keepConfig":False})
+except (OSError,ValueError,TypeError,KeyError,IndexError,UnicodeError):
+    sys.exit(1)
+' "$@" 2>/dev/null || { mac_fail '配置文件无法读取或存在冲突，未覆盖。';return 1; }
+}
+
 mac_json() {
+  if [[ "$system" = Linux ]];then linux_json "$@";return;fi
   /usr/bin/osascript -l JavaScript -e '
 ObjC.import("Foundation");
 function run(argv) {
@@ -379,7 +487,10 @@ function run(argv) {
   return JSON.stringify({config:c,meta:meta,keepConfig:false});
 }' "$@" 2>/dev/null || { mac_fail '配置文件无法读取或存在冲突，未覆盖。';return 1; }
 }
-mac_digest() { mac_json hash-input "$1" | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}'; }
+mac_digest() {
+  if [[ "$system" = Darwin ]];then mac_json hash-input "$1" | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}'
+  else mac_json hash-input "$1" | /usr/bin/sha256sum | /usr/bin/awk '{print $1}';fi
+}
 
 # A legacy file is ours only if all lines are the exact generated shape.
 # Do not source a file to identify it. Permit migration of an inherited
@@ -422,16 +533,25 @@ mac_legacy_env() {
 mac_preflight() {
   local p rc n val
   [[ -z "${GEMINI_HOME:-}" ]] || { mac_fail '检测到自定义 GEMINI_HOME，未覆盖。'; return 1; }
-  for p in "$HOME/.gemini" "$HOME/.gemini/config" "$HOME/Library/Application Support/UseGoodAI" "$profile_dir"; do
+  local parents=()
+  if [[ "$system" = Darwin ]];then parents=("$HOME/Library/Application Support/UseGoodAI")
+  else
+    [[ "${XDG_CONFIG_HOME:-$HOME/.config}" = /* ]] || { mac_fail 'XDG_CONFIG_HOME 必须为绝对路径，未改动。';return 1; }
+    parents=("$HOME" "${XDG_CONFIG_HOME:-$HOME/.config}" "$(dirname "$profile_dir")")
+  fi
+  for p in "$HOME/.gemini" "$HOME/.gemini/config" "${parents[@]}" "$profile_dir"; do
     mac_safe_existing "$p" dir || { mac_fail '配置目录所有者、链接或权限不安全，未改动。'; return 1; }
   done
   for p in "$native_config" "$native_meta" "$profile"; do
     mac_safe_existing "$p" file || { mac_fail '配置文件所有者、链接或权限不安全，未改动。'; return 1; }
   done
   if [[ -e "$native_meta" ]]; then
-    [[ "$(/usr/bin/stat -f '%Lp' "$native_meta")" = 600 && -f "$native_config" && "$(/usr/bin/stat -f '%Lp' "$native_config")" = 600 ]] || { mac_fail '受管配置缺失或权限不是 600，请先检查配置。'; return 1; }
+    [[ "$(native_stat mode "$native_meta")" = 600 && -f "$native_config" && "$(native_stat mode "$native_config")" = 600 ]] || { mac_fail '受管配置缺失或权限不是 600，请先检查配置。'; return 1; }
   fi
-  if [[ -e '/Library/Application Support/Antigravity/admin_settings.json' || -L '/Library/Application Support/Antigravity/admin_settings.json' ]]; then
+  local admin
+  if [[ "$system" = Darwin ]];then admin='/Library/Application Support/Antigravity/admin_settings.json'
+  else admin='/etc/antigravity/admin_settings.json';fi
+  if [[ -e "$admin" || -L "$admin" ]];then
     mac_fail '检测到管理员 Antigravity 配置，未覆盖。';return 1
   fi
   if [[ -e "$HOME/.antigravity/settings.json" || -L "$HOME/.antigravity/settings.json" ]]; then
@@ -445,7 +565,7 @@ mac_preflight() {
   mac_legacy_env "$cli_env" bash && mac_legacy_env "$cli_fish" fish || { mac_fail '原 CLI 配置存在外部修改，未覆盖。';return 1; }
   for rc in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile" "${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zprofile" "${ZDOTDIR:-$HOME}/.zshenv" "${ZDOTDIR:-$HOME}/.zlogin" "${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"; do
     [[ -f "$rc" ]] || continue
-    if /usr/bin/grep -q 'AGY_LLM_GATEWAY_' "$rc"; then mac_fail "检测到外来终端网关设置：${rc}。未改动。";return 1; fi
+    if /usr/bin/grep -q 'AGY_LLM_GATEWAY_' "$rc" || { [[ "$system" = Linux ]] && /usr/bin/grep -q 'GEMINI_HOME' "$rc"; };then mac_fail "检测到外来终端网关设置：${rc}。未改动。";return 1;fi
     if /usr/bin/grep -Fxq -- "$cli_hook" "$rc"; then
       mac_owned_path "$rc" file || { mac_fail '原终端配置文件权限或链接不安全，未改动。';return 1; }
       mac_rc_files+=("$rc")
@@ -458,10 +578,14 @@ mac_preflight() {
       AGY_LLM_GATEWAY_*) mac_fail "当前终端有外来 ${n}，未覆盖。";return 1;;
     esac
   done
-  for n in URL API_KEY WIRE_PROTOCOL MODELS CA_CERT HEADERS PROXY_URL ROUTE_WEB_FETCH; do
-    val="$(/bin/launchctl getenv "AGY_LLM_GATEWAY_$n" 2>/dev/null || true)"
-    [[ -z "$val" ]] || { mac_fail "当前图形会话有外来 AGY_LLM_GATEWAY_${n}，未覆盖。";return 1; }
-  done
+  if [[ "$system" = Darwin ]];then
+    for n in URL API_KEY WIRE_PROTOCOL MODELS CA_CERT HEADERS PROXY_URL ROUTE_WEB_FETCH; do
+      val="$(/bin/launchctl getenv "AGY_LLM_GATEWAY_$n" 2>/dev/null || true)"
+      [[ -z "$val" ]] || { mac_fail "当前图形会话有外来 AGY_LLM_GATEWAY_${n}，未覆盖。";return 1; }
+    done
+  else
+    linux_session_conflicts || return 1
+  fi
 }
 
 # Small multi-file transaction. Staged copies live in a private, short-lived
@@ -474,13 +598,13 @@ mac_tx_add() {
   if [[ -e "$path" || -L "$path" ]]; then
     mac_owned_path "$path" file || return 1
     /bin/cp -p "$path" "$txn/old.$i" || return 1
-    tx_exists[i]=1;tx_mode[i]="$(/usr/bin/stat -f '%Lp' "$path")"
+    tx_exists[i]=1;tx_mode[i]="$(native_stat mode "$path")"
   else tx_exists[i]=0;tx_mode[i]=600; fi
 }
 mac_tx_same() {
   local i="$1" path="${tx_paths[$1]}"
   if [[ "${tx_exists[i]}" = 1 ]]; then
-    mac_owned_path "$path" file && [[ "$(/usr/bin/stat -f '%Lp' "$path")" = "${tx_mode[i]}" ]] && /usr/bin/cmp -s "$path" "$txn/old.$i"
+    mac_owned_path "$path" file && [[ "$(native_stat mode "$path")" = "${tx_mode[i]}" ]] && /usr/bin/cmp -s "$path" "$txn/old.$i"
   else [[ ! -e "$path" && ! -L "$path" ]]; fi
 }
 mac_tx_write() {
@@ -529,7 +653,7 @@ mac_tx_commit() {
   for i in "${tx_done[@]}"; do
     path="${tx_paths[i]}"
     if [[ "${tx_kind[i]}" = delete ]]; then [[ ! -e "$path" && ! -L "$path" ]] || return 1
-    else [[ "$(/usr/bin/stat -f '%Lp' "$path")" = "${tx_target_mode[i]}" ]] && /usr/bin/cmp -s "$path" "$txn/new.$i" || return 1;fi
+    else [[ "$(native_stat mode "$path")" = "${tx_target_mode[i]}" ]] && /usr/bin/cmp -s "$path" "$txn/new.$i" || return 1;fi
   done
   tx_success=1
 }
@@ -590,8 +714,20 @@ mac_native_main() {
       if [[ "$action" = status ]]; then echo '已保存 UseGoodAI Antigravity App / CLI 配置。';return 0;fi
       mac_clients || return 1
       [[ -n "$app_path" ]] || { mac_fail 'App 未安装，CLI 可直接运行 agy。';return 1;}
-      /usr/bin/open -a "${app_path%/Contents/MacOS/*}" || return 1
-      echo '已请求从正常系统入口打开 Antigravity。新建对话发送“测试”。';return 0
+      if [[ "$system" = Darwin ]];then
+        /usr/bin/open -a "${app_path%/Contents/MacOS/*}" || return 1
+      else
+        # Compatibility only: the normal official executable needs no
+        # gateway environment, wrapper, or desktop-entry replacement.
+        (
+          trap - EXIT INT TERM HUP
+          cd "$(dirname "$app_path")" || exit 1
+          exec nohup "$app_path"
+        ) </dev/null >/dev/null 2>&1 &
+      fi
+      if [[ "$system" = Darwin ]];then echo '已请求从正常系统入口打开 Antigravity。新建对话发送“测试”。'
+      else echo '已请求打开官方 Antigravity App。新建对话发送“测试”。';fi
+      return 0
     fi
     if [[ "${#mac_legacy_files[@]}" -gt 0 || "${#mac_rc_files[@]}" -gt 0 ]]; then echo '检测到旧版接入，请重新接入一次。';else echo '尚未接入 UseGoodAI';fi
     [[ "$action" = status ]];return
@@ -668,95 +804,7 @@ mac_native_main() {
   fi
 }
 
-if [[ "$system" = Darwin ]]; then
-  mac_native_main
-  exit $?
-fi
-
-load_profile() {
-  local data
-  [[ -f "$profile" ]] || return 1
-  data="$(json_tool read < "$profile")" || return 1
-  { IFS= read -r key; IFS= read -r models; IFS= read -r app_path || true; } <<< "$data"
-  [[ -n "$key" && -n "$models" ]]
-}
-
-if [[ "$action" = status ]]; then
-  if load_profile; then echo "已配置 UseGoodAI（${models//,/, }）"; else echo '尚未接入 UseGoodAI'; fi
-  exit
-fi
-key=""; models=""; app_path=""
-if [[ "$action" = cli ]]; then
-  if ! find_cli >/dev/null; then
-    echo '未检测到 Antigravity CLI（agy）。若尚未安装，请先到 https://antigravity.google/download 安装 CLI；已安装请打开能运行 agy 的终端后重试。' >&2
-    exit 1
-  fi
-elif [[ -f "$profile" ]]; then
-  if ! load_profile; then echo '现有 Antigravity 接入配置无法读取，未改动。' >&2; exit 1; fi
-elif [[ "$action" = open ]]; then
-  echo '还没有接入配置，请先运行接入命令。' >&2; exit 1
-fi
-
-if [[ "$action" != cli ]] && ! resolved="$(find_app)"; then
-  if [[ -n "$explicit" ]]; then
-    echo '未找到指定的官方 Antigravity App，请检查 --app 路径。' >&2; exit 1
-  fi
-  if ! { exec 3</dev/tty; } 2>/dev/null; then
-    echo '未找到 Antigravity App，请安装官方 App 后用 --app 指定其程序路径。' >&2; exit 1
-  fi
-  if [[ "$system" = Linux ]]; then
-    printf 'Linux 官方 Antigravity App 为解压版，没有固定安装地址。\n未在常用目录找到 App，请输入你解压后的文件夹路径（也可输入里面的 antigravity 程序路径）：' >&2
-  else
-    printf '未在「应用程序」中找到 Antigravity.app，请输入 App 的完整路径：' >&2
-  fi
-  IFS= read -r -u 3 explicit || exit 1
-  resolved="$(find_app)" || { echo '该路径未找到官方 Antigravity App，请检查解压后的文件夹或程序路径，配置没有改动。' >&2; exit 1; }
-fi
-if [[ "$action" != cli ]]; then app_path="$resolved"; fi
-
-if [[ "$action" = connect || "$action" = cli ]]; then
-  if [[ -n "${USEGOODAI_KEY:-}" ]]; then
-    key="$USEGOODAI_KEY"; unset USEGOODAI_KEY
-  else
-    if ! { exec 3</dev/tty; } 2>/dev/null; then echo '请在终端运行接入命令并输入 Key。' >&2; exit 1; fi
-    printf '请输入 Gemini 分组 API Key：' >&2
-    IFS= read -r -u 3 key || exit 1
-  fi
-  [[ "$key" =~ ^sk-[A-Za-z0-9_-]+$ ]] || { echo '请粘贴完整的 UseGoodAI 密钥，配置没有改动。' >&2; exit 1; }
-  response="$(mktemp "${TMPDIR:-/tmp}/usegoodai-antigravity.XXXXXX")"
-  staged=""
-  cleanup() { [[ -z "${response:-}" ]] || rm -f -- "$response"; [[ -z "${staged:-}" ]] || rm -f -- "$staged"; }
-  trap cleanup EXIT
-  # Credential goes through stdin to curl; never a command-line argument.
-  if ! http_code="$(printf 'Authorization: Bearer %s\n' "$key" | curl -q -sS --max-time 10 -H @- -H 'Accept: application/json' -o "$response" -w '%{http_code}' "$BASE_URL/v1beta/models")"; then
-    echo '无法连接 UseGoodAI 查询 Gemini 模型，配置没有改动。' >&2; exit 1
-  fi
-  if [[ "$http_code" != 200 ]]; then
-    echo "Gemini 分组密钥或模型查询未通过（HTTP ${http_code}），配置没有改动。" >&2; exit 1
-  fi
-  models="$(json_tool models < "$response")" || { echo '当前密钥没有可用的 Gemini 编程模型，或模型列表返回异常。配置没有改动。' >&2; exit 1; }
-  if [[ "$action" = cli ]]; then save_cli_env; exit; fi
-  umask 077
-  mkdir -p "$profile_dir"
-  staged="$(mktemp "$profile_dir/.connection.json.XXXXXX")"
-  printf '%s\n%s\n%s\n' "$key" "$models" "$app_path" | json_tool save > "$staged"
-  chmod 600 "$staged"
-  mv -f -- "$staged" "$profile"; staged=""
-  echo '已保存 UseGoodAI 接入配置。'
-fi
-
-if command -v pgrep >/dev/null 2>&1 && { pgrep -u "$(id -u)" -x Antigravity >/dev/null 2>&1 || pgrep -u "$(id -u)" -x antigravity >/dev/null 2>&1; }; then
-  echo '请先彻底退出正在运行的 Antigravity，再运行打开命令。'
-  exit 0
-fi
-(
-  export AGY_LLM_GATEWAY_URL="$BASE_URL"
-  export AGY_LLM_GATEWAY_API_KEY="$key"
-  export AGY_LLM_GATEWAY_WIRE_PROTOCOL=genai
-  export AGY_LLM_GATEWAY_MODELS="$models"
-  cd "$(dirname "$app_path")"
-  exec nohup "$app_path" </dev/null >/dev/null 2>&1
-) &
-echo '已请求打开官方 Antigravity App，新建对话，发送“测试”。'
+mac_native_main
+exit $?
 }
 main "$@"

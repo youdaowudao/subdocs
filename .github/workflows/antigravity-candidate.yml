@@ -42,32 +42,6 @@ jobs:
           python3 ../tests/antigravity-shell-input.py
           node --test ../../tests/image-upgrade-ui.test.mjs
           mkdir -p "$RUNNER_TEMP/agy-evidence"
-      - name: 安装并打开官方 Linux App
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y xvfb xdotool openbox imagemagick
-          mkdir "$RUNNER_TEMP/agy"
-          curl -fL --retry 3 -o "$RUNNER_TEMP/agy.tar.gz" https://storage.googleapis.com/antigravity-public/antigravity-hub/2.35.2-4585983447007232/linux-x64/Antigravity.tar.gz
-          sha256sum "$RUNNER_TEMP/agy.tar.gz" | tee "$RUNNER_TEMP/agy-evidence/official-package.sha256"
-          tar -xzf "$RUNNER_TEMP/agy.tar.gz" -C "$RUNNER_TEMP/agy"
-          # Ubuntu 24.04 requires the official Chromium setuid sandbox helper. Keep sandbox enabled.
-          sudo chown root:root "$RUNNER_TEMP/agy/Antigravity-x64/chrome-sandbox"
-          sudo chmod 4755 "$RUNNER_TEMP/agy/Antigravity-x64/chrome-sandbox"
-          export AGY_TEST_APP="$RUNNER_TEMP/agy/Antigravity-x64/antigravity"
-          export AGY_TEST_EVIDENCE="$RUNNER_TEMP/agy-evidence"
-          export AGY_TEST_INTERACT="$PWD/tools/antigravity_ui_linux.sh"
-          export AGY_TEST_SCRIPT="$PWD/../install/antigravity.sh"
-          xvfb-run -a -s '-screen 0 1440x960x24' bash -c 'openbox >/dev/null 2>&1 & wm=$!; trap "kill $wm 2>/dev/null || true" EXIT; go test -count=1 -timeout=5m -run "^TestAntigravityDesktop$" -v ./connect'
-      - name: 官方 Linux CLI 1.5.18 配置与原生对话
-        run: |
-          mkdir "$RUNNER_TEMP/agy-cli"
-          curl -fL --retry 3 -o "$RUNNER_TEMP/agy-cli/official.tar.gz" https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.18-6386224290725888/linux-x64/cli_linux_x64.tar.gz
-          printf '%s  %s\n' ef379ec869719112f696e8c7cfddf776618712e58fc38e53df80801d6528abb4677782c7c8778f9c09c9123fa44c2c32675d228c06f2a8f7a8f4214e75f5bb26 "$RUNNER_TEMP/agy-cli/official.tar.gz" | sha512sum -c - | tee "$RUNNER_TEMP/agy-evidence/official-cli.sha512"
-          tar -xzf "$RUNNER_TEMP/agy-cli/official.tar.gz" -C "$RUNNER_TEMP/agy-cli" antigravity
-          chmod +x "$RUNNER_TEMP/agy-cli/antigravity"
-          export AGY_TEST_CLI="$RUNNER_TEMP/agy-cli/antigravity" AGY_TEST_EVIDENCE="$RUNNER_TEMP/agy-evidence" AGY_TEST_SCRIPT="$PWD/../install/antigravity.sh"
-          "$AGY_TEST_CLI" --version | tee "$AGY_TEST_EVIDENCE/cli-version.txt"
-          go test -count=1 -timeout=3m -run '^TestAntigravityCLI$' -v ./connect
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -276,27 +250,29 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: 最新官方 Linux 客户端仅原生用户配置（研究，不修改 Linux 产品）
+      - name: 最新官方 Linux App / CLI 与正式 Shell 普通入口实测
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y xvfb xdotool openbox imagemagick
           mkdir "$RUNNER_TEMP/native-linux" "$RUNNER_TEMP/linux-native-evidence"
           curl -fL --retry 3 -o "$RUNNER_TEMP/native-linux/app.tar.gz" https://storage.googleapis.com/antigravity-public/antigravity-hub/2.37.0-6712985268387840/linux-x64/Antigravity.tar.gz
+          printf '%s  %s\n' a415d936e682172e9309bac93617ff5c885803cc8aef187bb82ce27b1e049ab9 "$RUNNER_TEMP/native-linux/app.tar.gz" | sha256sum -c -
           sha256sum "$RUNNER_TEMP/native-linux/app.tar.gz" > "$RUNNER_TEMP/linux-native-evidence/official-app.sha256"
           tar -xzf "$RUNNER_TEMP/native-linux/app.tar.gz" -C "$RUNNER_TEMP/native-linux"
           sudo chown root:root "$RUNNER_TEMP/native-linux/Antigravity-x64/chrome-sandbox"
           sudo chmod 4755 "$RUNNER_TEMP/native-linux/Antigravity-x64/chrome-sandbox"
           curl -fL --retry 3 -o "$RUNNER_TEMP/native-linux/cli.tar.gz" https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/linux-x64/cli_linux_x64.tar.gz
+          printf '%s  %s\n' eeaee801572073a8fa8c1b9faaac62fd2d7e9b76e8b9bd27d5f14707cfa5c64ee8661e08e57ebba8a25efe0714c5fe9d029a29e0412c352eb6714c9699d1fb35 "$RUNNER_TEMP/native-linux/cli.tar.gz" | sha512sum -c -
           sha512sum "$RUNNER_TEMP/native-linux/cli.tar.gz" > "$RUNNER_TEMP/linux-native-evidence/official-cli.sha512"
           tar -xzf "$RUNNER_TEMP/native-linux/cli.tar.gz" -C "$RUNNER_TEMP/native-linux" antigravity
           chmod +x "$RUNNER_TEMP/native-linux/antigravity"
           "$RUNNER_TEMP/native-linux/antigravity" --version
-          xvfb-run -a -s '-screen 0 1440x960x24' python3 tests/antigravity-linux-native-file.py "$RUNNER_TEMP/native-linux/Antigravity-x64/antigravity" "$RUNNER_TEMP/native-linux/antigravity" "$RUNNER_TEMP/linux-native-evidence"
+          xvfb-run -a -s '-screen 0 1440x960x24' python3 tests/antigravity-linux-native-file.py "$RUNNER_TEMP/native-linux/Antigravity-x64/antigravity" "$RUNNER_TEMP/native-linux/antigravity" "$RUNNER_TEMP/linux-native-evidence" "$PWD/usegoodai-codex-installer/install/antigravity.sh"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: Antigravity-Linux-新用户配置研究
+          name: Antigravity-Linux-原生配置正式实测
           path: ${{ runner.temp }}/linux-native-evidence
           if-no-files-found: ignore
   mac-exact-entry:
