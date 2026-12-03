@@ -1,6 +1,11 @@
 name: Antigravity App 三平台候选实测
 on:
   workflow_dispatch:
+    inputs:
+      only_exact_entry:
+        description: '仅重验冻结 Mac 签名成品入口'
+        type: boolean
+        default: false
   push:
     branches: [actions-test]
     paths:
@@ -16,6 +21,7 @@ permissions:
   contents: read
 jobs:
   linux:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.only_exact_entry }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
@@ -69,6 +75,7 @@ jobs:
           path: ${{ runner.temp }}/agy-evidence
           if-no-files-found: ignore
   windows:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.only_exact_entry }}
     runs-on: windows-11-arm
     timeout-minutes: 35
     defaults:
@@ -194,6 +201,7 @@ jobs:
           path: ${{ runner.temp }}/agy-evidence
           if-no-files-found: ignore
   mac:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.only_exact_entry }}
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
@@ -245,31 +253,6 @@ jobs:
           export AGY_TEST_ASSISTANT="$(find "$fixture/Contents/MacOS" -maxdepth 1 -type f -print -quit)"
           export AGY_MAC_NATIVE_PRODUCT=1 AGY_TEST_APP=/Applications/Antigravity.app AGY_TEST_CLI="$HOME/.local/bin/agy" AGY_TEST_EVIDENCE="$RUNNER_TEMP/agy-evidence"
           go test -count=1 -timeout=12m -run '^TestAntigravityMacNativeProduct$' -v ../../tests/antigravity-mac-native-product_test.go | tee "$AGY_TEST_EVIDENCE/product-test.txt"
-      - name: 精确签名 App 接收网页 v2 链接与假 Key 失败保护
-        run: |
-          mkdir "$RUNNER_TEMP/signed-candidate"
-          # Test the frozen delivery ZIP, not a separately reconstructed executable.
-          ditto -x -k ../../docs/public/download/usegoodai-quick-connect-mac-arm64.zip "$RUNNER_TEMP/signed-candidate"
-          app="$(find "$RUNNER_TEMP/signed-candidate" -maxdepth 1 -name '*.app' -print -quit)"
-          codesign --verify --deep --strict "$app"
-          cmp "$app/Contents/Resources/antigravity.sh" ../install/antigravity.sh
-          lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-          # The product fixture already unregisters itself on exit. Do not
-          # call lsregister -u a second time (macOS returns -10814).
-          "$lsregister" -f "$app"
-          handler="$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var u=$.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("usegoodai://import")); u.isNil() ? "" : u.path.js')"
-          test "$(cd "$handler" && pwd -P)" = "$(cd "$app" && pwd -P)"
-          open 'usegoodai://import?v=2&app=antigravity&key=sk-fake-candidate-entry-20261127-310e67&name=Actions'
-          found=0
-          for i in $(seq 1 60); do
-            if ps -axww -o command= | grep -F 'display alert' | grep -Fq 'HTTP 401'; then found=1; break; fi
-            sleep 1
-          done
-          /usr/sbin/screencapture -x "$RUNNER_TEMP/agy-evidence/signed-link.png" || true
-          test "$found" = 1
-          test ! -e "$HOME/Library/Application Support/UseGoodAI/Antigravity/connection.json"
-          test ! -e "$HOME/Library/Application Support/UseGoodAI/Antigravity/native.json"
-          test ! -e "$HOME/.gemini/config/config.json"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -286,6 +269,7 @@ jobs:
           path: ${{ runner.temp }}/mac-app-open/report
           if-no-files-found: ignore
   linux-native-file:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.only_exact_entry }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -314,4 +298,59 @@ jobs:
         with:
           name: Antigravity-Linux-新用户配置研究
           path: ${{ runner.temp }}/linux-native-evidence
+          if-no-files-found: ignore
+  mac-exact-entry:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: 干净图形会话安装官方 App、冻结签名成品命令及网页入口拒绝假 Key
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          mkdir "$RUNNER_TEMP/agy-dmg" "$RUNNER_TEMP/exact-entry-evidence" "$RUNNER_TEMP/exact-helper"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/agy.dmg" https://storage.googleapis.com/antigravity-public/antigravity-hub/2.37.0-6712985268387840/darwin-arm/Antigravity.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/agy-dmg" "$RUNNER_TEMP/agy.dmg"
+          trap 'hdiutil detach "$RUNNER_TEMP/agy-dmg" || true' EXIT
+          test ! -e /Applications/Antigravity.app
+          ditto "$RUNNER_TEMP/agy-dmg/Antigravity.app" /Applications/Antigravity.app
+          codesign --verify --deep --strict /Applications/Antigravity.app
+          ditto -x -k docs/public/download/usegoodai-quick-connect-mac-arm64.zip "$RUNNER_TEMP/exact-helper"
+          app="$(find "$RUNNER_TEMP/exact-helper" -maxdepth 1 -name '*.app' -print -quit)"
+          codesign --verify --deep --strict "$app"
+          cmp "$app/Contents/Resources/antigravity.sh" usegoodai-codex-installer/install/antigravity.sh
+          shasum -a 256 docs/public/download/usegoodai-quick-connect-mac-arm64.zip > "$RUNNER_TEMP/exact-entry-evidence/delivery.sha256"
+          test ! -e "$HOME/.gemini/config/config.json"
+          test ! -e "$HOME/Library/Application Support/UseGoodAI/Antigravity/native.json"
+          # Only a synthetic key. The command itself must query the real fixed
+          # endpoint and reject it without writing any configuration.
+          if printf '%s\n' 'sk-fake-candidate-entry-20261127-310e67' | "$app/Contents/MacOS/launcher" --antigravity connect > "$RUNNER_TEMP/exact-entry-evidence/command.txt" 2>&1; then
+            echo 'Unexpected success with fake key'; exit 1
+          fi
+          grep -Fq 'HTTP 401' "$RUNNER_TEMP/exact-entry-evidence/command.txt"
+          test ! -e "$HOME/.gemini/config/config.json"
+          test ! -e "$HOME/Library/Application Support/UseGoodAI/Antigravity/native.json"
+          lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+          "$lsregister" -f "$app"
+          handler="$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var u=$.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("usegoodai://import")); u.isNil() ? "" : u.path.js')"
+          test "$(cd "$handler" && pwd -P)" = "$(cd "$app" && pwd -P)"
+          open 'usegoodai://import?v=2&app=antigravity&key=sk-fake-candidate-entry-20261127-310e67&name=Actions'
+          found=0
+          for i in $(seq 1 45); do
+            if ps -axww -o command= | grep -F 'display alert' | grep -Fq 'HTTP 401'; then found=1; break; fi
+            sleep 1
+          done
+          /usr/sbin/screencapture -x "$RUNNER_TEMP/exact-entry-evidence/signed-link.png"
+          test "$found" = 1
+          test ! -e "$HOME/Library/Application Support/UseGoodAI/Antigravity/connection.json"
+          test ! -e "$HOME/Library/Application Support/UseGoodAI/Antigravity/native.json"
+          test ! -e "$HOME/.gemini/config/config.json"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: Antigravity-Mac-冻结成品系统入口记录
+          path: ${{ runner.temp }}/exact-entry-evidence
           if-no-files-found: ignore
