@@ -450,7 +450,20 @@ def main():
             state['model_picker_submenu']=submenu
             state['model_picker_options']=evaluate(model_choices_js)
             save(status='model_submenu_opened')
-        selected_model=retry(new_model_option,20);click(selected_model)
+        # Native input starts a separate helper. Only use a menu location that
+        # has stopped moving; the opening animation otherwise yields a valid
+        # hit at a position occupied by a different model a moment later.
+        previous_option=None
+        def stable_model_option():
+            nonlocal previous_option
+            current=new_model_option()
+            previous=previous_option
+            previous_option=current
+            if current and previous and current['text']==previous['text'] and all(
+                abs(current[axis]-previous[axis])<0.5 for axis in ('x','y')):
+                return current
+            return None
+        selected_model=retry(stable_model_option,20);click(selected_model)
         def selected_in_trigger():
             # The App rebuilds ancestors when the menu closes. Recheck the
             # actual composer button at its original screen position rather
