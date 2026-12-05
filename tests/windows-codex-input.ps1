@@ -1,5 +1,5 @@
 # Synthetic acceptance only. Ordinary desktop input; CDP supplies geometry only.
-param([string]$Evidence,[string]$ExpectedExecutable,[string]$Mode,[string]$Name,[double]$X,[double]$Y,[string]$TextFile)
+param([string]$Evidence,[string]$ExpectedExecutable,[string]$Mode,[string]$Name,[double]$X,[double]$Y,[string]$TextFile,[switch]$Serve)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 . "$repo/usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1" -Evidence $Evidence -Library
@@ -12,6 +12,7 @@ public class CodexInputGeometry {
  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h,ref Point p);
 }
 '@
+function Invoke-CodexInput([string]$Mode,[string]$Name,[double]$X,[double]$Y,[string]$TextFile) {
 $targets=@([DesktopReadyNative]::Windows() | Where-Object {
  $w=[IntPtr]$_;$owner=Get-Process -Id ([DesktopReadyNative]::Owner($w)) -ErrorAction SilentlyContinue
  $owner -and $owner.Path -eq $ExpectedExecutable -and -not [DesktopReadyNative]::Cloaked($w)
@@ -22,7 +23,7 @@ elseif($targets.Count -eq 1){$h=[IntPtr]$targets[0]}
 else{Snapshot "$Name-ambiguous"|Out-Null;throw "Cannot identify one actual official Codex window, found $($targets.Count)"}
 try {Assert-VisibleTarget $h $Name} catch {Snapshot "$Name-failed"|Out-Null;throw}
 Capture "$Name-before"
-if($Mode -eq 'capture'){Capture $Name;exit}
+if($Mode -eq 'capture'){Capture $Name;return}
 if($Mode -eq 'click') {
  if($X -lt 0 -or $X -gt 1 -or $Y -lt 0 -or $Y -gt 1){throw 'Invalid normalized control geometry'}
  $rect=New-Object CodexInputGeometry+Rect;$origin=New-Object CodexInputGeometry+Point
@@ -39,3 +40,19 @@ if($Mode -eq 'click') {
  if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Codex lost foreground before Escape'}
  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
 } else {throw 'Unknown input operation'}
+Capture "$Name-after"
+}
+if($Serve) {
+ [Console]::InputEncoding=New-Object Text.UTF8Encoding($false)
+ [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
+ Write-Output '{"codex_input_ready":true}'
+ while($null -ne ($line=[Console]::ReadLine())) {
+  try {
+   $request=$line|ConvertFrom-Json
+   Invoke-CodexInput -Mode $request.mode -Name $request.name -X $request.x -Y $request.y -TextFile $request.text_file
+   @{codex_input_result=$true;ok=$true;name=$request.name}|ConvertTo-Json -Compress|Write-Output
+  } catch {
+   @{codex_input_result=$true;ok=$false;name=$request.name;error=$_.Exception.Message}|ConvertTo-Json -Compress|Write-Output
+  }
+ }
+} else {Invoke-CodexInput -Mode $Mode -Name $Name -X $X -Y $Y -TextFile $TextFile}

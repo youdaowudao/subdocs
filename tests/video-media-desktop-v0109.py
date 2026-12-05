@@ -8,10 +8,12 @@ import http.server
 import json
 import os
 import pathlib
+import queue
 import re
 import runpy
 import shutil
 import subprocess
+import threading
 import time
 
 from websocket import create_connection
@@ -243,6 +245,7 @@ def main():
 
     save()
     fixture=None
+    input_worker=None
     try:
         if os.name=='nt':
             backend,launch,app_executable=windows_app(work,report)
@@ -379,16 +382,41 @@ def main():
         launch()
         save(status='desktop_started')
         input_number=0
+        input_responses=queue.Queue()
+        def read_input_reply(field):
+            deadline=time.monotonic()+120
+            while time.monotonic()<deadline:
+                try: line=input_responses.get(timeout=max(0.01,deadline-time.monotonic()))
+                except queue.Empty: break
+                if line is None: raise RuntimeError('Native input helper exited before evidence')
+                with (report/'windows-input-helper.log').open('a',encoding='utf-8') as log: log.write(line)
+                try: reply=json.loads(line)
+                except ValueError: continue
+                if isinstance(reply,dict) and reply.get(field) is True: return reply
+            raise RuntimeError('Timed out waiting for native input evidence')
+        if os.name=='nt':
+            # Keep the same native input process alive between menu actions;
+            # initialization and teardown must not interrupt an open menu.
+            input_worker=subprocess.Popen(['powershell','-NoProfile','-STA','-File',str(repo/'tests/windows-codex-input.ps1'),'-Evidence',str(report),'-ExpectedExecutable',str(app_executable),'-Serve'],
+                stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                text=True,encoding='utf-8',errors='replace',bufsize=1,creationflags=subprocess.CREATE_NO_WINDOW)
+            def collect_input_output():
+                for line in input_worker.stdout: input_responses.put(line)
+                input_responses.put(None)
+            threading.Thread(target=collect_input_output,daemon=True).start()
+            read_input_reply('codex_input_ready')
         def windows_input(mode,point=None,text=None,name=None):
             nonlocal input_number
             input_number+=1
-            cmd=['powershell','-NoProfile','-STA','-File',str(repo/'tests/windows-codex-input.ps1'),'-Evidence',str(report),'-ExpectedExecutable',str(app_executable),'-Mode',mode,'-Name',name or f'input-{input_number:02d}']
+            request={'mode':mode,'name':name or f'input-{input_number:02d}'}
             if point is not None:
                 size=evaluate('JSON.stringify({width:innerWidth,height:innerHeight})')
-                cmd+=['-X',str(point['x']/size['width']),'-Y',str(point['y']/size['height'])]
+                request.update(x=point['x']/size['width'],y=point['y']/size['height'])
             if text is not None:
-                textfile=work/'synthetic-input.txt';textfile.write_text(text,encoding='utf-8');cmd+=['-TextFile',str(textfile)]
-            run(cmd,timeout=120)
+                textfile=work/'synthetic-input.txt';textfile.write_text(text,encoding='utf-8');request['text_file']=str(textfile)
+            input_worker.stdin.write(json.dumps(request)+'\n');input_worker.stdin.flush()
+            reply=read_input_reply('codex_input_result')
+            assert reply.get('name')==request['name'] and reply.get('ok'),reply
         def click(point):
             if os.name=='nt':
                 windows_input('click',point=point)
@@ -628,6 +656,14 @@ def main():
             pass
         save(status='failed',error=str(error)[-1500:],model_calls=model.models if 'model' in locals() else [],tool_outputs=model.outputs[-3:] if 'model' in locals() else [],request_shapes=model.request_shapes if 'model' in locals() else [],requests=fixture.requests if fixture else [],command_results=model.results if 'model' in locals() else [],background_model_calls=model.background_models if 'model' in locals() else [])
         raise
+    finally:
+        if input_worker is not None:
+            try: input_worker.stdin.close()
+            except OSError: pass
+            try: input_worker.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                input_worker.kill()
+                input_worker.wait(timeout=10)
 
 
 if __name__=='__main__':
