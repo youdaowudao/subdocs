@@ -104,7 +104,8 @@ jobs:
               $exitCode = $LASTEXITCODE
             } finally { $ErrorActionPreference = $previousPreference }
             $result | ForEach-Object { Write-Host $_ }
-            if ($exitCode -eq 0) { $ready = $true; break }
+            $proof = Join-Path $evidence 'readiness.json'
+            if ($exitCode -eq 0 -and (Test-Path -LiteralPath $proof) -and ((Get-Content -Raw -LiteralPath $proof | ConvertFrom-Json).ready -eq $true)) { $ready = $true; break }
             $text = $result -join "`n"
             if ($text -notmatch 'Actual mouse and keyboard events were not received|Probe lost foreground before evidence|Actual target window not visibly foreground') { throw 'Unknown desktop preparation failure; see evidence' }
             if ($attempt -lt 3) { Start-Sleep -Seconds 2 }
