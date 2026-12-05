@@ -24,18 +24,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: 不开VPN-0.10.11
-            key: default-0.10.11
-            args: --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.11/usegoodai-imagines-tool-v0.10.11-darwin-arm64
+          - name: 不开VPN-0.10.12
+            key: default-0.10.12
+            args: --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.12/usegoodai-imagines-tool-v0.10.12-darwin-arm64
           - name: 系统代理VPN-0.10.11
             key: vpn-0.10.11
             args: --vpn --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.11/usegoodai-imagines-tool-v0.10.11-darwin-arm64
-          - name: 系统代理VPN-0.10.11
-            key: vpn-0.10.11
-            args: --vpn --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.11/usegoodai-imagines-tool-v0.10.11-darwin-arm64
-          - name: TUN模式-0.10.11
-            key: tun-0.10.11
-            args: --tun --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.11/usegoodai-imagines-tool-v0.10.11-darwin-arm64
+          - name: 系统代理VPN-0.10.12
+            key: vpn-0.10.12
+            args: --vpn --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.12/usegoodai-imagines-tool-v0.10.12-darwin-arm64
+          - name: TUN模式-0.10.12
+            key: tun-0.10.12
+            args: --tun --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.12/usegoodai-imagines-tool-v0.10.12-darwin-arm64
     steps:
       - uses: actions/checkout@v5
         with:
@@ -65,9 +65,9 @@ jobs:
           - name: 系统代理VPN-0.10.11
             key: vpn-0.10.11
             args: --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.11/usegoodai-imagines-tool-v0.10.11-windows-amd64.exe
-          - name: 系统代理VPN-0.10.11
-            key: vpn-0.10.11
-            args: --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.11/usegoodai-imagines-tool-v0.10.11-windows-amd64.exe
+          - name: 系统代理VPN-0.10.12
+            key: vpn-0.10.12
+            args: --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.12/usegoodai-imagines-tool-v0.10.12-windows-amd64.exe
     steps:
       - name: 保留发布文件原始字节
         run: git config --global core.autocrlf false
