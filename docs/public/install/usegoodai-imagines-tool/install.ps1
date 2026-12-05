@@ -56,7 +56,7 @@ if ($Architecture.ToUpperInvariant() -ne "AMD64") {
     throw ("安装失败：V0.10.12 仅支持 64 位 x64 Windows，当前架构为 " + $Architecture + "。")
 }
 $Artifact = "usegoodai-imagines-tool-v0.10.12-windows-amd64.exe"
-$ExpectedSha256 = "41eeeeddc5977b7a4f0c855b6d756aff8f016e0457a3ee60b2467615b37e15f9"
+$ExpectedSha256 = "1e937240b832041ed8b1099eaf3f68ee665c5acacd7614d1082bb9e9db2823de"
 
 $ToolCodexHome = if ([string]::IsNullOrWhiteSpace($env:CODEX_HOME)) { Join-Path $HOME ".codex" } else { $env:CODEX_HOME }
 $InstalledReleasePath = Join-Path $ToolCodexHome "tools\usegoodai-imagines-tool\RELEASE"

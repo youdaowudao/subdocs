@@ -1,2 +1,2 @@
-V0.10.12 source be34a2811c95c5870176ee6ffa5e047d9fffada2
+V0.10.12 source 8f5afd23bd974f8b25f65a7a3cdd4b486648f506 (product code 3191b37)
 Synthetic local endpoints only; no production generation.

@@ -20,17 +20,17 @@ fi
 case "$system_name/$machine_name/$translated" in
   Darwin/arm64/*|Darwin/x86_64/1)
     artifact="usegoodai-imagines-tool-v0.10.12-darwin-arm64"
-    expected_sha256="1fbfa974ad3a30ef5d2ad4dbb9f31e9a44fb39f2b4089ec61ff5871958995e94"
+    expected_sha256="6a2532dcc5da0651029316dfb1ce0eeabdfadca7b3ac0efec1f35a451b1d820a"
     expected_binary_format="macho-arm64"
     ;;
   Darwin/x86_64/*)
     artifact="usegoodai-imagines-tool-v0.10.12-darwin-amd64"
-    expected_sha256="2670cc1352a721795377b962b2d6ce24cb405873c776891e058f575cdb292cba"
+    expected_sha256="d63029ad16cab60265df238f9b8cdc02a20f2bc4d51c0af55705effc520d38c2"
     expected_binary_format="macho-x86_64"
     ;;
   Linux/x86_64/*|Linux/amd64/*)
     artifact="usegoodai-imagines-tool-v0.10.12-linux-amd64"
-    expected_sha256="52b540d7872806d77920a2eefa1395f15f90f024df1b39c3feaad1959de3817e"
+    expected_sha256="222a85450fec54f61ed0e41c37ae7bc1aaebb74e5316bdb4adcd04853dc16165"
     expected_binary_format="elf-x86_64"
     ;;
   *)
