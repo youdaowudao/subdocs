@@ -225,6 +225,22 @@ def main():
             time.sleep(1)
         raise RuntimeError('Timed out waiting for desktop. '+str(state.get('last_observation','')))
 
+    def stable_location(read):
+        # Require two consecutive matching locations across retry's one-second
+        # interval before native input can use an animated menu control.
+        previous=None
+        def sample():
+            nonlocal previous
+            prior=previous
+            previous=None
+            current=read()
+            previous=current
+            if current and prior and current['text']==prior['text'] and all(
+                abs(current[axis]-prior[axis])<0.5 for axis in ('x','y')):
+                return current
+            return None
+        return sample
+
     save()
     fixture=None
     try:
@@ -424,10 +440,12 @@ def main():
           const bs=[...document.querySelectorAll('button')].filter(e=>e.getClientRects().length&&!e.disabled);
           const b=bs.find(e=>/gpt-6\.1-terra|6\.1.*terra/i.test(e.innerText+' '+e.getAttribute('aria-label')));
           if(!b)return 'null';const r=b.getBoundingClientRect();
+          const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+          if(!hit||!(b===hit||b.contains(hit)))return 'null';
           const parts=[];for(let e=b;e&&e!==document.body;e=e.parentElement){const tag=e.tagName.toLowerCase();const peers=[...e.parentElement.children].filter(x=>x.tagName===e.tagName);parts.unshift(tag+':nth-of-type('+(peers.indexOf(e)+1)+')');}
           return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,text:b.innerText,path:'body>'+parts.join('>')});
         })()'''
-        model_button=retry(lambda:evaluate(model_button_js),30)
+        model_button=retry(stable_location(lambda:evaluate(model_button_js)),30)
         model_choices_js=r'''(() => {
           const trigger=document.querySelector(__TRIGGER__);
           return JSON.stringify([...document.querySelectorAll('[role=option],[role=menuitem],[role=menuitemradio],[role=menu] button,button,[role=button],span')].filter(e=>{
@@ -439,8 +457,8 @@ def main():
         })()'''
         model_choices_js=model_choices_js.replace('__TRIGGER__',json.dumps(model_button['path']))
         before_choices=evaluate(model_choices_js)
-        click(model_button)
         state['model_picker_initial']=model_button
+        click(model_button)
         state['model_picker_open_controls']=evaluate(model_choices_js)
         save(status='model_picker_opened')
         def new_model_option():
@@ -453,24 +471,12 @@ def main():
             def model_submenu_row():
                 rows=[e for e in evaluate(model_choices_js) if e not in before_choices and re.fullmatch(r'\s*(?:gpt-6\.1-terra|6\.1\s+Terra)\s*[>›]?\s*',e['text'],re.I)]
                 return min(rows,key=lambda e:e['area']) if rows else None
-            submenu=retry(model_submenu_row,20);click(submenu)
+            submenu=retry(stable_location(model_submenu_row),20)
             state['model_picker_submenu']=submenu
+            click(submenu)
             state['model_picker_options']=evaluate(model_choices_js)
             save(status='model_submenu_opened')
-        # Native input starts a separate helper. Only use a menu location that
-        # has stopped moving; the opening animation otherwise yields a valid
-        # hit at a position occupied by a different model a moment later.
-        previous_option=None
-        def stable_model_option():
-            nonlocal previous_option
-            current=new_model_option()
-            previous=previous_option
-            previous_option=current
-            if current and previous and current['text']==previous['text'] and all(
-                abs(current[axis]-previous[axis])<0.5 for axis in ('x','y')):
-                return current
-            return None
-        selected_model=retry(stable_model_option,20);click(selected_model)
+        selected_model=retry(stable_location(new_model_option),20);click(selected_model)
         def selected_in_trigger():
             # The App rebuilds ancestors when the menu closes. Recheck the
             # actual composer button at its original screen position rather
