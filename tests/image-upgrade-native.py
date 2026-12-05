@@ -191,7 +191,7 @@ def main():
             auth = home / "auth.json"
             auth.write_bytes(b'{"OPENAI_API_KEY":"synthetic-programming-key"}\n')
             run([str(previous), "install", "--key-stdin"], env, input="old-image-key\n")
-            skill = home / "skills/usegoodai-image-generation/SKILL.md"
+            skill = home / "skills/usegoodai-image-video/SKILL.md"
             assert skill.is_file()
             tool = home / "tools/usegoodai-imagines-tool"
             tool.rename(work / "removed-previous-tool")
