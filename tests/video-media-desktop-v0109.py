@@ -425,9 +425,9 @@ def main():
                 textfile=work/'synthetic-input.txt';textfile.write_text(text,encoding='utf-8');request['text_file']=str(textfile)
             try:
                 input_worker.stdin.write(json.dumps(request)+'\n');input_worker.stdin.flush()
-            except (OSError,ValueError) as error:
-                fail_native_input('Native input pipe failed: '+str(error))
-            reply=read_input_reply('codex_input_result')
+                reply=read_input_reply('codex_input_result')
+            except (OSError,ValueError,IndexError,RuntimeError) as error:
+                fail_native_input('Native input communication or evidence failed: '+str(error))
             if reply.get('name')!=request['name'] or reply.get('ok') is not True:
                 fail_native_input('Native input did not confirm operation: '+str(reply))
         def click(point):
