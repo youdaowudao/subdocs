@@ -40,7 +40,7 @@ test('includes the updated text pricing groups in order', () => {
       { id: 'anthropic-max-external', name: 'CC MAX 外接分组', multiplier: 1.5 },
       { id: 'grok-free', name: 'free号池', multiplier: 0.1 },
       { id: 'grok-4.5', name: 'heavy号池', multiplier: 0.3 },
-      { id: 'gemini-antigravity', name: 'Gemini 分组（反重力 Antigravity 反代，不稳定待维修）', multiplier: 1.1 },
+      { id: 'gemini-antigravity', name: 'Gemini 分组（反重力 Antigravity 反代，不稳定待维修）', multiplier: 1 },
       { id: 'gemini-per-request', name: 'gemini按次', multiplier: 1 },
       { id: 'deepseek', name: 'DeepSeek 分组', multiplier: 0.45 },
       { id: 'domestic', name: '国产之光', multiplier: 0.45 },
@@ -60,7 +60,7 @@ test('keeps the model category tabs in the requested order', () => {
       { id: 'gpt', name: 'GPT', kind: 'text', groupIds: ['pro-plus', 'gpt-0.18', 'full', 'gpt-0.35', 'gpt-ultrafast'], defaultGroupId: 'gpt-0.18' },
       { id: 'anthropic', name: 'Anthropic', kind: 'text', groupIds: ['anthropic-main', 'anthropic-0.49', 'anthropic-max', 'anthropic-max-external'], defaultGroupId: undefined },
       { id: 'grok', name: 'Grok', kind: 'text', groupIds: ['grok-4.5'], defaultGroupId: undefined },
-      { id: 'gemini', name: 'Gemini', kind: 'text', groupIds: ['gemini-antigravity'], defaultGroupId: undefined },
+      { id: 'gemini', name: 'Gemini', kind: 'text', groupIds: ['gemini-antigravity', 'gemini-per-request'], defaultGroupId: undefined },
       { id: 'deepseek', name: 'DeepSeek', kind: 'text', groupIds: ['deepseek'], defaultGroupId: undefined },
       { id: 'domestic', name: 'GLM', kind: 'text', groupIds: ['domestic'], defaultGroupId: undefined },
       { id: 'qwen', name: 'Qwen 千问', kind: 'text', groupIds: ['qwen'], defaultGroupId: undefined },
@@ -595,18 +595,18 @@ test('puts the new Gemini 4 models first and preserves the remaining models in t
   )
 })
 
-test('calculates Gemini group prices from their applicable bases at 1.1x', () => {
+test('calculates Gemini group prices from their applicable bases at 1x', () => {
   const group = TEXT_GROUPS.find((item) => item.id === 'gemini-antigravity')
   const models = getTextModelsForGroup(group.id)
 
-  assert.equal(group.multiplier, 1.1)
+  assert.equal(group.multiplier, 1)
   assert.ok(!TEXT_GROUPS.some((item) => item.id === 'gemini-4-argon'))
   assert.deepEqual(getTextModelsForGroup('gemini-4-argon'), [])
   for (const [id, expected] of [
-    ['gemini-4-neon', { input: 3.3, output: 16.5, cachedInput: 0.165, total: 19.8 }],
-    ['gemini-4-hydrogen', { input: 1.65, output: 8.25, cachedInput: 0.0825, total: 9.9 }],
-    ['gemini-4-carbon', { input: 2.2, output: 11, cachedInput: 0.11, total: 13.2 }],
-    ['gemini-4-argon', { input: 2.2, output: 11, cachedInput: 0.11, total: 13.2 }],
+    ['gemini-4-neon', { input: 3, output: 15, cachedInput: 0.15, total: 18 }],
+    ['gemini-4-hydrogen', { input: 1.5, output: 7.5, cachedInput: 0.075, total: 9 }],
+    ['gemini-4-carbon', { input: 2, output: 10, cachedInput: 0.1, total: 12 }],
+    ['gemini-4-argon', { input: 2, output: 10, cachedInput: 0.1, total: 12 }],
   ]) {
     const model = models.find((item) => item.id === id)
     const price = calculateTextPrice(model.officialUsd, group.multiplier, 'usd', model.billingOverridesUsd)
@@ -906,17 +906,17 @@ test('includes verified Gemini 4 price baselines and preserves the published Bar
   )
 })
 
-test('calculates the existing Gemini 3.8 Flash model with the updated 1.1 multiplier', () => {
+test('calculates the existing Gemini 3.8 Flash model with the updated 1x multiplier', () => {
   const group = TEXT_GROUPS.find((item) => item.id === 'gemini-antigravity')
   const model = getTextModelsForGroup(group.id).find((item) => item.id === 'gemini-3.8-flash')
 
-  assert.equal(group.multiplier, 1.1)
+  assert.equal(group.multiplier, 1)
   assert.ok(model, 'Gemini 3.8 Flash should be available in the Gemini group')
   const price = calculateTextPrice(model.officialUsd, group.multiplier)
-  assert.ok(isClose(price.group.input, 0.825))
-  assert.ok(isClose(price.group.output, 4.125))
-  assert.ok(isClose(price.group.cachedInput, 0.0825))
-  assert.ok(isClose(price.group.total, 4.95))
+  assert.ok(isClose(price.group.input, 0.75))
+  assert.ok(isClose(price.group.output, 3.75))
+  assert.ok(isClose(price.group.cachedInput, 0.075))
+  assert.ok(isClose(price.group.total, 4.5))
 })
 
 test('keeps Gemini descriptions customer-facing with dates or concrete use cases', () => {
@@ -1022,7 +1022,7 @@ test('calculates the revised group totals from the official USD baseline', () =>
     ['anthropic-max-external', 52.5],
     ['grok-free', 3.5],
     ['grok-4.5', 10.5],
-    ['gemini-antigravity', 38.5],
+    ['gemini-antigravity', 35],
   ])
 
   for (const [groupId, expectedTotal] of expectedTotals) {

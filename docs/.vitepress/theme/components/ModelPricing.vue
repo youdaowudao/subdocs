@@ -343,15 +343,15 @@ const PRICE_FIELDS = [
                     </button>
                   </div>
                 </td>
-                <td v-if="isPerRequestGroup" class="pricing-cell-wide" data-label="每次请求价格">
-                  <strong class="group-price">{{ perRequestPriceFormatter.format(model.usdPerRequest) }}</strong>
-                  <span class="price-unit">/ 次</span>
-                </td>
-                <template v-else-if="model.priceNotice || (priceMode === 'group' && model.unavailableMessage)">
-                  <td :colspan="isDeepSeekCategory ? 6 : 5" class="model-unavailable-cell">
+                <template v-if="model.priceNotice || (priceMode === 'group' && model.unavailableMessage)">
+                  <td :colspan="isPerRequestGroup ? 1 : (isDeepSeekCategory ? 6 : 5)" class="model-unavailable-cell">
                     {{ model.priceNotice || model.unavailableMessage }}
                   </td>
                 </template>
+                <td v-else-if="isPerRequestGroup" class="pricing-cell-wide" data-label="每次请求价格">
+                  <strong class="group-price">{{ perRequestPriceFormatter.format(model.usdPerRequest) }}</strong>
+                  <span class="price-unit">/ 次</span>
+                </td>
                 <template v-else>
                   <td v-if="isDeepSeekCategory" class="deepseek-price-period" data-label="计费时段">
                     <strong>{{ model.priceLabel }}</strong>

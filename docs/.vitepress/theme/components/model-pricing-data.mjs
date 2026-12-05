@@ -172,7 +172,7 @@ export const TEXT_GROUPS = [
   {
     id: 'gemini-antigravity',
     name: 'Gemini 分组（反重力 Antigravity 反代，不稳定待维修）',
-    multiplier: 1.1,
+    multiplier: 1,
     description: '适合 Antigravity、代理式编程和 Gemini 模型测试',
     modelIds: GEMINI_MODEL_IDS,
   },
@@ -182,12 +182,12 @@ export const TEXT_GROUPS = [
     multiplier: 1,
     description: '每次请求按所选模型的固定美元价格计费',
     perRequestModels: [
-      { id: 'gemini-3.1-pro-preview', usdPerRequest: 0.12 },
-      { id: 'gemini-4-argon', usdPerRequest: 0.225 },
-      { id: 'gemini-4-hydrogen', usdPerRequest: 0.225 },
-      { id: 'gemini-3.8-flash', usdPerRequest: 0.12 },
-      { id: 'gemini-4-neon', usdPerRequest: 0.225 },
-      { id: 'gemini-4-carbon', usdPerRequest: 0.255 },
+      { id: 'gemini-3.8-flash', usdPerRequest: 0.05 },
+      { id: 'gemini-4-hydrogen', usdPerRequest: 0.08 },
+      { id: 'gemini-3.1-pro-preview', priceNotice: '未上线' },
+      { id: 'gemini-4-argon', priceNotice: '未上线' },
+      { id: 'gemini-4-neon', priceNotice: '未上线' },
+      { id: 'gemini-4-carbon', priceNotice: '未上线' },
     ],
   },
   {
@@ -276,7 +276,7 @@ export const MODEL_CATEGORIES = [
     name: 'Gemini',
     iconSvg: GEMINI_ICON,
     kind: 'text',
-    groupIds: ['gemini-antigravity'],
+    groupIds: ['gemini-antigravity', 'gemini-per-request'],
   },
   {
     id: 'deepseek',
