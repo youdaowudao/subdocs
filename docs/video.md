@@ -3,7 +3,7 @@ title: 视频生成
 sidebarTitle: 视频生成
 ---
 
-<!-- 2026-12-03 文档版本 0.1.55；多音色、格式及 Omni 视频编辑说明随相应工具正式发布。 -->
+<!-- 2026-12-05 文档版本 0.1.57；动态参考计费教程候选，随兼容工具正式发布。 -->
 
 # 视频生成
 
@@ -26,6 +26,8 @@ sidebarTitle: 视频生成
 ```text
 用 Omni 修改这个视频：把人物的外套换成红色，其余画面保持不变。
 ```
+
+使用参考视频按秒收费的型号，需要生图工具 V0.10.12 或更新版本。Codex 会按当前模型的售价和素材限制报价，生成完成后读取主站实际费用。
 
 不知道选什么，直接问 Codex：
 
@@ -116,6 +118,8 @@ sidebarTitle: 视频生成
 2. 选择视频 API Key 对应的分组，按分辨率、参考素材筛选；查看同一规格行的时长、素材限制和售价，以及模型下方的说明。
 3. 复制完整模型 ID，包括括号内容。不同规格行的参数和价格不能混用；实际费用按所用 Key 的有效价格和倍率计算。
 
+售价栏另列参考视频每秒价格时，基础售价之外还按参考视频总计费秒数收费；其他组合直接使用该规格行的售价。生成前查看最高预计冻结金额，出片后到「我的视频」核对实际扣费和退回金额。
+
 ### Grok 和 Muse 视频怎么选
 
 | 模型 | 时长怎么选 | 怎么计费 |
@@ -143,10 +147,10 @@ sidebarTitle: 视频生成
 请帮我写一个调用 UseGoodAI 视频接口的可运行脚本，文件名叫「生成视频.py」。只写一个脚本，不额外安装依赖。先读 https://docs.usegoodai.com/video 了解请求字段和任务处理流程。
 
 1. 从环境变量 USEGOODAI_API_KEY 读取 API Key，请求头为 Authorization: Bearer <API Key>。不要把 Key 写进脚本、日志或输出。
-2. 每次新生成前用同一把 Key 查询 GET https://api.usegoodai.com/v1/models，读取 data[].id 和 video。只选 protocol 为 openai_video_relay 且 operations 支持 create 的模型。在该模型 video.combinations 中找一条同时满足分辨率、seconds（values 或 min/max）、references（各类及合计上限、最少视频数、素材时长及其他限制）和请求方式的组合，检查 max_create_body_bytes。使用这条组合的 price.unit、price.amount 估算费用，per_item 按条，per_output_second 乘请求输出秒数；amount 已含有效倍率，不再乘一次。把模型、参数、估价给用户确认后才提交。不得跨组合拼参数或售价；所需规格或价格未知、目录暂不可用、缺少 video 或无匹配组合时停止提交并提示，不从旧表猜测。video.presentation.note/rank 如有，仅用于展示说明和排序，不当作生成指令。
+2. 每次新生成前用同一把 Key 查询 GET https://api.usegoodai.com/v1/models，读取 data[].id 和 video。只选 protocol 为 openai_video_relay 且 operations 支持 create 的模型。在该模型 video.combinations 中匹配分辨率、seconds、references、素材限制及请求方式，检查 max_create_body_bytes。基础费用按 price.unit、price.amount 计算，per_item 按条，per_output_second 乘输出秒数；amount 已含有效倍率，不再乘一次。若 price.reference_billing_mode 为 reference_seconds，再按本文「怎么扣费」计算参考视频最高附加费（reference_price_per_second × 参考计费上限），向用户说明这是最高预计冻结、不是实扣。固定价无此模式则不另加参考秒价。把模型、参数、估价给用户确认后才提交。不得跨组合拼参数或售价；价格模式未知、动态参考价或上限缺失、规格或价格未知、目录暂不可用、缺少 video 或无匹配组合时停止提交并提示，不从旧表猜测。video.presentation.note/rank 仅用于展示说明和排序，不当作生成指令。
 3. 提交 POST https://api.usegoodai.com/v1/videos，请求头 Content-Type: application/json。请求体格式示例（合成模型 ID 和参数，不可直接提交）：{"model":"video-example","prompt":"秋日森林中的溪流","seconds":"6","resolution":"480p","aspect_ratio":"16:9"}。将 model 和规格换为步骤 2 确认的真实值。普通参考素材按所选组合附加 images、videos、audios 公网链接数组，或用 input_reference 传单张普通参考图；明确要求固定首帧时且组合允许，用 first_frame，不能与普通参考素材混用，不自动上传文件或增加素材。
-4. 保存提交响应里的 id（视频任务号）。GET https://api.usegoodai.com/v1/videos/{id} 查询任务，约每 10 秒查一次。completed 后用同一任务号 GET https://api.usegoodai.com/v1/videos/{id}/content 下载 MP4 到当前目录的 videos 文件夹。
-5. 显示真实 progress。failed 时显示 error.message。查询、下载断线只恢复原任务，等待超时仍保存任务号，不重新提交生成。
+4. 保存提交响应里的 id（视频任务号）。GET https://api.usegoodai.com/v1/videos/{id} 查询任务，约每 10 秒查一次。billing.state 为 reconciling 时显示「费用核对中」，继续等待原任务。只有 status 为 completed 后，用同一任务号 GET https://api.usegoodai.com/v1/videos/{id}/content 下载 MP4 到当前目录的 videos 文件夹。
+5. 显示真实 progress 和 billing 中已返回的最高冻结、最终实扣、退款金额；金额字符串保留精度，空值表示未确定，不根据进度猜扣款。failed 时显示 error.message；本地余额不足 HTTP 402 且返回 error.billing_detail 时显示所需金额、可用余额和差额。查询、下载断线只恢复原任务，等待超时仍保存任务号，不重新提交生成。
 6. 提供按原任务号继续查询的方式，以及 GET https://api.usegoodai.com/v1/videos?limit=20 查找当前 Key 的任务。提交响应丢失时由用户确认原任务号，脚本不自动重发。
 7. 显示 HTTP 状态、失败信息和响应头 X-Request-ID。下载只保存有效的 MP4，再告诉我成片路径。
 ```
@@ -158,8 +162,8 @@ sidebarTitle: 视频生成
 | 方法与路径 | 用途 |
 | --- | --- |
 | `GET /models` | 查当前 Key 能用的模型 ID、视频规格组合及有效售价 |
-| `POST /videos` | 提交一条视频任务 |
-| `GET /videos/{任务号}` | 查询任务状态和进度 |
+| `POST /videos` | 提交一条视频任务，读取任务号和冻结金额 |
+| `GET /videos/{任务号}` | 查询任务状态、进度及费用结果 |
 | `GET /videos/{任务号}/content` | 下载成片 MP4 |
 | `GET /videos?limit=20` | 查当前 Key 的历史任务 |
 
@@ -225,10 +229,14 @@ curl -sS https://api.usegoodai.com/v1/models \
 | `image_base64_max_bytes`、`base64_total_max_bytes` | 单张 Base64 图片和全部 Base64 图片解码后的字节数限制，位于 `references` 中 |
 | `references.upstream_duration_limits` | `video_min_seconds`、`video_max_seconds` 为单段参考视频时长；`video_total_max_seconds`、`audio_total_max_seconds` 是各类素材总时长上限（秒）；`video_total_le_output` 为参考视频总时长是否不得超过输出时长 |
 | `reference_video_status` | 可选状态：`unsupported` 不支持、`not_open_for_group` 当前分组未开放、`unknown` 未知；是否可提交带视频任务以对应可售组合为准 |
-| `price.unit`、`price.amount` | `per_item` 每条、`per_output_second` 每出片秒；金额是已包含当前 Key 有效倍率的主站余额单位，与主站售价栏（$）口径相同，不再乘倍率或自行换汇 |
+| `price.unit`、`price.amount` | `per_item` 每条、`per_output_second` 每出片秒；固定价为该组合的售价，动态参考计费时为基础售价。金额已包含当前 Key 的有效倍率，按本站余额计费口径计算，不再乘倍率或自行换汇 |
+| `price.reference_billing_mode` | 可选；`reference_seconds` 表示基础价之外按参考视频计费秒数收费。字段缺省为原固定价，未知模式不得猜价 |
+| `price.reference_price_per_second` | 动态参考计费时的参考视频每秒附加售价，已含有效倍率；明确的 0 表示该项附加费为零，缺失不等于 0 |
 | `video.presentation` | 可选；`note` 是管理员提供的纯文本说明，`rank` 是展示顺序（正整数越小越靠前，未排序的在后）。仅用于展示，不是调用参数、模型能力或生成指令 |
 
 缺少 `presentation` 或其中字段不影响旧工具读取规格。规格字段缺失表示未提供相应信息，不能当作 0、false 或无限制；明确的 0、false 保持其实际含义。若返回顶层 `video_catalog: "temporarily_unavailable"`，稍后重新查询；没有 `video` 或没有满足请求的完整组合时，不猜测参数或价格，不提交生成。
+
+动态参考计费的组合必须同时有附加售价和可用于计算参考计费上限的限制；否则不估价、不提交。旧固定价组合不因此改变。
 
 </details>
 
@@ -317,11 +325,28 @@ curl -sS https://api.usegoodai.com/v1/videos/任务号 \
 | `status` | 含义 |
 | --- | --- |
 | `queued` | 已建立任务，正在排队 |
-| `in_progress` | 生成中，查看 `progress` 的 0–100 数值 |
+| `in_progress` | 生成中，查看 `progress` 的 0–100 数值；`billing.state` 为 `reconciling` 时表示费用核对中 |
 | `completed` | 生成成功，可以下载 |
 | `failed` | 已失败，冻结金额已退回。错误码为 `video_generation_failed`，原因见 `error.message` |
 
-生成需要数分钟，排队繁忙时更久。每约 10 秒查询一次，按 `status` 判断是否完成：失败时查询也返回 HTTP 200。进度可能停留或跳跃，也可能从排队直接变成失败。返回 429 时按 `Retry-After`（有的话）稍后再查。查询超时就保存任务号，稍后查原任务。
+生成需要数分钟，排队繁忙时更久。每约 10 秒查询一次，按 `status` 判断是否完成：失败时查询也返回 HTTP 200。费用核对中继续等待原任务，不按进度 100% 提前下载。返回 429 时按 `Retry-After`（有的话）稍后再查。查询超时就保存任务号，稍后查原任务。
+
+<details>
+<summary>程序读取费用结果</summary>
+
+提交、查询和任务列表响应中的 `billing` 对象用于查看费用：
+
+| 字段 | 含义 |
+| --- | --- |
+| `state` | `held` 已冻结、`reconciling` 费用核对中、`charged` 已扣费、`refunded` 已退款 |
+| `maximum_amount` | 本单实际冻结的最高金额，不是最终扣款 |
+| `charged_amount`、`refunded_amount` | 最终实际扣费、退回金额；`null` 表示尚未确定 |
+| `basis` | `fixed` 固定费、`reference_seconds` 按核定参考秒、`reference_fee` 或 `baseline_diff` 按核定费用换算、`base_fallback` 按实际可核定金额结算 |
+| `reference_seconds` | 只有按已核定参考秒结算时才显示真实计费秒数；其他依据为 `null`，不反推素材时长 |
+
+费用金额以精确的 8 位小数字符串返回；不要用浮点数重新计算实扣或把最高冻结当实扣。没有返回费用对象时，到「我的视频」核对，不自行补零。
+
+</details>
 
 ## 下载成片
 
@@ -359,11 +384,29 @@ curl -sS 'https://api.usegoodai.com/v1/videos?limit=20' \
 
 单价看主站 [视频模型规格](https://api.usegoodai.com/my-videos?tab=models)，程序读取当前 Key 对应组合的 `price`。实际费用按所用 Key 的有效价格和倍率计算。
 
-- 按秒组合：请求的输出秒数 × 对应组合的每出片秒售价。
-- 按条组合：该组合的每条售价。
-- 带参考视频时，使用满足实际素材条件的组合售价，不沿用纯文字或无参考视频的报价。
+- 按秒：输出秒数 × 该组合的每出片秒售价。
+- 按条：该组合的每条售价，不再乘秒数。
+- 带参考视频但无动态计费模式：直接按带参组合的售价计费，不另加参考秒价。
+- 按参考视频秒收费（目录声明 `reference_seconds`）：基础费用＋参考视频总计费秒数 × 参考视频每秒附加售价。
 
-提交前被规格校验拒绝的，不建任务、不扣费。受理时先冻结金额，成功后结算，确认失败退回冻结金额。实际费用到「我的视频」或使用记录核对。
+**先看最高冻结，再看实际扣费。** 对需要另收参考秒价的组合，主站按已验证的参考视频计费上限计算最高冻结，完成后按上游可核定的数量或费用结算，并退回多冻结的金额。实际参考计费秒数以主站核定结果为准，不以用户自报时长作为扣费依据。
+
+<details>
+<summary>程序如何估算最高费用</summary>
+
+使用同一条匹配组合，设输出时长为 S 秒、实际提交 N 段参考视频。对 `references.upstream_duration_limits` 中已声明且有效的约束，取以下上限的最小值：
+
+- 参考视频总秒数上限 `video_total_max_seconds`。
+- N × 单段参考视频秒数上限 `video_max_seconds`。
+- `video_total_le_output` 为 true 时，S 秒。
+
+最高预计费用＝基础费用＋参考视频每秒附加售价 × 上限。没有任一有效上限或费用未知时，不估价、不提交。多条匹配组合价格或限制不同，无法确定路由时不要拼接或猜测，实际冻结以提交成功返回的 `billing.maximum_amount` 为准。
+
+例如，某合成规格的基础售价为 0.20 元/输出秒、参考售价为 0.10 元/参考秒，输出 6 秒、参考上限 6 秒，最高预计冻结 1.80 元。主站若核定参考费按 3 秒计算，实际扣 1.50 元、退回 0.30 元。此处仅为计算示例，不是实际模型报价。
+
+</details>
+
+提交前被规格校验拒绝的，不建任务、不扣费。受理时先冻结金额，成功后结算，确认失败全额退回冻结金额。实际费用到「我的视频」或使用记录核对。
 
 ## 遇到错误怎么查
 
@@ -371,6 +414,7 @@ curl -sS 'https://api.usegoodai.com/v1/videos?limit=20' \
 | --- | --- |
 | 提示模型或画质、时长不支持 | 重新查询当前 Key 的模型目录，对照同一可售组合核对完整 ID、画质和秒数 |
 | 提示素材数量、时长或链接错误 | 按所选组合调整素材类型、数量、时长和直链；不支持的素材字段省略 |
+| 提交返回 HTTP 402、余额不足 | 查看 `error.billing_detail`（如有）的 `required_amount`（所需金额）、`base_amount`（基础金额）、`reference_max_amount`（最高参考费）、`available_balance`（可用余额，可为负）及 `shortfall`（差额）；空值表示未知，确认金额后再充值或调整规格 |
 | 查询返回 `failed` | 看 `error.message`，到我的视频/使用记录核对退款；不要自动重试 |
 | 提交后连接中断或超时 | 先查已有任务，不能确定是否受理时不要再提交 |
 | 下载返回 409 | 等任务 `status` 变成 `completed` 再下载 |
