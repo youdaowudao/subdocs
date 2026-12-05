@@ -35,4 +35,7 @@ if($Mode -eq 'click') {
  if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Codex lost foreground before input'}
  Set-Clipboard -Value ([IO.File]::ReadAllText($TextFile,[Text.Encoding]::UTF8))
  [System.Windows.Forms.SendKeys]::SendWait('^v')
+} elseif($Mode -eq 'escape') {
+ if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Codex lost foreground before Escape'}
+ [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
 } else {throw 'Unknown input operation'}

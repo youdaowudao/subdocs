@@ -400,12 +400,14 @@ def main():
           const editors=[...document.querySelectorAll('[role=textbox][contenteditable=true],textarea')].filter(e=>e.getClientRects().length);
           const editor=editors.at(-1); if(!editor) return 'null';
           const r=editor.getBoundingClientRect(); editor.focus();
-          return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,value:editor.value||editor.innerText||''});
+          return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,value:editor.value||editor.innerText||'',focused:editor===document.activeElement||editor.contains(document.activeElement)});
         })()"""
         def enter_prompt():
             editor=retry(lambda:evaluate(ready_editor),20)
             click(editor)
             if os.name=='nt':
+                focused=evaluate(ready_editor)
+                assert focused and focused['focused'], 'Actual composer did not receive system focus'
                 windows_input('text',text=request)
             else:
                 cdp(('Input.insertText',{'text':request}))
@@ -414,7 +416,10 @@ def main():
                     evaluate('JSON.stringify(document.execCommand("insertText",false,'+json.dumps(request)+'))')
             entered=evaluate(ready_editor)['value']
             assert PLACEHOLDER in entered, f'Desktop composer did not receive the prompt (length {len(entered)})'
-        if os.name=='nt': ready_editor=ready_editor.replace(' editor.focus();','')
+        if os.name=='nt':
+            ready_editor=ready_editor.replace(' editor.focus();', '''
+          const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+          if(!hit||!(hit===editor||editor.contains(hit)))return 'null';''')
         model_button_js=r'''(() => {
           const bs=[...document.querySelectorAll('button')].filter(e=>e.getClientRects().length&&!e.disabled);
           const b=bs.find(e=>/gpt-6\.1-terra|6\.1.*terra/i.test(e.innerText+' '+e.getAttribute('aria-label')));
@@ -480,6 +485,7 @@ def main():
         selected_text=retry(selected_in_trigger,20)
         state['model_selection']={'initial':model_button,'new_option':selected_model,'selected_trigger_text':selected_text}
         save(status='model_selected_in_window')
+        if os.name=='nt': windows_input('escape')
         enter_prompt()
         send_js="""(() => {
           const b=[...document.querySelectorAll('button[aria-label="Send"]')].find(e=>e.getClientRects().length&&!e.disabled);
