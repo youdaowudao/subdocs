@@ -452,7 +452,15 @@ def main():
             save(status='model_submenu_opened')
         selected_model=retry(new_model_option,20);click(selected_model)
         def selected_in_trigger():
-            current=evaluate('JSON.stringify(document.querySelector('+json.dumps(model_button['path'])+')?.innerText||null)')
+            # The App rebuilds ancestors when the menu closes. Recheck the
+            # actual composer button at its original screen position rather
+            # than an nth-child path that may now refer to a different node.
+            current=evaluate('''(() => {
+              const hit=document.elementFromPoint(__X__,__Y__);
+              const b=hit?.closest('button');
+              if(!b||b.closest('[role=menu],[role=dialog],[role=menuitem],[role=menuitemradio],[role=option]'))return 'null';
+              return JSON.stringify(b.innerText);
+            })()'''.replace('__X__',str(model_button['x'])).replace('__Y__',str(model_button['y'])))
             return current if isinstance(current,str) and re.search(r'gpt-6\.2-sol|6\.2.*sol',current,re.I) else None
         selected_text=retry(selected_in_trigger,20)
         state['model_selection']={'initial':model_button,'new_option':selected_model,'selected_trigger_text':selected_text}
