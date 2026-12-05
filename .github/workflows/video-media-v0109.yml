@@ -94,8 +94,18 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/video-media-desktop/readiness"
-          if (-not $?) { throw 'Runner desktop not ready' }
+          $ready = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            $evidence = "$env:RUNNER_TEMP/video-media-desktop/readiness/attempt-$attempt"
+            $result = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence $evidence 2>&1
+            $exitCode = $LASTEXITCODE
+            $result | ForEach-Object { Write-Host $_ }
+            if ($exitCode -eq 0) { $ready = $true; break }
+            $text = $result -join "`n"
+            if ($text -notmatch 'Actual mouse and keyboard events were not received|Probe lost foreground before evidence|Actual target window not visibly foreground') { throw 'Unknown desktop preparation failure; see evidence' }
+            if ($attempt -lt 3) { Start-Sleep -Seconds 2 }
+          }
+          if (-not $ready) { throw 'Runner desktop not ready after three complete probes' }
       - name: 实际官方 Codex 主窗口新建任务、旁白文件及播放验收
         shell: bash
         run: |
