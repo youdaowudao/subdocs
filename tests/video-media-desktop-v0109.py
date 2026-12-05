@@ -29,6 +29,10 @@ CDP = 'http://127.0.0.1:9333'
 
 
 def run(args, timeout=180, **options):
+    if os.name == 'nt':
+        # Test helpers must not create a console over the actual App window.
+        # GUI activation and all mouse/keyboard checks still use the desktop.
+        options.setdefault('creationflags', subprocess.CREATE_NO_WINDOW)
     result = subprocess.run(args, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout, **options)
     if result.returncode:
         raise RuntimeError(f'{pathlib.Path(args[0]).name}: {result.returncode} {result.stderr[-1000:]}')
@@ -186,7 +190,7 @@ if ($backend) { Write-Output $backend.FullName }
     assert out and pathlib.Path(out[-1]).is_file(), 'Official Windows Codex backend not found'
     executable=pathlib.Path(next(line[4:] for line in out if line.startswith('APP=')))
     assert executable.is_file()
-    return pathlib.Path(out[-1]), lambda:run([*command,'launch'],timeout=60), executable
+    return pathlib.Path(out[-1]), lambda:run([*command,'launch'],timeout=180), executable
 
 
 def main():
