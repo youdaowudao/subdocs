@@ -1243,3 +1243,24 @@ test('explains the currently exposed Omni generation and single-source edit choi
   assert.match(omni, /`videos` 数组中填一条可访问的 HTTPS 视频链接/)
   assert.match(omni, /实际售价以/)
 })
+
+test('documents only declared dynamic reference prices and the main-site billing result', () => {
+  const videoDoc = readFileSync(new URL('../docs/video.md', import.meta.url), 'utf8')
+  const imageDoc = readFileSync(new URL('../docs/image-video-group-image.md', import.meta.url), 'utf8')
+  const prompt = videoDoc.split('## 让 AI 写一个视频脚本')[1].split('## 接口一览')[0]
+  for (const field of ['reference_billing_mode', 'reference_seconds', 'reference_price_per_second', 'billing.state', 'error.billing_detail']) {
+    assert.ok(prompt.includes(field), field)
+  }
+  for (const field of ['video_total_max_seconds', 'video_max_seconds', 'video_total_le_output', 'maximum_amount', 'charged_amount', 'refunded_amount', 'reference_fee', 'baseline_diff', 'base_fallback', 'required_amount', 'base_amount', 'reference_max_amount', 'available_balance', 'shortfall']) {
+    assert.ok(videoDoc.includes('\x60' + field + '\x60') || videoDoc.includes('\x60billing.' + field + '\x60'), field)
+  }
+  assert.match(videoDoc, /最高预计费用＝基础费用＋参考视频每秒附加售价 × 上限/)
+  assert.match(videoDoc, /没有任一有效上限或费用未知时，不估价、不提交/)
+  assert.match(videoDoc, /费用核对中继续等待原任务，不按进度 100% 提前下载/)
+  assert.match(videoDoc, /明确的 0 表示该项附加费为零，缺失不等于 0/)
+  assert.match(videoDoc, /\x60available_balance\x60（可用余额，可为负）/)
+  assert.match(videoDoc, /此处仅为计算示例，不是实际模型报价/)
+  assert.match(videoDoc, /参考视频按秒收费的型号，需要生图工具 V0\.10\.12 或更新版本/)
+  assert.match(imageDoc, /使用参考视频按秒收费的模型时，先升级到 V0\.10\.12 或更新版本/)
+  assert.match(imageDoc, /使用 V0\.10\.11 或更新版本/)
+})
