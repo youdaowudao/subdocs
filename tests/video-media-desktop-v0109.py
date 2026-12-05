@@ -30,6 +30,10 @@ PLACEHOLDER = 'UseGoodAI image and video desktop acceptance'
 CDP = 'http://127.0.0.1:9333'
 
 
+class NativeInputFailure(Exception):
+    """An uncertain native action must never enter the DOM-read retry loop."""
+
+
 def run(args, timeout=180, **options):
     if os.name == 'nt':
         # Test helpers must not create a console over the actual App window.
@@ -383,17 +387,22 @@ def main():
         save(status='desktop_started')
         input_number=0
         input_responses=queue.Queue()
+        def fail_native_input(message):
+            if input_worker is not None and input_worker.poll() is None:
+                try: input_worker.kill()
+                except OSError: pass
+            raise NativeInputFailure(message)
         def read_input_reply(field):
             deadline=time.monotonic()+120
             while time.monotonic()<deadline:
                 try: line=input_responses.get(timeout=max(0.01,deadline-time.monotonic()))
                 except queue.Empty: break
-                if line is None: raise RuntimeError('Native input helper exited before evidence')
+                if line is None: fail_native_input('Native input helper exited before evidence')
                 with (report/'windows-input-helper.log').open('a',encoding='utf-8') as log: log.write(line)
                 try: reply=json.loads(line)
                 except ValueError: continue
                 if isinstance(reply,dict) and reply.get(field) is True: return reply
-            raise RuntimeError('Timed out waiting for native input evidence')
+            fail_native_input('Timed out waiting for native input evidence')
         if os.name=='nt':
             # Keep the same native input process alive between menu actions;
             # initialization and teardown must not interrupt an open menu.
@@ -414,9 +423,13 @@ def main():
                 request.update(x=point['x']/size['width'],y=point['y']/size['height'])
             if text is not None:
                 textfile=work/'synthetic-input.txt';textfile.write_text(text,encoding='utf-8');request['text_file']=str(textfile)
-            input_worker.stdin.write(json.dumps(request)+'\n');input_worker.stdin.flush()
+            try:
+                input_worker.stdin.write(json.dumps(request)+'\n');input_worker.stdin.flush()
+            except (OSError,ValueError) as error:
+                fail_native_input('Native input pipe failed: '+str(error))
             reply=read_input_reply('codex_input_result')
-            assert reply.get('name')==request['name'] and reply.get('ok'),reply
+            if reply.get('name')!=request['name'] or reply.get('ok') is not True:
+                fail_native_input('Native input did not confirm operation: '+str(reply))
         def click(point):
             if os.name=='nt':
                 windows_input('click',point=point)
