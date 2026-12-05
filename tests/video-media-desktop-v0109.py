@@ -176,6 +176,7 @@ if ($Mode -eq 'launch') {
     $null = Start-Codex '--remote-debugging-address=127.0.0.1 --remote-debugging-port=9333 --remote-allow-origins=http://127.0.0.1:9333'
 }
 $backend = Get-ChildItem -Path $script:codex.Dir -Recurse -Filter codex.exe | Where-Object FullName -Match 'resources' | Select-Object -First 1
+Write-Output ('APP='+$script:codex.Exe)
 if ($backend) { Write-Output $backend.FullName }
 """
     launcher.write_text(prelude+existing[start:end]+operations,encoding='utf-8-sig')
@@ -183,7 +184,9 @@ if ($backend) { Write-Output $backend.FullName }
     command=['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File',str(launcher),str(work),str(script_report)]
     out=run([*command,'install'],timeout=420).strip().splitlines()
     assert out and pathlib.Path(out[-1]).is_file(), 'Official Windows Codex backend not found'
-    return pathlib.Path(out[-1]), lambda:run([*command,'launch'],timeout=60)
+    executable=pathlib.Path(next(line[4:] for line in out if line.startswith('APP=')))
+    assert executable.is_file()
+    return pathlib.Path(out[-1]), lambda:run([*command,'launch'],timeout=60), executable
 
 
 def main():
@@ -222,7 +225,7 @@ def main():
     fixture=None
     try:
         if os.name=='nt':
-            backend,launch=windows_app(work,report)
+            backend,launch,app_executable=windows_app(work,report)
         else:
             backend=support['download_official_backend'](work,state)
             app=next((work/'app').glob('*.app'))
@@ -355,9 +358,31 @@ def main():
         fixture_module['serve'](https)
         launch()
         save(status='desktop_started')
+        input_number=0
+        def windows_input(mode,point=None,text=None,name=None):
+            nonlocal input_number
+            input_number+=1
+            cmd=['powershell','-NoProfile','-STA','-File',str(repo/'tests/windows-codex-input.ps1'),'-Evidence',str(report),'-ExpectedExecutable',str(app_executable),'-Mode',mode,'-Name',name or f'input-{input_number:02d}']
+            if point is not None:
+                size=evaluate('JSON.stringify({width:innerWidth,height:innerHeight})')
+                cmd+=['-X',str(point['x']/size['width']),'-Y',str(point['y']/size['height'])]
+            if text is not None:
+                textfile=work/'synthetic-input.txt';textfile.write_text(text,encoding='utf-8');cmd+=['-TextFile',str(textfile)]
+            run(cmd,timeout=60)
+        def click(point):
+            if os.name=='nt':
+                windows_input('click',point=point)
+            else:
+                cdp(*[('Input.dispatchMouseEvent',{'type':kind,'x':point['x'],'y':point['y'],'button':'left','clickCount':1})
+                      for kind in ('mousePressed','mouseReleased')])
         onboarding=(repo/'tests/chinese-onboarding.js').read_text(encoding='utf-8').replace('What kind of work|','What kind of work|Which best describes your work|')
+        if os.name=='nt':
+            onboarding=onboarding.replace('let action = null;', 'let action = null, target = null;')
+            onboarding=re.sub(r'\b(go|skip|input|label|next)\.click\(\)',r'target=\1',onboarding)
+            onboarding=onboarding.replace('text: text.slice(0, 3500), action,', '''text: text.slice(0, 3500), action, point:target?(()=>{const e=target.labels?.[0]||target;const r=e.getBoundingClientRect();return r.width>0&&r.height>0?{x:r.left+r.width/2,y:r.top+r.height/2}:null;})():null,''')
         def ready():
             page=evaluate(onboarding)
+            if os.name=='nt' and page.get('point') and not page.get('done'):click(page['point'])
             state['desktop']=page
             return page if page.get('done') else None
         retry(ready,130)
@@ -371,24 +396,6 @@ def main():
           const r=editor.getBoundingClientRect(); editor.focus();
           return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,value:editor.value||editor.innerText||''});
         })()"""
-        input_number=0
-        def windows_input(mode,point=None,text=None,name=None):
-            nonlocal input_number
-            input_number+=1
-            official_root=next(p for p in backend.parents if (p/'resources').is_dir())
-            cmd=['powershell','-NoProfile','-STA','-File',str(repo/'tests/windows-codex-input.ps1'),'-Evidence',str(report),'-ExpectedRoot',str(official_root),'-Mode',mode,'-Name',name or f'input-{input_number:02d}']
-            if point is not None:
-                size=evaluate('JSON.stringify({width:innerWidth,height:innerHeight})')
-                cmd+=['-X',str(point['x']/size['width']),'-Y',str(point['y']/size['height'])]
-            if text is not None:
-                textfile=work/'synthetic-input.txt';textfile.write_text(text,encoding='utf-8');cmd+=['-TextFile',str(textfile)]
-            run(cmd,timeout=60)
-        def click(point):
-            if os.name=='nt':
-                windows_input('click',point=point)
-            else:
-                cdp(*[('Input.dispatchMouseEvent',{'type':kind,'x':point['x'],'y':point['y'],'button':'left','clickCount':1})
-                      for kind in ('mousePressed','mouseReleased')])
         def enter_prompt():
             editor=retry(lambda:evaluate(ready_editor),20)
             click(editor)
@@ -401,6 +408,21 @@ def main():
                     evaluate('JSON.stringify(document.execCommand("insertText",false,'+json.dumps(request)+'))')
             entered=evaluate(ready_editor)['value']
             assert PLACEHOLDER in entered, f'Desktop composer did not receive the prompt (length {len(entered)})'
+        if os.name=='nt': ready_editor=ready_editor.replace(' editor.focus();','')
+        model_button_js=r'''(() => {
+          const bs=[...document.querySelectorAll('button')].filter(e=>e.getClientRects().length&&!e.disabled);
+          const b=bs.find(e=>/gpt-6\.1-sol|6\.1.*sol/i.test(e.innerText+' '+e.getAttribute('aria-label')))||bs.find(e=>/select.*model|choose.*model|model.*selector|模型/i.test((e.getAttribute('aria-label')||'')+' '+(e.getAttribute('data-testid')||'')));
+          if(!b)return 'null';const r=b.getBoundingClientRect();return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,text:b.innerText});
+        })()'''
+        model_button=retry(lambda:evaluate(model_button_js),30);click(model_button)
+        model_option_js=r'''(() => {
+          const choices=[...document.querySelectorAll('[role=option],[role=menuitem],[role=menuitemradio],[role=menu] button,[role=dialog] button')].filter(e=>e.getClientRects().length&&!e.disabled);
+          const e=choices.find(e=>/gpt-6\.1-sol|6\.1.*sol/i.test(e.innerText)&&e.innerText.length<160);
+          if(!e)return 'null';const r=e.getBoundingClientRect();return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,text:e.innerText});
+        })()'''
+        selected_model=retry(lambda:evaluate(model_option_js),20);click(selected_model)
+        state['model_selection']={'opened':model_button,'selected':selected_model}
+        save(status='model_selected_in_window')
         enter_prompt()
         send_js="""(() => {
           const b=[...document.querySelectorAll('button[aria-label="Send"]')].find(e=>e.getClientRects().length&&!e.disabled);

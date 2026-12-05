@@ -111,6 +111,7 @@ def native_billing(tool,env,work,ctx,mp4):
             if mode in ('bill-charged','bill-old','bill-malformed'):
                 recovered=call([tool,'video','resume','--task-tag','synthetic-'+mode]);assert recovered==value and fixture.requests==before,'cached request or billing changed'
         assert not fixture.errors,fixture.errors
+        assert len(fixture.requests)==11 and sum(path=='/v1/models' for method,path in fixture.requests)==1,fixture.requests
         assert sum(m=='POST' for m,p in fixture.requests)==5,fixture.requests
         assert sum(p.endswith('/content') for m,p in fixture.requests)==3
         assert sum(m=='GET' and p.startswith('/v1/videos/') and not p.endswith('/content') for m,p in fixture.requests)==2

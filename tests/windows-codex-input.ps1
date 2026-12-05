@@ -1,9 +1,9 @@
 # Synthetic acceptance only. Ordinary desktop input; CDP supplies geometry only.
-param([string]$Evidence,[string]$ExpectedRoot,[string]$Mode,[string]$Name,[double]$X,[double]$Y,[string]$TextFile)
+param([string]$Evidence,[string]$ExpectedExecutable,[string]$Mode,[string]$Name,[double]$X,[double]$Y,[string]$TextFile)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 . "$repo/usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1" -Evidence $Evidence -Library
-$targets=@(Get-Process | Where-Object {$_.MainWindowHandle -ne 0 -and $_.ProcessName -eq 'Codex' -and $_.Path.StartsWith($ExpectedRoot,[StringComparison]::OrdinalIgnoreCase)})
+$targets=@(Get-Process | Where-Object {$_.MainWindowHandle -ne 0 -and $_.Path -eq $ExpectedExecutable})
 if($targets.Count -ne 1){throw "Expected one actual official Codex window, found $($targets.Count)"}
 $h=[IntPtr]$targets[0].MainWindowHandle
 Assert-VisibleTarget $h $Name
