@@ -97,8 +97,12 @@ jobs:
           $ready = $false
           for ($attempt = 1; $attempt -le 3; $attempt++) {
             $evidence = "$env:RUNNER_TEMP/video-media-desktop/readiness/attempt-$attempt"
-            $result = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence $evidence 2>&1
-            $exitCode = $LASTEXITCODE
+            $previousPreference = $ErrorActionPreference
+            try {
+              $ErrorActionPreference = 'Continue'
+              $result = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence $evidence 2>&1
+              $exitCode = $LASTEXITCODE
+            } finally { $ErrorActionPreference = $previousPreference }
             $result | ForEach-Object { Write-Host $_ }
             if ($exitCode -eq 0) { $ready = $true; break }
             $text = $result -join "`n"
