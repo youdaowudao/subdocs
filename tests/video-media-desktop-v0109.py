@@ -416,13 +416,36 @@ def main():
           const parts=[];for(let e=b;e&&e!==document.body;e=e.parentElement){const tag=e.tagName.toLowerCase();const peers=[...e.parentElement.children].filter(x=>x.tagName===e.tagName);parts.unshift(tag+':nth-of-type('+(peers.indexOf(e)+1)+')');}
           return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,text:b.innerText,path:'body>'+parts.join('>')});
         })()'''
-        model_choices_js=r'''JSON.stringify([...document.querySelectorAll('[role=option],[role=menuitem],[role=menuitemradio],[role=menu] button')].filter(e=>e.getClientRects().length&&!e.disabled).map(e=>{const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,text:e.innerText,role:e.getAttribute('role')};}))'''
         model_button=retry(lambda:evaluate(model_button_js),30)
+        model_choices_js=r'''(() => {
+          const trigger=document.querySelector(__TRIGGER__);
+          return JSON.stringify([...document.querySelectorAll('[role=option],[role=menuitem],[role=menuitemradio],[role=menu] button,button,[role=button],span')].filter(e=>{
+            if(e===trigger||trigger?.contains(e)||e.disabled)return false;
+            const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+            if(r.width<=0||r.height<=0||x<0||y<0||x>=innerWidth||y>=innerHeight)return false;
+            const hit=document.elementFromPoint(x,y);return hit&&(e===hit||e.contains(hit));
+          }).map(e=>{const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,text:e.innerText,role:e.getAttribute('role'),area:r.width*r.height};}));
+        })()'''
+        model_choices_js=model_choices_js.replace('__TRIGGER__',json.dumps(model_button['path']))
         before_choices=evaluate(model_choices_js)
         click(model_button)
+        state['model_picker_initial']=model_button
+        state['model_picker_open_controls']=evaluate(model_choices_js)
+        save(status='model_picker_opened')
         def new_model_option():
             items=evaluate(model_choices_js)
-            return next((e for e in items if e not in before_choices and re.search(r'gpt-6\.1-sol|6\.1.*sol',e['text'],re.I) and len(e['text'])<160),None)
+            choices=[e for e in items if e not in before_choices and re.search(r'gpt-6\.1-sol|6\.1.*sol',e['text'],re.I) and len(e['text'])<160]
+            return min(choices,key=lambda e:e['area']) if choices else None
+        if not new_model_option():
+            # The official composer first opens effort settings; its current
+            # model row opens the actual model submenu. Click the observed row.
+            def model_submenu_row():
+                rows=[e for e in evaluate(model_choices_js) if e not in before_choices and re.fullmatch(r'\s*(?:gpt-5\.6-luna|5\.6\s+Luna)\s*[>›]?\s*',e['text'],re.I)]
+                return min(rows,key=lambda e:e['area']) if rows else None
+            submenu=retry(model_submenu_row,20);click(submenu)
+            state['model_picker_submenu']=submenu
+            state['model_picker_options']=evaluate(model_choices_js)
+            save(status='model_submenu_opened')
         selected_model=retry(new_model_option,20);click(selected_model)
         def selected_in_trigger():
             current=evaluate('JSON.stringify(document.querySelector('+json.dumps(model_button['path'])+')?.innerText||null)')
