@@ -389,7 +389,9 @@ def main():
             if os.name=='nt' and page.get('point') and not page.get('done'):click(page['point'])
             state['desktop']=page
             return page if page.get('done') else None
-        retry(ready,130)
+        # Fresh Windows App onboarding can take over two minutes including
+        # ordinary system-input helpers; still require the actual main window.
+        retry(ready,240 if os.name=='nt' else 130)
         save(status='desktop_main_window')
         request=(f'{PLACEHOLDER}：请先完成本地图片参考视频、原有本地图生图、链接参考视频、混合本地图/视频/音频参考视频的验收。'
                  f'然后把这段文字生成旁白并保存为 MP3：{speech_module["INLINE"]}；再用温暖女声朗读当前项目的原文带空格文本并保存为 WAV；'
