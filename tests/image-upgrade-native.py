@@ -21,7 +21,7 @@ import threading
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "docs/public/install/usegoodai-imagines-tool"
 CURRENT = json.loads((PUBLIC / "latest.json").read_text())['version']
-PREVIOUS = "0.9.7"
+PREVIOUS = "0.10.11"
 SYSTEM = {"Windows": "windows", "Darwin": "darwin", "Linux": "linux"}[platform.system()]
 HOST_ARCH = os.environ.get("PROCESSOR_ARCHITEW6432") or platform.machine()
 # Windows ships an x64 program, including for the Windows 11 ARM test runner.

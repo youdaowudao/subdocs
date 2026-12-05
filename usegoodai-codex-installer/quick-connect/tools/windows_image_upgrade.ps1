@@ -7,7 +7,7 @@ $Work = Join-Path $env:RUNNER_TEMP 'image-upgrade-window'
 New-Item -ItemType Directory -Force $Work | Out-Null
 $Manifest = Get-Content -LiteralPath (Join-Path $Repo 'docs/public/install/usegoodai-imagines-tool/latest.json') -Raw | ConvertFrom-Json
 $Candidate = $Manifest.version
-$Previous = Join-Path $Repo 'docs/public/install/usegoodai-imagines-tool/releases/v0.9.7/usegoodai-imagines-tool-v0.9.7-windows-amd64.exe'
+$Previous = Join-Path $Repo 'docs/public/install/usegoodai-imagines-tool/releases/v0.10.11/usegoodai-imagines-tool-v0.10.11-windows-amd64.exe'
 $OriginalHome = $env:CODEX_HOME
 $OriginalBrowserArguments = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
@@ -75,7 +75,7 @@ try {
       Wait-Text $window '导入国产模型' | Out-Null
       Screen "codex-$KeyState"
       Click (Wait-Text $window 'Codex 生图工具')
-      $title = "V0.9.7 已安装，可更新到 V$Candidate"
+      $title = "V0.10.11 已安装，可更新到 V$Candidate"
       if ($KeyState -eq 'missing') { $title += '，尚未配置 Key' }
       Wait-Text $window $title | Out-Null
       Screen "before-$KeyState"
