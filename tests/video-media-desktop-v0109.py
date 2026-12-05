@@ -289,7 +289,7 @@ def main():
         save(status='installed_skill_checked')
         model_server=support['serve'](model)
         url=f'http://127.0.0.1:{model_server.server_port}/v1'
-        (home/'config.toml').write_text('model_provider = "fixture"\nmodel = "gpt-6.1-sol"\ncheck_for_update_on_startup = false\n'
+        (home/'config.toml').write_text('model_provider = "fixture"\nmodel = "gpt-5.6-luna"\ncheck_for_update_on_startup = false\n'
           '[model_providers.fixture]\nname = "Fixture"\nwire_api = "responses"\n'
           f'base_url = "{url}"\nrequires_openai_auth = false\n[desktop]\nlocaleOverride = "en-US"\n',encoding='utf-8')
         run([str(backend),'login','--with-api-key'],env=env,input='sk-fixture-not-a-real-key\n')
@@ -411,17 +411,24 @@ def main():
         if os.name=='nt': ready_editor=ready_editor.replace(' editor.focus();','')
         model_button_js=r'''(() => {
           const bs=[...document.querySelectorAll('button')].filter(e=>e.getClientRects().length&&!e.disabled);
-          const b=bs.find(e=>/gpt-6\.1-sol|6\.1.*sol/i.test(e.innerText+' '+e.getAttribute('aria-label')))||bs.find(e=>/select.*model|choose.*model|model.*selector|模型/i.test((e.getAttribute('aria-label')||'')+' '+(e.getAttribute('data-testid')||'')));
-          if(!b)return 'null';const r=b.getBoundingClientRect();return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,text:b.innerText});
+          const b=bs.find(e=>/gpt-5\.6-luna|5\.6.*luna/i.test(e.innerText+' '+e.getAttribute('aria-label')));
+          if(!b)return 'null';const r=b.getBoundingClientRect();
+          const parts=[];for(let e=b;e&&e!==document.body;e=e.parentElement){const tag=e.tagName.toLowerCase();const peers=[...e.parentElement.children].filter(x=>x.tagName===e.tagName);parts.unshift(tag+':nth-of-type('+(peers.indexOf(e)+1)+')');}
+          return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,text:b.innerText,path:'body>'+parts.join('>')});
         })()'''
-        model_button=retry(lambda:evaluate(model_button_js),30);click(model_button)
-        model_option_js=r'''(() => {
-          const choices=[...document.querySelectorAll('[role=option],[role=menuitem],[role=menuitemradio],[role=menu] button,[role=dialog] button')].filter(e=>e.getClientRects().length&&!e.disabled);
-          const e=choices.find(e=>/gpt-6\.1-sol|6\.1.*sol/i.test(e.innerText)&&e.innerText.length<160);
-          if(!e)return 'null';const r=e.getBoundingClientRect();return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2,text:e.innerText});
-        })()'''
-        selected_model=retry(lambda:evaluate(model_option_js),20);click(selected_model)
-        state['model_selection']={'opened':model_button,'selected':selected_model}
+        model_choices_js=r'''JSON.stringify([...document.querySelectorAll('[role=option],[role=menuitem],[role=menuitemradio],[role=menu] button')].filter(e=>e.getClientRects().length&&!e.disabled).map(e=>{const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,text:e.innerText,role:e.getAttribute('role')};}))'''
+        model_button=retry(lambda:evaluate(model_button_js),30)
+        before_choices=evaluate(model_choices_js)
+        click(model_button)
+        def new_model_option():
+            items=evaluate(model_choices_js)
+            return next((e for e in items if e not in before_choices and re.search(r'gpt-6\.1-sol|6\.1.*sol',e['text'],re.I) and len(e['text'])<160),None)
+        selected_model=retry(new_model_option,20);click(selected_model)
+        def selected_in_trigger():
+            current=evaluate('JSON.stringify(document.querySelector('+json.dumps(model_button['path'])+')?.innerText||null)')
+            return current if isinstance(current,str) and re.search(r'gpt-6\.1-sol|6\.1.*sol',current,re.I) else None
+        selected_text=retry(selected_in_trigger,20)
+        state['model_selection']={'initial':model_button,'new_option':selected_model,'selected_trigger_text':selected_text}
         save(status='model_selected_in_window')
         enter_prompt()
         send_js="""(() => {
