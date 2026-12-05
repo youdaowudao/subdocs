@@ -3,10 +3,16 @@ param([string]$Evidence,[string]$ExpectedExecutable,[string]$Mode,[string]$Name,
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 . "$repo/usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1" -Evidence $Evidence -Library
-$targets=@(Get-Process | Where-Object {$_.MainWindowHandle -ne 0 -and $_.Path -eq $ExpectedExecutable})
-if($targets.Count -ne 1){throw "Expected one actual official Codex window, found $($targets.Count)"}
-$h=[IntPtr]$targets[0].MainWindowHandle
-Assert-VisibleTarget $h $Name
+$targets=@([DesktopReadyNative]::Windows() | Where-Object {
+ $w=[IntPtr]$_;$owner=Get-Process -Id ([DesktopReadyNative]::Owner($w)) -ErrorAction SilentlyContinue
+ $owner -and $owner.Path -eq $ExpectedExecutable -and -not [DesktopReadyNative]::Cloaked($w)
+})
+$foreground=Owner-Root ([DesktopReadyNative]::GetForegroundWindow())
+if($targets -contains $foreground.ToInt64()){$h=$foreground}
+elseif($targets.Count -eq 1){$h=[IntPtr]$targets[0]}
+else{Snapshot "$Name-ambiguous"|Out-Null;throw "Cannot identify one actual official Codex window, found $($targets.Count)"}
+try {Assert-VisibleTarget $h $Name} catch {Snapshot "$Name-failed"|Out-Null;throw}
+Capture "$Name-before"
 if($Mode -eq 'capture'){Capture $Name;exit}
 Add-Type @'
 using System;using System.Runtime.InteropServices;

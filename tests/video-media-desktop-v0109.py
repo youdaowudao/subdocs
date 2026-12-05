@@ -368,7 +368,7 @@ def main():
                 cmd+=['-X',str(point['x']/size['width']),'-Y',str(point['y']/size['height'])]
             if text is not None:
                 textfile=work/'synthetic-input.txt';textfile.write_text(text,encoding='utf-8');cmd+=['-TextFile',str(textfile)]
-            run(cmd,timeout=60)
+            run(cmd,timeout=120)
         def click(point):
             if os.name=='nt':
                 windows_input('click',point=point)
