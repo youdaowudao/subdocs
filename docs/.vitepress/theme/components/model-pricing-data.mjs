@@ -248,7 +248,7 @@ export const TEXT_GROUPS = [
   },
 ]
 
-// 视频售价（2026-12-07，文档 0.1.59）。数值取自内部《视频模型在售定价总表》1.0.32 的「当前售价」列（专门画图分组，倍率 1），只写客户售价。
+// 视频售价（2026-12-07，文档 0.1.60）。数值取自内部《视频模型在售定价总表》1.0.34 的「当前售价」列（专门画图分组，倍率 1），只写客户售价。
 // 模型 ID 逐字照抄主站客户目录，不得改名或缩写；已暂停的档位不列出。
 // officialCny：同规格官方公开价（人民币 / 输出秒或 / 条；Seedance 按 16:9、不带参考视频；美元官价按总表当日汇率折算），null 表示暂无官方资料。
 // shared：所有分辨率同一个售价（Omni 两款），只对比官方最高档（officialLabel）价格，并在页面写明对比的是哪一档。
@@ -347,25 +347,6 @@ export const VIDEO_MODELS = [
     ]
   },
   {
-    "id": "seedance2.0(原生过真人/9图3视频3音频/5-15秒/480P、720P/按秒)",
-    "description": "Seedance 2.0，可用真人人像素材，720P",
-    "billing": "second",
-    "images": "最多 9 张",
-    "videos": "最多 3 段",
-    "audios": "最多 3 段",
-    "duration": "5–15 秒",
-    "prices": [
-      {
-        "label": "720p",
-        "cny": 0.9,
-        "officialCny": 0.994,
-        "officialLabel": "无参考视频"
-      }
-    ],
-    "materialNote": "图、视频、音频合计最多 12 份；参考视频总长不超过 15 秒",
-    "referenceSecondCny": 0.42
-  },
-  {
     "id": "seedance2.5(满血/30图10视频10音频/5-30秒/480P、720P/按秒)",
     "description": "Seedance 2.5，最长 30 秒，480P / 720P",
     "billing": "second",
@@ -399,27 +380,6 @@ export const VIDEO_MODELS = [
         "label": "1080p",
         "cny": 2.62,
         "officialCny": 3.742
-      }
-    ]
-  },
-  {
-    "id": "seedance2.5(原生过真人/30图10视频10音频/5-30秒/480P、720P/按秒)",
-    "description": "Seedance 2.5，可用真人人像素材，480P / 720P",
-    "billing": "second",
-    "images": "最多 30 张",
-    "videos": "最多 10 段",
-    "audios": "最多 10 段",
-    "duration": "5–30 秒",
-    "prices": [
-      {
-        "label": "480p",
-        "cny": 0.6,
-        "officialCny": 0.672
-      },
-      {
-        "label": "720p",
-        "cny": 1.06,
-        "officialCny": 1.512
       }
     ]
   },
