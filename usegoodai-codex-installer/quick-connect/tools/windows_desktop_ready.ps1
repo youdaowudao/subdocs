@@ -56,13 +56,13 @@ public class DesktopReadyNative {
  public static bool Cloaked(IntPtr h){int v;return DwmGetWindowAttribute(h,14,out v,4)==0&&v!=0;}
  public static string InputDesktop(){var h=OpenInputDesktop(0,false,1);if(h==IntPtr.Zero)return "unavailable";try{var s=new StringBuilder(256);int n;return GetUserObjectInformation(h,2,s,s.Capacity*2,out n)?s.ToString():"unknown";}finally{CloseDesktop(h);}}
  public static void Click(int x,int y){SetCursorPos(x,y);mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);}
+ public static void PressKey(byte key) {
+   byte scan = (byte)MapVirtualKey(key,0);
+   keybd_event(key,scan,0,UIntPtr.Zero);
+   keybd_event(key,scan,2,UIntPtr.Zero);
+ }
  public static void TypeDigits(string digits) {
-   foreach (char digit in digits) {
-     byte key = (byte)digit;
-     byte scan = (byte)MapVirtualKey(key,0);
-     keybd_event(key,scan,0,UIntPtr.Zero);
-     keybd_event(key,scan,2,UIntPtr.Zero);
-   }
+   foreach (char digit in digits) PressKey((byte)digit);
  }
 }
 "@
@@ -222,8 +222,9 @@ function Complete-Privacy {
 function Complete-Transient($s) {
   for($i=1;$i -le 8;$i++){
     $name=$s.foreground.name; $h=[IntPtr]$s.foreground.hwnd
-    if($name -in @('SearchHost','StartMenuExperienceHost') -and $s.foreground.title -in @('Search','Start')) {
-      [System.Windows.Forms.SendKeys]::SendWait('{ESC}');Start-Sleep -Seconds 1
+    if($name -in @('SearchHost','StartMenuExperienceHost') -and $s.foreground.title -in @('Search','Start','搜索','开始')) {
+      [DesktopReadyNative]::PressKey(0x1b)
+      Start-Sleep -Seconds 1
     } elseif($name -in @('wsl','WindowsTerminal','OpenConsole') -and $s.foreground.title -match 'wsl\.exe') {
       Capture "wsl-prompt-$i";$r=Read-PrivacyScreen (Join-Path $Evidence "wsl-prompt-$i.png")
       if($r.text -match 'Windows Subsystem for Linux' -and $r.text -match 'cancel' -and (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h){[System.Windows.Forms.SendKeys]::SendWait('{ESC}');Start-Sleep -Seconds 1;if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h){[System.Windows.Forms.SendKeys]::SendWait('%{F4}');Start-Sleep -Seconds 1}}else{Start-Sleep -Seconds 3}
