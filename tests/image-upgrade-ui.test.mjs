@@ -181,6 +181,22 @@ test('a manual check on Claude reports its failure while a connection is in prog
   assert.equal(panel.element('notice-text').textContent, '正在连接…')
 })
 
+test('the Chinese card shows its progress while PowerShell is open', async () => {
+  const panel = imagePanel({ state: 'none' })
+  vm.runInContext("setTool('codex')", panel.context)
+  let finishChinese
+  panel.context.window.go.main.App.RunChinese = () => new Promise((resolve) => { finishChinese = resolve })
+  const button = panel.element('run-chinese')
+  const run = button.handlers.click()
+  assert.equal(button.disabled, true)
+  assert.equal(panel.element('run-chinese-description').textContent, '正在中文化…')
+  finishChinese({ tone: 'success', message: '中文化完成' })
+  await run
+  assert.equal(button.disabled, false)
+  assert.equal(panel.element('run-chinese-description').textContent, '没梯子才需要，界面换中文')
+  assert.equal(panel.element('notice-text').textContent, '中文化完成')
+})
+
 test('startup takes pending website links before enabling or checking for updates', async () => {
   const panel = imagePanel({ state: 'none' })
   const run = (code) => vm.runInContext(code, panel.context)
