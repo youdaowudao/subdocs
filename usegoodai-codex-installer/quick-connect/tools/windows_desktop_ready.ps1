@@ -1,4 +1,4 @@
-# Windows desktop readiness experiment. Test-only: never shipped with the helper.
+﻿# Windows desktop readiness experiment. Test-only: never shipped with the helper.
 param([Parameter(Mandatory=$true)][string]$Evidence, [switch]$ProbeChild, [string]$Nonce, [switch]$Library)
 $ErrorActionPreference='Stop'
 # Explorer children intentionally do not inherit the job's environment. The child only renders a synthetic form.
