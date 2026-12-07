@@ -85,8 +85,7 @@ try {
   } until ($process -or (Get-Date) -gt $deadline)
   if (-not $process) { throw '助手窗口没有启动' }
   $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-  Wait-Text ((Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion) | Out-Null
-  Click-Text '导入国产模型' '返回 Codex 接入'
+  Click-Text '国产模型' '返回 Codex 接入'
   Click-Text '导入国产模型' '确认导入（会关闭 Codex）'
   Click-Text '确认导入（会关闭 Codex）'
 

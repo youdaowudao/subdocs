@@ -28,8 +28,8 @@ func RunClaudeCommand(input io.Reader, output io.Writer, service *Service) int {
 		result.Message = "没检测到 Claude 桌面版。先从 https://claude.com/download 安装，再重新运行接入命令。"
 	}
 	result.Message = strings.NewReplacer(
-		"再点一次「一键连接 Claude」", "重新运行接入命令",
-		"再点「一键连接 Claude」", "重新运行接入命令",
+		"再点一次「一键连接」", "重新运行接入命令",
+		"再点「一键连接」", "重新运行接入命令",
 		"稍后再点一次", "稍后重新运行接入命令",
 	).Replace(result.Message)
 	response := struct {

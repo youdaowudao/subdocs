@@ -54,7 +54,7 @@ function Find-Text([string]$Text) {
     $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $Text)
     return $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
 }
-function Chinese-Button { Find-Text '一键中文化（没有梯子才需要）' }
+function Chinese-Button { Find-Text '一键中文化' }
 function Worker {
     @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.ParentProcessId -eq $assistant.Id -and $_.CommandLine -match 'chinese-tool.*run\.ps1' }) | Select-Object -First 1
 }
@@ -70,6 +70,30 @@ function Focus-TestWindow([IntPtr]$Handle) {
     [ChineseUIInput]::SetThreadDpiAwarenessContext([IntPtr](-4)) | Out-Null
     $null = Wait-Until { [ChineseUIInput]::SetForegroundWindow($Handle) | Out-Null; [ChineseUIInput]::GetForegroundWindow() -eq $Handle } 30
     Start-Sleep -Milliseconds 300
+}
+function Check-FirstScreen([string]$Name, [string]$Expected) {
+    $null = Wait-Until { Find-Text $Expected } 15
+    $footer = Wait-Until { Find-Text '打开官网' } 15
+    $bounds = $footer.Current.BoundingRectangle
+    Require (-not $footer.Current.IsOffscreen -and $bounds.Height -ge 30 -and $bounds.Bottom -le $window.Current.BoundingRectangle.Bottom) "Footer is clipped on ${Name}."
+    $elements = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $elements) {
+        $pattern = $null
+        if ($element.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern, [ref]$pattern)) {
+            Require (-not $pattern.Current.VerticallyScrollable -and -not $pattern.Current.HorizontallyScrollable) "First screen scrolls on ${Name}."
+        }
+    }
+    Save-Screen "first-screen-$Name"
+    $report.firstScreens += $Name
+}
+function Click-Entry([string]$Name) {
+    $entry = Wait-Until { Find-Text $Name } 15
+    Focus-TestWindow $assistant.MainWindowHandle
+    $bounds = $entry.Current.BoundingRectangle
+    Require (-not $entry.Current.IsOffscreen -and $bounds.Width -gt 0) "Button is not visible: $Name."
+    [ChineseUIInput]::SetCursorPos([int]($bounds.X+$bounds.Width/2),[int]($bounds.Y+$bounds.Height/2)) | Out-Null
+    [ChineseUIInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+    [ChineseUIInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
 }
 function Check-Layout {
     Focus-TestWindow $assistant.MainWindowHandle
@@ -143,8 +167,9 @@ function Run-Case([string]$Name, [bool]$Success, [bool]$CloseEarly = $false) {
     $process = Get-Process -Id $worker.ProcessId
     $log = Wait-Until { Get-ChildItem -LiteralPath $logDir -Filter '中文化_*.txt' | Where-Object FullName -NotIn $before | Select-Object -First 1 } 15
     Require ((@(Worker)).Count -eq 1) 'Repeated clicking started more than one worker.'
-    $running = Find-Text '正在中文化…'
+    $running = Chinese-Button
     Require ($running -and -not $running.Current.IsEnabled) 'Chinese action must stay disabled while its console runs.'
+    Require ($running.Current.HelpText -like '*正在中文化…*' -or (Find-Text '正在中文化…')) 'The running state must appear on the card.'
     $script:stage = $Name + ': result'
     $firstCountdown = $null
     $end = [DateTime]::UtcNow.AddSeconds(190)
@@ -212,9 +237,22 @@ try {
     $assistant = Wait-Until { Get-Process | Where-Object { $_.Path -ieq $copy -and $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1 } 90
     $window = [Windows.Automation.AutomationElement]::FromHandle($assistant.MainWindowHandle)
     $button = Wait-Until { Chinese-Button } 25
-    $models = Find-Text '导入国产模型'
+    $models = Find-Text '国产模型'
     Require ($models -and $button.Current.BoundingRectangle.Top -ge $models.Current.BoundingRectangle.Bottom) 'Chinese entry is not below the two tools.'
     Focus-TestWindow $assistant.MainWindowHandle
+    $report.firstScreens = @()
+    Check-FirstScreen 'codex' '一键中文化'
+    Click-Entry 'Claude'
+    Check-FirstScreen 'claude' '检查更新'
+    Click-Entry 'Antigravity'
+    Check-FirstScreen 'antigravity' '恢复接入前设置'
+    Click-Entry 'Codex'
+    Click-Entry '生图工具'
+    Check-FirstScreen 'image' '一键导入生图工具'
+    Click-Entry '返回 Codex 接入'
+    Click-Entry '国产模型'
+    Check-FirstScreen 'models' '导入国产模型'
+    Click-Entry '返回 Codex 接入'
     Save-Screen 'entry'
     if (-not (Get-AppxPackage -Name OpenAI.Codex)) { Run-Case 'missing-app' $false }
     Check-Layout

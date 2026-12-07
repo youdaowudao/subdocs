@@ -70,11 +70,11 @@ try {
       } until ($process -or (Get-Date) -gt $deadline)
       if (-not $process) { throw '助手窗口超时' }
       $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-      Wait-Text $window '将 Codex 接入 UseGoodAI' | Out-Null
-      Wait-Text $window '前往中转站的 API 密钥页' | Out-Null
-      Wait-Text $window '导入国产模型' | Out-Null
+      Wait-Text $window '助手开着就行，去网站点「一键导入」' | Out-Null
+      Wait-Text $window '打开中转站 API 密钥页' | Out-Null
+      Wait-Text $window '国产模型' | Out-Null
       Screen "codex-$KeyState"
-      Click (Wait-Text $window 'Codex 生图工具')
+      Click (Wait-Text $window '生图工具')
       $title = "V0.10.11 已安装，可更新到 V$Candidate"
       if ($KeyState -eq 'missing') { $title += '，尚未配置 Key' }
       Wait-Text $window $title | Out-Null

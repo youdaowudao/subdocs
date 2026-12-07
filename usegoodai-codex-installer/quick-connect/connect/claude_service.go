@@ -14,15 +14,15 @@ type ClaudeStopResult struct {
 
 // Messages for Claude Desktop and the Claude Code CLI.
 const (
-	MessageClaudeEmpty         = "还没有输入密钥。到 UseGoodAI 网站的「API 密钥」页选一个密钥，点「一键导入 Claude」；或复制密钥粘贴到上面，再点「一键连接 Claude」。"
-	MessageClaudeNotInstalled  = "没检测到 Claude 桌面版。先点上面的「官网下载」安装（打不开官网就进 QQ 群在群文件下载），装好后再点「一键连接 Claude」。"
+	MessageClaudeEmpty         = "还没有输入密钥。到 UseGoodAI 网站的「API 密钥」页选一个密钥，点「一键导入 Claude」；或复制密钥粘贴到上面，再点「一键连接」。"
+	MessageClaudeNotInstalled  = "没检测到 Claude 桌面版。先点上面的「官网下载」安装（打不开官网就进 QQ 群在群文件下载），装好后再点「一键连接」。"
 	MessageClaudeRejected      = "密钥无效，请回网站重新复制完整的密钥。Claude 配置没有改动。"
 	MessageClaudeDisabled      = "这个密钥已停用、过期或额度用完，请在网站换一个可用的密钥。Claude 配置没有改动。"
 	MessageClaudeTimeout       = "网络超时：UseGoodAI 服务器 10 秒内没有回应。Claude 配置没有改动。网络慢或开了代理时，稍后再点一次。"
 	MessageClaudeOffline       = "连不上 UseGoodAI 服务器：网络不通，或被代理、防火墙拦截。Claude 配置没有改动。检查网络后再点一次。"
 	MessageClaudeServerError   = "UseGoodAI 服务器暂时出错（%s），无法确认密钥。Claude 配置没有改动。稍后再点一次，仍不行请进 QQ 群联系客服。"
 	MessageClaudeNoModel       = "这个密钥的分组没有可用的 Claude 模型。请到网站换一个能用 Claude 的分组的密钥。Claude 配置没有改动。"
-	MessageClaudeNeedBalance   = "密钥没问题，但账户余额为 $0：余额为 0 时服务器不让查询这个密钥能用哪些 Claude 模型。充值后再点「一键连接 Claude」，新人进群领 2 元。Claude 配置没有改动。"
+	MessageClaudeNeedBalance   = "密钥没问题，但账户余额为 $0：余额为 0 时服务器不让查询这个密钥能用哪些 Claude 模型。充值后再点「一键连接」，新人进群领 2 元。Claude 配置没有改动。"
 	MessageClaudeNoBalance     = "已连接 UseGoodAI，写入了 %d 个 Claude 模型，但余额为 $0，充值后才能用；新人进群领 2 元。"
 	MessageClaudeClosed        = "Claude 已关闭，重新打开即可，新建对话，发送“测试”。"
 	MessageClaudeNotClosed     = "没能自动关闭 Claude，请从右下角托盘彻底退出后重新打开，新建对话，发送“测试”。"
@@ -31,7 +31,7 @@ const (
 	MessageClaudeRestoredOpen  = "已恢复官方登录，但没能自动关闭 Claude，请从右下角托盘彻底退出后重新打开，用官方账号登录。"
 	MessageClaudeCodeRestored  = "Claude Code CLI 也已取消 UseGoodAI 连接，新开终端运行 claude 后用官方账号登录。"
 	MessageClaudeCodeConnected = "Claude Code CLI 也已接入 ✓ 新开一个终端运行 claude 即可。"
-	MessageClaudeCodeFailed    = "Claude Code CLI 接入失败：%s。Claude 桌面版不受影响，可以再点一次「一键连接 Claude」。"
+	MessageClaudeCodeFailed    = "Claude Code CLI 接入失败：%s。Claude 桌面版不受影响，可以再点一次「一键连接」。"
 )
 
 // ClaudeStatus reads the Claude card.

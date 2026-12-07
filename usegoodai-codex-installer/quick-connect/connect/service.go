@@ -21,8 +21,8 @@ const (
 
 // Messages shown in the result bar.
 const (
-	MessageEmptyKey          = "还没有输入密钥。到 UseGoodAI 网站的「API 密钥」页选一个密钥，点「一键导入」；或复制密钥粘贴到上面，再点「一键连接 Codex」。"
-	MessageEmptyKeyConnected = "当前已连接。要换密钥：到 UseGoodAI 网站的「API 密钥」页选一个密钥，点「一键导入」；或复制密钥粘贴到上面，再点「一键连接 Codex」。"
+	MessageEmptyKey          = "还没有输入密钥。到 UseGoodAI 网站的「API 密钥」页选一个密钥，点「一键导入」；或复制密钥粘贴到上面，再点「一键连接」。"
+	MessageEmptyKeyConnected = "当前已连接。要换密钥：到 UseGoodAI 网站的「API 密钥」页选一个密钥，点「一键导入」；或复制密钥粘贴到上面，再点「一键连接」。"
 	MessageBadFormat         = "这不是 UseGoodAI 的密钥：应以 sk- 开头，只含字母、数字、- 和 _。请回网站重新复制完整的密钥。"
 	MessageRejected          = "密钥无效，请回网站重新复制完整的密钥。Codex 配置没有改动。"
 	MessageDisabled          = "这个密钥已停用、过期或额度用完，请在网站换一个可用的密钥。Codex 配置没有改动。"

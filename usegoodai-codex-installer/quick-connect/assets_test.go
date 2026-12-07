@@ -19,11 +19,11 @@ func TestFrontendContent(t *testing.T) {
 	for _, text := range []string{
 		"<title>UseGoodAI中转快速接入助手</title>",
 		`Use<span class="good">Good</span>AI`, "中转快速接入助手",
-		"粘贴 API Key", "一键连接 Codex",
+		"粘贴 API Key", "一键连接",
 		"QQ 交流群", "1020015031", "复制群号", "加入群聊", "新人进群领 2 元",
 		"打开官网", "恢复官方登录", `id="version"`,
-		"将 Codex 接入 UseGoodAI", "前往中转站的 API 密钥页",
-		"Codex 生图工具", "导入国产模型", "返回 Codex 接入", "移除国产模型",
+		"助手开着就行，去网站点「一键导入」", "打开中转站 API 密钥页",
+		"生图工具", "国产模型", "一键中文化", "检查更新", "返回 Codex 接入", "移除国产模型",
 	} {
 		if !strings.Contains(page, text) {
 			t.Errorf("index.html lacks %q", text)

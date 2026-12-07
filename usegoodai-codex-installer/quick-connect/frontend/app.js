@@ -5,19 +5,19 @@ const keyInput = $('key');
 const connectButton = $('connect');
 const restoreButton = $('restore');
 const removeButton = $('remove-models');
+const updateButton = $('assistant-update-button');
+const updateChecks = [$('check-update'), $('check-update-link')];
 const chineseButton = $('run-chinese');
 const shell = $('shell');
 
-// One panel, four tools. Codex and Claude are the two main ones, picked by
-// the tabs at the top; Codex is the default. The image tool and domestic
-// model import share the same status card, form and primary button.
+// The three tabs share the connection form. Image and model tools reuse it
+// for installation and import.
 const TOOLS = {
   codex: {
     label: 'Codex 状态',
-    title: '将 Codex 接入 UseGoodAI',
-    steps: '选编程分组的密钥，点「一键导入 Codex」。',
-    button: '一键连接 Codex',
-    placeholder: '也可以粘贴编程分组的 API Key',
+    steps: '不用在这里填 Key。到「API 密钥」页选编程分组的密钥，点「一键导入 Codex」，浏览器询问时点「打开」。',
+    button: '一键连接',
+    placeholder: '网站导入不了时，粘贴 Key 到这里',
     restoreTip: '取消中转站连接：Codex 改回用 OpenAI 官方账号登录，并关闭正在运行的 Codex。',
   },
   image: {
@@ -25,22 +25,20 @@ const TOOLS = {
     button: '一键导入生图工具',
     placeholder: '粘贴画图分组的 API Key，或在网站点「一键导入」',
     tag: '现在导入的是：生图工具的 Key',
-    guide: '到网站「API 密钥」页或首页，选画图分组的密钥点「一键导入」，或复制粘贴到上面。导入完成前不要关闭本窗口。',
+    guide: '选画图分组的密钥，在网站点「一键导入」或粘贴到下方。导入完成前保持助手打开。',
   },
   claude: {
     label: 'Claude 桌面版',
-    title: '将 Claude 桌面版接入 UseGoodAI',
-    steps: '选 Claude 分组的密钥，点「一键导入 Claude」。',
-    button: '一键连接 Claude',
-    placeholder: '也可以粘贴 Claude 分组的 API Key',
+    steps: '不用在这里填 Key。到「API 密钥」页选 Claude 分组的密钥，点「一键导入 Claude」，浏览器询问时点「打开」。',
+    button: '一键连接',
+    placeholder: '网站导入不了时，粘贴 Key 到这里',
     restoreTip: '取消中转站连接：Claude 改回用 Anthropic 官方账号登录，并关闭正在运行的 Claude。',
   },
   antigravity: {
     label: 'Antigravity App / CLI',
-    title: '将 Antigravity 接入 UseGoodAI',
-    steps: '选 Gemini 分组的密钥，点「一键导入 Antigravity」。',
-    button: '一键连接 Antigravity',
-    placeholder: '也可以粘贴 Gemini 分组的 API Key',
+    steps: '不用在这里填 Key。到「API 密钥」页选 Gemini 分组的密钥，点「一键导入 Antigravity」，浏览器询问时点「打开」。',
+    button: '一键连接',
+    placeholder: '网站导入不了时，粘贴 Key 到这里',
     restoreTip: '恢复本助手接入前的设置；彻底退出 App 或关闭整个终端程序，再从原入口打开。',
   },
   models: {
@@ -71,7 +69,9 @@ let confirming = null; // 'import' or 'remove' while waiting for a second click
 let confirmTimer = 0;
 const queuedLinks = [];
 let activeLink = null;
+let assistantUpdateVersion = '';
 let assistantUpdateDownloaded = false;
+let updateChecking = false;
 let antigravityStatusRequest = 0;
 
 function bridge() {
@@ -194,7 +194,10 @@ function renderEntries() {
   // The image tool and the domestic models belong to Codex, so the Claude
   // page shows none of the entries.
   $('tools').hidden = tool === 'claude' || tool === 'antigravity';
-  $('tools-group').hidden = tool === 'claude' || tool === 'antigravity';
+  $('version-line').hidden = !$('tools').hidden;
+  $('tools-group').hidden = $('tools').hidden;
+  chineseButton.hidden = tool !== 'codex';
+  updateChecks[0].hidden = tool !== 'codex';
   $('go-codex').hidden = tool === 'codex' || tool === 'claude' || tool === 'antigravity';
   for (const name of ['image', 'models']) {
     $(`go-${name}`).hidden = name === tool;
@@ -258,11 +261,8 @@ function render() {
   renderCard();
   renderEntries();
   const page = TOOLS[tool];
-  $('page-intro').hidden = !page.title;
-  if (page.title) {
-    $('page-title').textContent = page.title;
-    $('page-steps').textContent = page.steps;
-  }
+  $('page-intro').hidden = !page.steps;
+  if (page.steps) $('page-steps').textContent = page.steps;
   if (!busy) $('connect-label').textContent = idleLabel();
   keyInput.placeholder = tool === 'image' && savedImageKey() ? '已有密钥；要换密钥才粘贴新的' : TOOLS[tool].placeholder || '';
   connectButton.classList.toggle('confirm', confirming === 'import');
@@ -306,9 +306,10 @@ function setBusy(on, label) {
   if (on) antigravityStatusRequest++;
   busy = on;
   for (const button of [connectButton, restoreButton, removeButton, $('go-codex'), $('go-image'), $('go-models'),
-    $('tab-codex'), $('tab-claude'), $('tab-antigravity'), $('get-official'), $('get-group'), $('assistant-update-button'), chineseButton]) {
+    $('tab-codex'), $('tab-claude'), $('tab-antigravity'), $('get-official'), $('get-group'), chineseButton]) {
     button.disabled = on;
   }
+  syncUpdateButtons();
   connectButton.classList.toggle('busy', on && Boolean(label));
   $('connect-label').textContent = on && label ? label : idleLabel();
 }
@@ -587,14 +588,14 @@ chineseButton.addEventListener('click', async () => {
   cancelConfirm();
   render();
   setBusy(true);
-  chineseButton.textContent = '正在中文化…';
+  $('run-chinese-description').textContent = '正在中文化…';
   showNotice('info', '正在打开 PowerShell，请在该窗口查看完整过程。');
   try {
     showResult(await bridge().RunChinese());
   } catch {
     showNotice('error', '中文化未完成，请查看 PowerShell 窗口和运行记录。');
   } finally {
-    chineseButton.textContent = '一键中文化（没有梯子才需要）';
+    $('run-chinese-description').textContent = '没梯子才需要，界面换中文';
     setBusy(false);
     nextLink();
   }
@@ -603,43 +604,84 @@ $('join-qq').addEventListener('click', () => bridge().JoinGroup());
 $('open-site').addEventListener('click', () => bridge().OpenSite());
 $('open-api-keys').addEventListener('click', () => bridge().OpenAPIKeys());
 
-async function checkAssistantUpdate(app) {
-  try {
-    const version = await app.CheckAssistantUpdate();
-    if (!version) return;
-    $('assistant-update-message').textContent = `Windows 助手可更新到 ${version}`;
-    $('assistant-update').hidden = false;
-  } catch {
-    // A missing or unreachable release must never interrupt setup.
+function syncUpdateButtons() {
+  for (const button of [...updateChecks, updateButton]) {
+    button.disabled = busy || updateChecking;
   }
 }
 
-$('assistant-update-button').addEventListener('click', async () => {
-  if (busy) return;
+function showUpdateState(text, tone = '') {
+  $('check-update-state').textContent = text;
+  updateChecks[0].dataset.state = tone;
+}
+
+async function checkAssistantUpdate(app, manual = false) {
+  if (updateChecking || !app) return;
+  updateChecking = true;
+  syncUpdateButtons();
+  showUpdateState('检查中…');
+  try {
+    const version = await app.CheckAssistantUpdate();
+    const current = $('version').textContent;
+    if (version !== assistantUpdateVersion) {
+      assistantUpdateDownloaded = false;
+      updateButton.textContent = '更新并重启';
+    }
+    assistantUpdateVersion = version;
+    $('assistant-update').hidden = !version;
+    $('assistant-update-message').textContent = version ? `新版 ${version}` : '';
+    $('check-update-description').textContent = version ? `可更新到 ${version}` : `当前版本 ${current}`;
+    if (version) {
+      showUpdateState('有新版', 'attention');
+      if (manual && !busy) showNotice('info', `有新版 ${version}，点右上角「${updateButton.textContent}」。`);
+    } else {
+      showUpdateState('已是最新', 'done');
+      if (manual && !busy) showNotice('success', `已经是最新版 ${current}。`);
+    }
+  } catch (error) {
+    showUpdateState(manual ? '检查失败' : '');
+    if (manual && !busy) showNotice('error', (typeof error === 'string' ? error : error?.message) || '检查更新失败，请稍后再试。');
+  } finally {
+    updateChecking = false;
+    syncUpdateButtons();
+  }
+}
+
+for (const button of updateChecks) {
+  button.addEventListener('click', () => {
+    if (!busy) void checkAssistantUpdate(bridge(), true);
+  });
+}
+
+updateButton.addEventListener('click', async () => {
+  if (busy || updateChecking) return;
   const message = $('assistant-update-message');
-  const button = $('assistant-update-button');
   let restarting = false;
   setBusy(true, '正在更新助手…');
   try {
     if (!assistantUpdateDownloaded) {
-      message.textContent = '正在下载并校验 Windows 助手…';
+      message.textContent = '正在下载…';
+      showNotice('info', '正在下载并校验 Windows 助手…');
       const error = await bridge().DownloadAssistantUpdate();
       if (error) throw new Error(error);
       assistantUpdateDownloaded = true;
     }
     if (queuedLinks.length) {
-      message.textContent = '新版已下载。导入完成后可以重启更新。';
-      button.textContent = '重启更新';
+      message.textContent = '已下载';
+      showNotice('info', '新版已下载。导入完成后点右上角「重启更新」。');
+      updateButton.textContent = '重启更新';
       return;
     }
-    message.textContent = '正在重启 Windows 助手…';
+    message.textContent = '正在重启…';
+    showNotice('info', '正在重启 Windows 助手…');
     const error = await bridge().RestartAssistantUpdate();
     if (error) throw new Error(error);
     restarting = true;
   } catch (error) {
     assistantUpdateDownloaded = false;
-    message.textContent = error.message || '助手更新失败，可以稍后重试。';
-    button.textContent = '重试更新';
+    message.textContent = '更新失败';
+    showNotice('error', error.message || '助手更新失败，可以稍后重试。');
+    updateButton.textContent = '重试更新';
   } finally {
     if (!restarting) {
       setBusy(false);
@@ -661,7 +703,9 @@ document.addEventListener('visibilitychange', () => {
   if (!app) return;
   const info = await app.Info();
   $('version').textContent = info.version;
+  $('check-update-description').textContent = `当前版本 ${info.version}`;
   $('version').dataset.qq = info.qq;
+  void checkAssistantUpdate(app);
   state.status = await app.Status();
   state.image = await app.ImageStatus();
   state.models = await app.ModelsStatus();
@@ -681,5 +725,4 @@ document.addEventListener('visibilitychange', () => {
   } else {
     fillFromClipboard();
   }
-  void checkAssistantUpdate(app);
 })();

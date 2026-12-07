@@ -44,7 +44,7 @@ curl -fsSL https://docs.usegoodai.com/install/usegoodai-imagines-tool/install.sh
 <details>
 <summary>不想用 PowerShell？</summary>
 
-直接[下载工具合集 ZIP](/download/usegoodai-tools.zip)，解压后按系统打开。Windows 只有一个 `1.UseGoodAI中转快速接入助手.exe`，生图和国产模型导入都在同一窗口；点下方“安装生图工具”。Mac 先双击打开一次 `1.UseGoodAI中转快速接入助手.app`，再双击 `2.UseGoodAI生图工具.app`，装好后保持窗口打开，到网站选**专门画图分组**的密钥点「一键导入」，或把 Key 粘贴进窗口。
+直接[下载工具合集 ZIP](/download/usegoodai-tools.zip)，解压后按系统打开。Windows 只有一个 `1.UseGoodAI中转快速接入助手.exe`，生图和国产模型导入都在同一窗口；点下方「生图工具」。Mac 先双击打开一次 `1.UseGoodAI中转快速接入助手.app`，再双击 `2.UseGoodAI生图工具.app`，装好后保持窗口打开，到网站选**专门画图分组**的密钥点「一键导入」，或把 Key 粘贴进窗口。
 
 </details>
 
@@ -110,7 +110,7 @@ curl -fsSL https://docs.usegoodai.com/install/usegoodai-imagines-tool/install.sh
 <details>
 <summary>更新、卸载和文件位置</summary>
 
-更新：对 Codex 说“更新生图工具”，Codex 会自己完成更新，沿用已保存的专门画图 Key；不需要输入新 Key。也可重新运行第 2 步安装命令，自动显示已安装版本并保留 Key。缺少 Key 也能先升级程序。Windows 助手打开「Codex 生图工具」，显示旧版本时点一键更新按钮；Mac 重新下载最新合集后运行第二个 App。完成后完全退出并重新打开 Codex，新建任务。确认需要按参考视频秒收费时，使用 V0.10.12 或更新版本。
+更新：对 Codex 说“更新生图工具”，Codex 会自己完成更新，沿用已保存的专门画图 Key；不需要输入新 Key。也可重新运行第 2 步安装命令，自动显示已安装版本并保留 Key。缺少 Key 也能先升级程序。Windows 助手打开「生图工具」，显示旧版本时点一键更新按钮；Mac 重新下载最新合集后运行第二个 App。完成后完全退出并重新打开 Codex，新建任务。确认需要按参考视频秒收费时，使用 V0.10.12 或更新版本。
 
 卸载：对 Codex 说“卸载中转站生图工具”。专门画图 Key 默认保留，永久删除前会单独确认。
 

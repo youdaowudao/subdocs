@@ -191,7 +191,7 @@ test('tool-set download keeps Windows in one GUI and bundles the current image t
   const macReadme = entries.get('Mac-Apple芯片/使用说明.txt').body.toString('utf8')
   for (const step of ['隐私与安全性', '仍要打开', `1.${product}`, '2.UseGoodAI生图工具', '3.Codex国产模型导入']) assert.ok(macReadme.includes(step), step)
   const windowsReadme = entries.get('Windows-x64/使用说明.txt').body.toString('utf8')
-  for (const step of ['仍要运行', `1.${product}`, '一键导入 Codex']) assert.ok(windowsReadme.includes(step), step)
+  for (const step of ['仍要运行', `1.${product}`, '一键导入 Codex', '打开中转站 API 密钥页', '「一键连接」', '「生图工具」', '「国产模型」', '「一键中文化」']) assert.ok(windowsReadme.includes(step), step)
   assert.ok(![...entries.keys()].some((name) => /SHA256SUMS|来源记录/.test(name)))
 })
 
@@ -215,14 +215,14 @@ test('previous stable tool set and helper stay downloadable beside the current o
   const entries = readZip(data)
   const window = entries.get(`Windows-x64/1.${product}.exe`).body
   assert.deepEqual(window, await readFile(new URL(`docs/public/download/previous/${exeName}`, root)))
-  // Preserve the exact last public 20261203-2249 release for rollback.
+  // Preserve the exact last public 20261205-1957 release for rollback.
   const sha256 = (body) => createHash('sha256').update(body).digest('hex')
-  assert.equal(stamp, '20261203-2249')
-  assert.equal(sha256(data), '18ba3216b23c29cdcc6ba6cc4f8c2dc71b6ea8f27c50505e202e4643be927adb')
-  assert.equal(sha256(window), '919fa88978c903604cddc8a3154116a0a096a140260e4c6ea5e1efc672573351')
+  assert.equal(stamp, '20261205-1957')
+  assert.equal(sha256(data), '8d4efb002da8d0f8cbbacb5ebf934d758c45c22484d95d40588ba20c2cc860ea')
+  assert.equal(sha256(window), '499901513037c6d51590b98b129edadc897602271d84b612495fb68283fa8274')
   assert.equal(
     sha256(entries.get('Mac-Apple芯片/2.UseGoodAI生图工具.app/Contents/Resources/tool').body),
-    'c94a6644f4da2b5d0f51b4270de4114132a6b1415986a0a0d29f7a1a47192c9f',
+    '6a2532dcc5da0651029316dfb1ce0eeabdfadca7b3ac0efec1f35a451b1d820a',
   )
   for (const system of ['Mac-Apple芯片', 'Windows-x64']) {
     assert.ok(entries.has(system + '/使用说明.txt'))

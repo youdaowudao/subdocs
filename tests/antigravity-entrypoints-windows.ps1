@@ -75,10 +75,10 @@ try {
  Start-Process $exePath
  Wait-Condition {Current-Helper} 'actual helper window'|Out-Null
  Real-Click (Wait-Name 'Antigravity') 'antigravity-tab'
- Wait-Name '将 Antigravity 接入 UseGoodAI' | Out-Null
+ Wait-Name '助手开着就行，去网站点「一键导入」' | Out-Null
  Screen-Helper 'ui-before'
  $keyEntry=Wait-Name '粘贴 API Key';Real-Click $keyEntry 'key-input';[System.Windows.Forms.SendKeys]::SendWait('sk-fake-ui-entry')
- Real-Click (Wait-Name '一键连接 Antigravity') 'connect-click'
+ Real-Click (Wait-Name '一键连接') 'connect-click'
  Wait-Name '已保存 UseGoodAI 配置' | Out-Null
  Assert-Registry 'ui' 'sk-fake-ui-entry';Screen-Helper 'ui-connected'
  Real-Click (Wait-Name '恢复接入前设置') 'restore-click';Wait-Name '还没连接' | Out-Null;Assert-Restored 'ui';Scroll-Helper 960 'ui-restored-scroll';Screen-Helper 'ui-restored'

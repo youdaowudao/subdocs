@@ -66,19 +66,28 @@ test('Codex and Claude show the website import guide above the manual fallback',
   const panel = imagePanel({ state: 'outdated', updateAvailable: true });
   const run = (code) => vm.runInContext(code, panel.context);
   run("state.models = { state: 'inactive' }; setTool('codex')");
-  assert.equal(panel.element('page-title').textContent, '将 Codex 接入 UseGoodAI');
+  assert.equal(panel.element('connect-label').textContent, '一键连接');
+  assert.equal(panel.element('check-update').hidden, false);
+  assert.equal(panel.element('version-line').hidden, true);
   assert.match(panel.element('page-steps').textContent, /编程分组.*一键导入 Codex/);
   assert.equal(panel.element('go-image-state').textContent, '可更新');
   assert.equal(panel.element('go-models-state').textContent, '需重新导入');
   assert.equal(panel.element('tools').hidden, false);
 
   run("setTool('claude')");
-  assert.equal(panel.element('page-title').textContent, '将 Claude 桌面版接入 UseGoodAI');
+  assert.equal(panel.element('connect-label').textContent, '一键连接');
+  assert.equal(panel.element('version-line').hidden, false);
   assert.match(panel.element('page-steps').textContent, /Claude 分组.*一键导入 Claude/);
   assert.equal(panel.element('tools').hidden, true);
 
+  run("setTool('antigravity')");
+  assert.match(panel.element('page-steps').textContent, /Gemini 分组.*一键导入 Antigravity/);
+  assert.equal(panel.element('connect-label').textContent, '一键连接');
+  assert.equal(panel.element('version-line').hidden, false);
+
   run("setTool('image')");
   assert.equal(panel.element('page-intro').hidden, true);
+  assert.equal(panel.element('check-update').hidden, true);
 })
 
 test('Antigravity download guidance reflects App detection, not connection status; no model count', async () => {
@@ -121,9 +130,22 @@ test('the assistant checks silently and asks before downloading a new Windows ve
   const message = panel.element('assistant-update-message')
   const button = panel.element('assistant-update-button')
   banner.hidden = true
+  panel.element('notice').hidden = true
+  panel.element('version').textContent = '1.2.9'
   app.CheckAssistantUpdate = async () => { throw new Error('offline') }
   await run('checkAssistantUpdate(bridge())')
   assert.equal(banner.hidden, true)
+  assert.equal(panel.element('notice').hidden, true)
+  await run('checkAssistantUpdate(bridge(), true)')
+  assert.equal(panel.element('notice-text').textContent, 'offline')
+  assert.equal(panel.element('check-update-state').textContent, '检查失败')
+
+  app.CheckAssistantUpdate = async () => ''
+  run("setTool('claude')")
+  panel.element('check-update-link').handlers.click()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(panel.element('check-update-state').textContent, '已是最新')
+  assert.match(panel.element('notice-text').textContent, /最新版 1.2.9/)
 
   app.CheckAssistantUpdate = async () => '1.1.23'
   app.DownloadAssistantUpdate = async () => { panel.calls.push('download'); return '校验失败' }
@@ -131,6 +153,7 @@ test('the assistant checks silently and asks before downloading a new Windows ve
   await run('checkAssistantUpdate(bridge())')
   assert.equal(banner.hidden, false)
   assert.match(message.textContent, /1\.1\.23/)
+  assert.equal(panel.element('check-update-state').textContent, '有新版')
   assert.deepEqual(panel.calls, [])
   await button.handlers.click()
   assert.deepEqual(panel.calls, ['download'])

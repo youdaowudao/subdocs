@@ -22,6 +22,7 @@ $appData = Join-Path $work 'AppData'
 $codex = Join-Path $work 'Codex'
 New-Item -ItemType Directory -Force $serve,$appData,$codex | Out-Null
 $launcher = Join-Path $work 'old-launcher.exe'
+$servedManifest = Join-Path $serve ([IO.Path]::GetFileName($manifestPath))
 $cache = Join-Path $appData 'UseGoodAI/QuickConnect/updates'
 $newExe = Join-Path $cache "$($manifest.version)-$($manifest.sha256).exe"
 $active = Join-Path $cache 'active.json'
@@ -78,7 +79,9 @@ try {
   go build -overlay $overlay -tags desktop,production,wv2runtime.browser -ldflags '-H windowsgui -X main.assistantUpdateDownloadURL=http://127.0.0.1:19473/' -o $launcher .
   if ($LASTEXITCODE -ne 0) { throw '旧版启动器夹具构建失败' }
 
-  Copy-Item -LiteralPath $manifestPath -Destination $serve
+  # Begin with the checker's current version, then replace the loopback manifest.
+  $latest = @{version='1.1.22'; size=$manifest.size; sha256=$manifest.sha256}
+  [IO.File]::WriteAllText($servedManifest, ($latest | ConvertTo-Json), $utf8)
   $bytes = [IO.File]::ReadAllBytes($program)
   $bytes[0] = $bytes[0] -bxor 1
   [IO.File]::WriteAllBytes($download, $bytes)
@@ -93,8 +96,25 @@ try {
   $env:CODEX_HOME = $codex
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
   Start-Process -FilePath $launcher
-  Wait-For { Find-Text (Window-Process $launcher) '更新并重启' } '助手启动时提示有新版'
-  Assert-VisibleTarget (Window-Process $launcher).MainWindowHandle 'update-before';Capture 'update-before'
+  Wait-For { Find-Text (Window-Process $launcher) '已是最新' } '启动检查识别当前为最新版'
+  $oldWindow = Window-Process $launcher
+  Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-latest'; Capture 'update-latest'
+
+  [IO.File]::WriteAllText($servedManifest, '{}', $utf8)
+  Click-Text $oldWindow '检查更新'
+  Wait-For { Find-Text $oldWindow '检查更新失败：助手版本信息无效' } '手动检查显示清单错误'
+  Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-check-failure'; Capture 'update-check-failure'
+
+  Copy-Item -LiteralPath $manifestPath -Destination $servedManifest -Force
+  Click-Text $oldWindow '检查更新'
+  Wait-For { (Find-Text $oldWindow '有新版') -and (Find-Text $oldWindow '更新并重启') } '手动检查识别新版'
+  $label = Find-Text $oldWindow "新版 $($manifest.version)"
+  $button = Find-Text $oldWindow '更新并重启'
+  $tab = Find-Text $oldWindow 'Codex'
+  if (-not $label -or $button.Current.BoundingRectangle.Bottom -gt $tab.Current.BoundingRectangle.Top) {
+    throw '新版提示未显示在页签上方的标题行'
+  }
+  Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-before'; Capture 'update-before'
   Click-Text (Window-Process $launcher) '更新并重启'
   Wait-For { Find-Text (Window-Process $launcher) '重试更新' } '校验失败后旧窗口仍可用'
   if ((Test-Path -LiteralPath $newExe) -or (Test-Path -LiteralPath $active)) { throw '损坏的更新已被缓存或激活' }
@@ -112,7 +132,7 @@ try {
   Start-Process -FilePath $launcher
   Wait-For { Window-Process $newExe } '再次打开原 EXE 仍进入新版'
   if ((Get-FileHash -LiteralPath $auth).Hash -ne $authHash) { throw '助手更新改写了 Codex 凭据' }
-  @{version=$manifest.version; checked_on_start=$true; rejects_corruption=$true; opens_new_version=$true; old_launcher_opens_new_version=$true; codex_auth_preserved=$true; sha256=$manifest.sha256} |
+  @{version=$manifest.version; checked_on_start=$true; manual_manifest_failure=$true; manual_new_version=$true; update_in_title_row=$true; rejects_corruption=$true; opens_new_version=$true; old_launcher_opens_new_version=$true; codex_auth_preserved=$true; sha256=$manifest.sha256} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'report.json') -Encoding UTF8
 } finally {
   if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force }

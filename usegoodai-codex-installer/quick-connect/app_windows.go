@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net/url"
 	"sync"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -178,18 +181,22 @@ func (a *App) OpenSite() { runtime.BrowserOpenURL(a.ctx, connect.OfficialSite) }
 
 func (a *App) OpenAPIKeys() { runtime.BrowserOpenURL(a.ctx, connect.OfficialSite+"/keys") }
 
-func (a *App) CheckAssistantUpdate() string {
+func (a *App) CheckAssistantUpdate() (string, error) {
 	if assistantUpdateDirectory() == "" {
-		return ""
+		return "", errors.New("无法找到助手的更新目录，请检查 Windows 的本地应用数据目录。")
 	}
 	release, err := newAssistantUpdater().check(a.ctx, connect.Version)
-	if err != nil || release.Version == "" {
-		return ""
+	if err != nil {
+		var networkError *url.Error
+		if errors.As(err, &networkError) {
+			return "", errors.New("无法连接下载站，请检查网络后重试。")
+		}
+		return "", fmt.Errorf("检查更新失败：%w", err)
 	}
 	a.mu.Lock()
 	a.assistantUpdate = release
 	a.mu.Unlock()
-	return release.Version
+	return release.Version, nil
 }
 
 func (a *App) DownloadAssistantUpdate() string {
