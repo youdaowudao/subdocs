@@ -42,6 +42,8 @@ public class DesktopReadyNative {
  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h,int a,out int value,int size);
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);
+ [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+ [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code,uint mapType);
  [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId();
  [DllImport("user32.dll",SetLastError=true)] static extern IntPtr OpenInputDesktop(uint flags,bool inherit,uint access);
  [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr h);
@@ -54,6 +56,14 @@ public class DesktopReadyNative {
  public static bool Cloaked(IntPtr h){int v;return DwmGetWindowAttribute(h,14,out v,4)==0&&v!=0;}
  public static string InputDesktop(){var h=OpenInputDesktop(0,false,1);if(h==IntPtr.Zero)return "unavailable";try{var s=new StringBuilder(256);int n;return GetUserObjectInformation(h,2,s,s.Capacity*2,out n)?s.ToString():"unknown";}finally{CloseDesktop(h);}}
  public static void Click(int x,int y){SetCursorPos(x,y);mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);}
+ public static void TypeDigits(string digits) {
+   foreach (char digit in digits) {
+     byte key = (byte)digit;
+     byte scan = (byte)MapVirtualKey(key,0);
+     keybd_event(key,scan,0,UIntPtr.Zero);
+     keybd_event(key,scan,2,UIntPtr.Zero);
+   }
+ }
 }
 "@
 function Capture([string]$name) {
@@ -256,7 +266,8 @@ function Assert-VisibleTarget([IntPtr]$h,[string]$name,[scriptblock]$BeforeAttem
   Capture "$name-obscured";throw "Actual target window not visibly foreground for $name"
 }
 function Test-Probe {
-  $token=[Guid]::NewGuid().ToString('N').Substring(0,12);$shortcut=Join-Path $Evidence 'desktop-probe.lnk'
+  $token = '{0:D12}' -f (Get-Random -Minimum ([long]0) -Maximum ([long]1000000000000))
+  $shortcut=Join-Path $Evidence 'desktop-probe.lnk'
   $w=New-Object -ComObject WScript.Shell
   $l=$w.CreateShortcut($shortcut)
   $l.TargetPath="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -283,7 +294,8 @@ function Test-Probe {
     if((Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))) -ne $h -or (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Probe edit is not in its actual visible foreground window'}
     [DesktopReadyNative]::Click($x,$y);Start-Sleep -Milliseconds 300
     if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Probe lost foreground before input'}
-    [System.Windows.Forms.SendKeys]::SendWait($token);Start-Sleep -Seconds 1
+    [DesktopReadyNative]::TypeDigits($token)
+    Start-Sleep -Seconds 1
     $r=Get-Content (Join-Path $Evidence 'probe-result.json') -Raw|ConvertFrom-Json
     if(-not $r.clicked -or $r.text -cne $token -or $r.mouseXY.Count -ne 2 -or -not $r.editFocused){throw 'Actual mouse and keyboard events were not received'}
     $s=Snapshot '05-probe-after';if($s.foreground.pid -ne $p.Id){throw 'Probe lost foreground before evidence'}
