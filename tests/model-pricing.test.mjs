@@ -1235,15 +1235,15 @@ test('video tutorial keeps the main-site catalog link while the price page lists
 })
 
 
-test('video sale prices match the in-sale price table 1.0.25 exactly, with original catalog IDs', () => {
-  // 「视频模型在售定价总表」1.0.25 的当前售价（不是采购成本）；暂停的真人 2.0 480P 不列出。
+test('video sale prices match the in-sale price table 1.0.32 exactly, with original catalog IDs', () => {
+  // 「视频模型在售定价总表」1.0.32 的当前售价。暂停的真人 2.0 480P 不列出。
   const expected = [
     ['seedance2.0-fast(满血/9图3视频3音频/5-15秒/480P/按秒)', 'second', [['480p', 0.3, 0.372]]],
     ['seedance2.0-fast(9图3视频3音频/4-15秒/720P/按秒)', 'second', [['720p', 0.56, 0.8]], 0.26],
     ['seedance2.0-mini(全参/9图3视频3音频/5-12秒/480P/按秒)', 'second', [['480p', 0.208, 0.232]]],
     ['seedance2.0-mini(满血/9图3视频3音频/5-15秒/720P/按秒)', 'second', [['720p', 0.35, 0.496]]],
     ['seedance2.0(满血/9图3视频3音频/5-15秒/480P、720P/按秒)', 'second', [['480p', 0.37, 0.462], ['720p', 0.7, 0.994]]],
-    ['seedance2.0(原生过真人/9图3视频3音频/5-15秒/480P、720P/按秒)', 'second', [['720p', 0.9, 0.994]], 0.095],
+    ['seedance2.0(原生过真人/9图3视频3音频/5-15秒/480P、720P/按秒)', 'second', [['720p', 0.9, 0.994]], 0.42],
     ['seedance2.5(满血/30图10视频10音频/5-30秒/480P、720P/按秒)', 'second', [['480p', 0.5, 0.672], ['720p', 1.06, 1.512]]],
     ['seedance2.5(满血/30图10视频10音频/5-30秒/1080P/按秒)', 'second', [['1080p', 2.62, 3.742]]],
     ['seedance2.5(原生过真人/30图10视频10音频/5-30秒/480P、720P/按秒)', 'second', [['480p', 0.6, 0.672], ['720p', 1.06, 1.512]]],

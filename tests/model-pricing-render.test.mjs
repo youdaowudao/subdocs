@@ -710,10 +710,11 @@ test('video category renders sale prices, official discounts and reference limit
     assert.match(rowFor('seedance2.0-mini(全参/9图3视频3音频/5-12秒/480P/按秒)'), /¥0\.208<\/strong>/)
     const fast720 = rowFor('seedance2.0-fast(9图3视频3音频/4-15秒/720P/按秒)')
     assert.match(fast720, /¥0\.56<\/strong>/)
-    assert.match(fast720, /另加 ¥0\.26 \/ 参考秒/)
+    assert.match(fast720, /另加 ¥0\.26 \/ 参考计费秒/)
     const real20 = rowFor('seedance2.0(原生过真人/9图3视频3音频/5-15秒/480P、720P/按秒)')
     assert.doesNotMatch(real20, /480p/)
-    assert.match(real20, /另加 ¥0\.095 \/ 参考秒/)
+    assert.match(real20, /另加 ¥0\.42 \/ 参考计费秒/)
+    assert.match(real20, /官方 无参考视频 ¥0\.994/)
 
     const muse = rowFor('muse-video')
     assert.match(muse, /¥2\.6325<\/strong><span class="price-unit">\/ 条/)
