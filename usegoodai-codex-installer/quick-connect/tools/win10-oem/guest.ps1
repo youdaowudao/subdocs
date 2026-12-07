@@ -23,7 +23,16 @@ try {
     if ($setup.ExitCode -ne 0) { throw "WebView2 setup failed: $($setup.ExitCode)" }
     $phase = 'desktop-readiness'
     $env:GITHUB_ACTIONS = 'true'
-    & 'C:\OEM\repo\usegoodai-codex-installer\quick-connect\tools\windows_desktop_ready.ps1' -Evidence (Join-Path $out 'desktop-readiness')
+    # Explorer launches the probe from the local desktop, while the share
+    # is used only to export the completed evidence to the host runner.
+    $readiness = Join-Path $env:RUNNER_TEMP 'desktop-readiness'
+    try {
+        & 'C:\OEM\repo\usegoodai-codex-installer\quick-connect\tools\windows_desktop_ready.ps1' -Evidence $readiness
+    } finally {
+        if (Test-Path -LiteralPath $readiness) {
+            Copy-Item -LiteralPath $readiness -Destination $out -Recurse -Force
+        }
+    }
     $phase = 'ui'
     $testOptions = @{ Exe = 'C:\OEM\candidate.exe'; ReportDir = $out; WindowsVersion = $windowsVersion }
     if (Test-Path 'C:\OEM\layout-only.txt') { $testOptions.LayoutOnly = $true }
