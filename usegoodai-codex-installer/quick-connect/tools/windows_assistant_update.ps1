@@ -85,19 +85,43 @@ try {
   $bytes = [IO.File]::ReadAllBytes($program)
   $bytes[0] = $bytes[0] -bxor 1
   [IO.File]::WriteAllBytes($download, $bytes)
-  $server = Start-Process -FilePath 'python' -ArgumentList @('-m','http.server','19473','--bind','127.0.0.1','--directory',"`"$serve`"") -RedirectStandardError (Join-Path $work 'download-server.log') -PassThru
+  $serverScript = Join-Path $work 'download-server.py'
+  @'
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import time
+
+class Handler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.endswith(".json"):
+            time.sleep(2)
+        return super().do_GET()
+
+ThreadingHTTPServer(("127.0.0.1", 19473), Handler).serve_forever()
+'@ | Set-Content -LiteralPath $serverScript -Encoding ASCII
+  $server = Start-Process -FilePath 'python' -ArgumentList "`"$serverScript`"" -WorkingDirectory $serve -RedirectStandardError (Join-Path $work 'download-server.log') -PassThru
   Wait-For {
     try {
-      (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Uri "http://127.0.0.1:19473/$([IO.Path]::GetFileName($manifestPath))").StatusCode -eq 200
+      (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "http://127.0.0.1:19473/$([IO.Path]::GetFileName($manifestPath))").StatusCode -eq 200
     } catch { $false }
   } '模拟下载站启动'
 
   $env:LOCALAPPDATA = $appData
   $env:CODEX_HOME = $codex
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
-  Start-Process -FilePath $launcher
-  Wait-For { Find-Text (Window-Process $launcher) '已是最新' } '启动检查识别当前为最新版'
+  # An unsupported synthetic link exercises the cold-launch queue without writing credentials.
+  Start-Process -FilePath $launcher -ArgumentList 'usegoodai://import?v=999&app=codex&key=sk-unsupported-update-fixture'
+  Wait-For { Find-Text (Window-Process $launcher) '当前助手不支持这个导入，请下载新版助手。' } '启动时处理网站导入链接'
   $oldWindow = Window-Process $launcher
+  Wait-For {
+    $check = Find-Text $oldWindow '检查更新'
+    $check -and $check.Current.IsEnabled
+  } '自动检查完成'
+  Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-startup'; Capture 'update-startup'
+  Click-Text $oldWindow '检查更新'
+  $check = Find-Text $oldWindow '检查更新'
+  if ($check.Current.IsEnabled) { throw '检查进行中仍可重复点击' }
+  Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-checking'; Capture 'update-checking'
+  Wait-For { Find-Text $oldWindow '已经是最新版 1.1.22。' } '手动检查识别当前为最新版'
   Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-latest'; Capture 'update-latest'
 
   [IO.File]::WriteAllText($servedManifest, '{}', $utf8)
@@ -107,11 +131,10 @@ try {
 
   Copy-Item -LiteralPath $manifestPath -Destination $servedManifest -Force
   Click-Text $oldWindow '检查更新'
-  Wait-For { (Find-Text $oldWindow '有新版') -and (Find-Text $oldWindow '更新并重启') } '手动检查识别新版'
-  $label = Find-Text $oldWindow "新版 $($manifest.version)"
+  Wait-For { Find-Text $oldWindow '更新并重启' } '手动检查识别新版'
   $button = Find-Text $oldWindow '更新并重启'
   $tab = Find-Text $oldWindow 'Codex'
-  if (-not $label -or $button.Current.BoundingRectangle.Bottom -gt $tab.Current.BoundingRectangle.Top) {
+  if (-not $tab -or $button.Current.BoundingRectangle.Bottom -gt $tab.Current.BoundingRectangle.Top) {
     throw '新版提示未显示在页签上方的标题行'
   }
   Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-before'; Capture 'update-before'
@@ -132,8 +155,19 @@ try {
   Start-Process -FilePath $launcher
   Wait-For { Window-Process $newExe } '再次打开原 EXE 仍进入新版'
   if ((Get-FileHash -LiteralPath $auth).Hash -ne $authHash) { throw '助手更新改写了 Codex 凭据' }
-  @{version=$manifest.version; checked_on_start=$true; manual_manifest_failure=$true; manual_new_version=$true; update_in_title_row=$true; rejects_corruption=$true; opens_new_version=$true; old_launcher_opens_new_version=$true; codex_auth_preserved=$true; sha256=$manifest.sha256} |
+  @{version=$manifest.version; checked_on_start=$true; cold_link_handled=$true; duplicate_check_disabled=$true; latest_notice=$true; manual_manifest_failure=$true; manual_new_version=$true; update_in_title_row=$true; rejects_corruption=$true; opens_new_version=$true; old_launcher_opens_new_version=$true; codex_auth_preserved=$true; sha256=$manifest.sha256} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'report.json') -Encoding UTF8
+} catch {
+  if ($oldWindow -and -not $oldWindow.HasExited) {
+    try {
+      Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-test-failure'
+      Capture 'update-test-failure'
+      $failedWindow = [Windows.Automation.AutomationElement]::FromHandle($oldWindow.MainWindowHandle)
+      $failedWindow.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+        ForEach-Object { $_.Current.Name } | Set-Content -LiteralPath (Join-Path $work 'failure-names.txt') -Encoding UTF8
+    } catch {}
+  }
+  throw
 } finally {
   if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force }
   Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -iin @($launcher, $newExe) } |

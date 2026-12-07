@@ -64,7 +64,10 @@ func (release assistantRelease) file(directory string) string {
 func readAssistantRelease(reader io.Reader) (assistantRelease, error) {
 	var release assistantRelease
 	data, err := io.ReadAll(io.LimitReader(reader, 4097))
-	if err != nil || len(data) > 4096 || json.Unmarshal(data, &release) != nil || !release.valid() {
+	if err != nil {
+		return assistantRelease{}, err
+	}
+	if len(data) > 4096 || json.Unmarshal(data, &release) != nil || !release.valid() {
 		return assistantRelease{}, errors.New("助手版本信息无效")
 	}
 	return release, nil

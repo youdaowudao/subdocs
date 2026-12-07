@@ -92,6 +92,11 @@
     </div>
   </div>
 
+  <div class="notice" id="update-check-notice" role="status" hidden>
+    <span class="notice-icon" aria-hidden="true"></span>
+    <p class="notice-body" id="update-check-message"></p>
+  </div>
+
   <div class="tools-group" id="tools-group">
   <nav class="tools" id="tools" aria-label="Codex 的其他工具">
     <button class="tool-entry tool-back" id="go-codex" type="button" data-target="codex" hidden>
@@ -121,7 +126,7 @@
       </span>
       <span class="tool-description" id="run-chinese-description">没梯子才需要，界面换中文</span>
     </button>
-    <button class="tool-entry" id="check-update" type="button" aria-labelledby="check-update-label" aria-describedby="check-update-description check-update-state">
+    <button class="tool-entry" id="check-update" type="button" aria-labelledby="check-update-label" aria-describedby="check-update-description check-update-state" disabled>
       <span class="tool-heading">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg>
         <strong id="check-update-label">检查更新</strong>
@@ -160,7 +165,7 @@
         <span class="tip" id="restore-tip" role="tooltip">取消中转站连接：Codex 改回用 OpenAI 官方账号登录，并关闭正在运行的 Codex。</span>
       </span>
     </div>
-    <p class="version" id="version-line" hidden>版本 <span id="version"></span> · <button class="version-check" id="check-update-link" type="button">检查更新</button></p>
+    <p class="version" id="version-line" hidden>版本 <span id="version"></span> · <button class="version-check" id="check-update-link" type="button" disabled>检查更新</button></p>
   </footer>
 </main>
 <dialog id="import-target" aria-labelledby="import-target-title">

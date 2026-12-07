@@ -139,8 +139,8 @@
 
 - **导入链接**：每次启动在 `HKCU\Software\Classes\usegoodai` 注册协议，命令为 `"<exe 路径>" "%1"`。单实例：助手已打开时，新链接转给原窗口并置前；未打开时随链接启动并处理。
 - **连接流程**（粘贴和链接共用）：去空格、校验格式（`sk-` 开头，只含字母、数字、`-`、`_`）→ `GET https://api.usegoodai.com/v1/usage`（Bearer，10 秒）→ 写入 `%USERPROFILE%\.codex\config.toml` 和 `auth.json` → 关闭当前用户的 codex、chatgpt 进程 → 窗口内提示结果。密钥无效、停用、过期或额度用完，以及检查不了时都不写入。检查不了分三种提示：10 秒内没有回应（含连上后答复卡住）是“网络超时”，解析不了域名、连接被拒或 TLS 失败是“连不上”，其它 HTTP 状态、重定向或返回不是约定的 JSON 是“服务器暂时出错”并带状态码。
-- **输入框为空**时点「一键连接 Codex」：提示去网站「API 密钥」页点「一键导入」或复制密钥粘贴，并给出「打开 UseGoodAI 网站」按钮；已连接时提示开头是“当前已连接”。
-- **密钥名称**：导入链接带 `name` 时，连接成功后记在 `%APPDATA%\UseGoodAI\QuickConnect\key-names.json`（只存密钥的 SHA-256 和名称，最多 20 条，不存密钥），状态卡在遮挡后的密钥上方显示名称；之后粘贴同一个密钥也显示。`/v1/usage` 不返回密钥名称和分组，手动粘贴的新密钥没有名称；分组要显示时由网站写进 `name`。
+- **输入框为空**时在 Codex 页签点「一键连接」：提示去网站「API 密钥」页点「一键导入」或复制密钥粘贴，并给出「打开 UseGoodAI 网站」按钮；已连接时提示开头是“当前已连接”。
+- **密钥名称**：导入链接带 `name` 时，连接成功后记在 `%APPDATA%\UseGoodAI\QuickConnect\key-names.json`（只存密钥的 SHA-256 和名称，最多 20 条，不存密钥），状态卡把名称显示在遮挡后的密钥左侧；之后粘贴同一个密钥也显示。`/v1/usage` 不返回密钥名称和分组，手动粘贴的新密钥没有名称；分组要显示时由网站写进 `name`。
 - **恢复官方登录**按钮悬停或获得焦点时显示气泡：取消中转站连接，Codex 改回官方账号登录，并关闭正在运行的 Codex。
 - **写入内容**与 `install/codex.ps1` 逐字节一致：`.bak.yyyyMMddHHmmss` 备份，UTF-8 无 BOM，先写临时文件再替换，失败时按备份回滚。
 - **恢复官方登录**按 `install/codex-restore.ps1` 的规则清理配置并清空 `auth.json`。
@@ -148,7 +148,7 @@
 
 ## Claude 桌面版（Windows）
 
-品牌行右侧的「Codex / Claude」两个标签切换主入口，Claude 页用陶土橙主题，复用同一张状态卡、输入框和主按钮。1.2.3 检测官网 MSIX `Claude_pzs8sxrjxfjjc` 和微软商店 MSIX `AnthropicPBC.Claude_fnn82j28hfe8t`，旧的 `%LOCALAPPDATA%\AnthropicClaude` 安装不处理。
+切到「Claude」页签后，打开陶土橙色卡片里的「打开中转站 API 密钥页」到网站导入。粘贴 Key 时使用「一键连接」。1.2.3 检测官网 MSIX `Claude_pzs8sxrjxfjjc` 和微软商店 MSIX `AnthropicPBC.Claude_fnn82j28hfe8t`，旧的 `%LOCALAPPDATA%\AnthropicClaude` 安装不处理。
 
 - **检测**：Windows 原生 API 查询当前用户已注册的两个官方包家族。未安装时显示下载入口；查询失败或同时检测到两个包且无法确定目标时显示检测失败，不写任何配置。未启动过的已注册应用也能定位；配置目录残留不代表已安装。
 - **连接流程**：`/v1/usage` 检查密钥（同 Codex）→ `GET /v1/models` → 只留官方格式的 Fable、Opus、Sonnet、Haiku 模型（`^claude-(fable|opus|sonnet|haiku)-主版本(-次版本)?(-8位日期)?$`，同一版本有不带日期的就去掉带日期的；`claude-opus-5.5`、大小写不对、`[1m]`、`-thinking`、带前缀的一律丢弃，不改写），顺序 Fable、Opus、Sonnet、Haiku，同系列新版本在前，第一条是 Claude 的默认模型。一个都没有就提示换分组，不写入。
@@ -164,7 +164,7 @@ Codex 页没检测到 ChatGPT/Codex（没有 `Packages\OpenAI.*`，也没有 `.c
 
 ## 三个工具共用一个面板（Windows）
 
-窗口默认是 Codex 接入。生图工具和国产模型导入不单独做页签：面板上方的状态卡、输入框和主按钮位置不变，只换内容和主题色（Codex 青蓝、生图紫、国产模型琥珀），切换时一道光扫过。两个工具的入口是中下部、QQ 卡片上方的两颗浅色小按钮，按钮上直接写状态（「生图工具（已安装）」「国产模型（已导入）」「国产模型（需重新导入）」），避免重复安装；进入其中一个工具后，对应入口换成「返回 Codex 接入」。安装或导入成功后自动回到 Codex，结果留在提示条。
+窗口默认是 Codex 接入。QQ 卡片上方有生图工具、国产模型、一键中文化和检查更新四张卡片。进入生图工具或国产模型后，点「返回 Codex 接入」回到首页。两个工具共用同一窗口，各自显示安装或导入状态。
 
 网站导入链接：停在生图工具时交给生图工具，其余情况切回 Codex 照常接入。生图状态只在窗口里，窗口关掉后再点链接仍按 Codex 处理，所以提示条要求导入完成前不关窗口。
 

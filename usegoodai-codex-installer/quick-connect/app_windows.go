@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
+	"io"
+	"net"
 	"sync"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -187,8 +188,8 @@ func (a *App) CheckAssistantUpdate() (string, error) {
 	}
 	release, err := newAssistantUpdater().check(a.ctx, connect.Version)
 	if err != nil {
-		var networkError *url.Error
-		if errors.As(err, &networkError) {
+		var networkError net.Error
+		if errors.As(err, &networkError) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return "", errors.New("无法连接下载站，请检查网络后重试。")
 		}
 		return "", fmt.Errorf("检查更新失败：%w", err)

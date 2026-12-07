@@ -83,17 +83,14 @@ function Check-FirstScreen([string]$Name, [string]$Expected) {
             Require (-not $pattern.Current.VerticallyScrollable -and -not $pattern.Current.HorizontallyScrollable) "First screen scrolls on ${Name}."
         }
     }
+    Assert-VisibleTarget $assistant.MainWindowHandle "first-screen-$Name"
     Save-Screen "first-screen-$Name"
     $report.firstScreens += $Name
 }
 function Click-Entry([string]$Name) {
     $entry = Wait-Until { Find-Text $Name } 15
-    Focus-TestWindow $assistant.MainWindowHandle
-    $bounds = $entry.Current.BoundingRectangle
-    Require (-not $entry.Current.IsOffscreen -and $bounds.Width -gt 0) "Button is not visible: $Name."
-    [ChineseUIInput]::SetCursorPos([int]($bounds.X+$bounds.Width/2),[int]($bounds.Y+$bounds.Height/2)) | Out-Null
-    [ChineseUIInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-    [ChineseUIInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+    Assert-VisibleTarget $assistant.MainWindowHandle 'assistant-card-click'
+    Click-Visible $entry $assistant.MainWindowHandle
 }
 function Check-Layout {
     Focus-TestWindow $assistant.MainWindowHandle
@@ -231,7 +228,7 @@ $assistant = $null
 $launched = $null
 $logDir = Join-Path $env:LOCALAPPDATA 'UseGoodAI/QuickConnect/logs'
 try {
-    Complete-PrivacyScreen
+    . "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $ReportDir -Library
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
     $launched = Start-Process -FilePath $copy -PassThru
     $assistant = Wait-Until { Get-Process | Where-Object { $_.Path -ieq $copy -and $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1 } 90
@@ -243,7 +240,7 @@ try {
     $report.firstScreens = @()
     Check-FirstScreen 'codex' '一键中文化'
     Click-Entry 'Claude'
-    Check-FirstScreen 'claude' '检查更新'
+    Check-FirstScreen 'claude' '没检测到 Claude 桌面版'
     Click-Entry 'Antigravity'
     Check-FirstScreen 'antigravity' '恢复接入前设置'
     Click-Entry 'Codex'

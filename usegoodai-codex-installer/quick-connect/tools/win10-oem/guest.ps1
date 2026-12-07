@@ -21,6 +21,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Official WebView2 bootstrapper download failed.' }
     $setup = Start-Process -FilePath $webview -ArgumentList '/silent /install' -Wait -PassThru
     if ($setup.ExitCode -ne 0) { throw "WebView2 setup failed: $($setup.ExitCode)" }
+    $phase = 'desktop-readiness'
+    $env:GITHUB_ACTIONS = 'true'
+    & 'C:\OEM\repo\usegoodai-codex-installer\quick-connect\tools\windows_desktop_ready.ps1' -Evidence (Join-Path $out 'desktop-readiness')
     $phase = 'ui'
     $testOptions = @{ Exe = 'C:\OEM\candidate.exe'; ReportDir = $out; WindowsVersion = $windowsVersion }
     if (Test-Path 'C:\OEM\layout-only.txt') { $testOptions.LayoutOnly = $true }

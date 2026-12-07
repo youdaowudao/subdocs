@@ -7,6 +7,7 @@ const restoreButton = $('restore');
 const removeButton = $('remove-models');
 const updateButton = $('assistant-update-button');
 const updateChecks = [$('check-update'), $('check-update-link')];
+const updateCheckNotice = $('update-check-notice');
 const chineseButton = $('run-chinese');
 const shell = $('shell');
 
@@ -71,6 +72,7 @@ const queuedLinks = [];
 let activeLink = null;
 let assistantUpdateVersion = '';
 let assistantUpdateDownloaded = false;
+let updateReady = false;
 let updateChecking = false;
 let antigravityStatusRequest = 0;
 
@@ -346,6 +348,7 @@ function askConfirm(what) {
 function setTool(next) {
   if (next === tool) return;
   cancelConfirm();
+  updateCheckNotice.hidden = true;
   tool = next;
   shell.dataset.tool = tool;
   keyInput.value = '';
@@ -606,7 +609,7 @@ $('open-api-keys').addEventListener('click', () => bridge().OpenAPIKeys());
 
 function syncUpdateButtons() {
   for (const button of [...updateChecks, updateButton]) {
-    button.disabled = busy || updateChecking;
+    button.disabled = !updateReady || busy || updateChecking;
   }
 }
 
@@ -615,9 +618,16 @@ function showUpdateState(text, tone = '') {
   updateChecks[0].dataset.state = tone;
 }
 
+function showUpdateCheckNotice(tone, message) {
+  updateCheckNotice.dataset.tone = tone;
+  $('update-check-message').textContent = message;
+  updateCheckNotice.hidden = false;
+}
+
 async function checkAssistantUpdate(app, manual = false) {
-  if (updateChecking || !app) return;
+  if (!updateReady || updateChecking || !app) return;
   updateChecking = true;
+  updateCheckNotice.hidden = true;
   syncUpdateButtons();
   showUpdateState('检查中…');
   try {
@@ -633,14 +643,14 @@ async function checkAssistantUpdate(app, manual = false) {
     $('check-update-description').textContent = version ? `可更新到 ${version}` : `当前版本 ${current}`;
     if (version) {
       showUpdateState('有新版', 'attention');
-      if (manual && !busy) showNotice('info', `有新版 ${version}，点右上角「${updateButton.textContent}」。`);
+      if (manual) showUpdateCheckNotice('info', `有新版 ${version}，点右上角「${updateButton.textContent}」。`);
     } else {
       showUpdateState('已是最新', 'done');
-      if (manual && !busy) showNotice('success', `已经是最新版 ${current}。`);
+      if (manual) showUpdateCheckNotice('success', `已经是最新版 ${current}。`);
     }
   } catch (error) {
     showUpdateState(manual ? '检查失败' : '');
-    if (manual && !busy) showNotice('error', (typeof error === 'string' ? error : error?.message) || '检查更新失败，请稍后再试。');
+    if (manual) showUpdateCheckNotice('error', (typeof error === 'string' ? error : error?.message) || '检查更新失败，请稍后再试。');
   } finally {
     updateChecking = false;
     syncUpdateButtons();
@@ -654,7 +664,8 @@ for (const button of updateChecks) {
 }
 
 updateButton.addEventListener('click', async () => {
-  if (busy || updateChecking) return;
+  if (!updateReady || busy || updateChecking) return;
+  updateCheckNotice.hidden = true;
   const message = $('assistant-update-message');
   let restarting = false;
   setBusy(true, '正在更新助手…');
@@ -698,14 +709,13 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') fillFromClipboard();
 });
 
-(async function start() {
+async function start() {
   const app = await waitForBridge();
   if (!app) return;
   const info = await app.Info();
   $('version').textContent = info.version;
   $('check-update-description').textContent = `当前版本 ${info.version}`;
   $('version').dataset.qq = info.qq;
-  void checkAssistantUpdate(app);
   state.status = await app.Status();
   state.image = await app.ImageStatus();
   state.models = await app.ModelsStatus();
@@ -725,4 +735,9 @@ document.addEventListener('visibilitychange', () => {
   } else {
     fillFromClipboard();
   }
-})();
+  // Restart must wait until website import links have reached the queue.
+  updateReady = true;
+  void checkAssistantUpdate(app);
+}
+
+void start();

@@ -123,6 +123,7 @@ jobs:
             ${{ runner.temp }}/assistant-update-window/*.png
             ${{ runner.temp }}/assistant-update-window/*-window.json
             ${{ runner.temp }}/assistant-update-window/download-server.log
+            ${{ runner.temp }}/assistant-update-window/failure-names.txt
             ${{ runner.temp }}/assistant-update-window/AppData/UseGoodAI/QuickConnect/logs/*.txt
           if-no-files-found: ignore
           retention-days: 30

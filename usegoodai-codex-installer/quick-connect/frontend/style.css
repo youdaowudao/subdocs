@@ -36,7 +36,7 @@ svg{flex:none}
 .brand p{margin-top:1px;font-size:12.5px;color:var(--muted);letter-spacing:.04em}
 
 /* 接入用途和网站入口 */
-.page-intro{margin-bottom:8px;padding:10px 13px 11px;border-radius:15px;background:linear-gradient(135deg,#0d9488 0%,#0891b2 55%,#2563eb 120%);color:#fff;box-shadow:0 14px 28px -16px rgba(8,100,140,.85)}
+.page-intro{margin-bottom:8px;padding:10px 13px 11px;border-radius:15px;background:linear-gradient(135deg,#0b7c72 0%,#087990 55%,#2563eb 120%);color:#fff;box-shadow:0 14px 28px -16px rgba(8,100,140,.85)}
 .page-intro[hidden]{display:none}
 .page-intro h2{font-size:16.5px;line-height:1.35}
 .page-intro p{margin-top:2px;color:rgba(255,255,255,.93);font-size:12.5px;line-height:1.5}
@@ -185,7 +185,7 @@ footer{margin-top:8px}
 .notice[data-tone="image"]{background:linear-gradient(135deg,rgba(124,58,237,.09),rgba(236,72,153,.07));border-color:rgba(124,58,237,.3);color:#5b21b6;--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22Zm-1 5h2v2h-2Zm0 4h2v8h-2Z'/%3E%3C/svg%3E")}
 .notice[data-tone="models"]{background:linear-gradient(135deg,rgba(245,158,11,.10),rgba(239,68,68,.05));border-color:rgba(217,119,6,.32);color:#92400e;--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22Zm-1 5h2v2h-2Zm0 4h2v8h-2Z'/%3E%3C/svg%3E")}
 .notice strong.mode-tag{display:block;margin-bottom:2px;font-size:13.5px}
-#notice-text{white-space:pre-line;overflow-wrap:anywhere}
+#notice-text,#update-check-message{white-space:pre-line;overflow-wrap:anywhere}
 
 /* 切换工具：一道光扫过面板，卡片和主按钮轻轻亮一下 */
 .shell::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;background:linear-gradient(115deg,transparent 30%,var(--accent-soft,rgba(20,184,166,.22)) 45%,rgba(255,255,255,.5) 50%,transparent 64%);background-size:250% 100%;background-position:120% 0}
@@ -230,7 +230,7 @@ footer{margin-top:8px}
 
 /* Claude：陶土橙 */
 .shell[data-tool="claude"]{--primary:#c2643f;--primary-ink:#a34e2d;--accent-soft:rgba(217,119,87,.24);--accent-line:#efc7b4}
-.shell[data-tool="claude"] .page-intro{background:linear-gradient(135deg,#b4532a 0%,#d97757 60%,#e8a17a 130%);box-shadow:0 14px 28px -16px rgba(180,83,42,.85)}
+.shell[data-tool="claude"] .page-intro{background:linear-gradient(135deg,#a04125 0%,#ac4c34 60%,#b65339 130%);box-shadow:0 14px 28px -16px rgba(180,83,42,.85)}
 .shell[data-tool="claude"] .status-icon .i-claude{display:block}
 .shell[data-tool="claude"] .status[data-state="ok"] .status-icon{background:rgba(217,119,87,.14);color:#c2643f}
 .shell[data-tool="claude"] .status[data-state="other"] .status-icon{background:rgba(245,158,11,.15);color:#d97706}

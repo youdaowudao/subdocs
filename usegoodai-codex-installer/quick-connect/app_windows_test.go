@@ -47,6 +47,9 @@ func TestCheckAssistantUpdateReportsLatestAndFailureSeparately(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(current)
 		case "/invalid/" + assistantReleaseFile:
 			_, _ = w.Write([]byte("{}"))
+		case "/truncated/" + assistantReleaseFile:
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write([]byte("{"))
 		default:
 			http.NotFound(w, r)
 		}
@@ -55,6 +58,7 @@ func TestCheckAssistantUpdateReportsLatestAndFailureSeparately(t *testing.T) {
 	for _, tc := range []struct{ path, version, problem string }{
 		{"new", release.Version, ""},
 		{"invalid", "", "版本信息无效"},
+		{"truncated", "", "无法连接下载站"},
 		{"missing", "", "HTTP 404"},
 		{"latest", "", ""},
 	} {

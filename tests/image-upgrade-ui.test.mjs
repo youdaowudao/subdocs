@@ -129,15 +129,16 @@ test('the assistant checks silently and asks before downloading a new Windows ve
   const banner = panel.element('assistant-update')
   const message = panel.element('assistant-update-message')
   const button = panel.element('assistant-update-button')
+  run('updateReady = true')
   banner.hidden = true
   panel.element('notice').hidden = true
   panel.element('version').textContent = '1.2.9'
   app.CheckAssistantUpdate = async () => { throw new Error('offline') }
   await run('checkAssistantUpdate(bridge())')
   assert.equal(banner.hidden, true)
-  assert.equal(panel.element('notice').hidden, true)
+  assert.equal(panel.element('update-check-notice').hidden, true)
   await run('checkAssistantUpdate(bridge(), true)')
-  assert.equal(panel.element('notice-text').textContent, 'offline')
+  assert.equal(panel.element('update-check-message').textContent, 'offline')
   assert.equal(panel.element('check-update-state').textContent, '检查失败')
 
   app.CheckAssistantUpdate = async () => ''
@@ -145,7 +146,7 @@ test('the assistant checks silently and asks before downloading a new Windows ve
   panel.element('check-update-link').handlers.click()
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(panel.element('check-update-state').textContent, '已是最新')
-  assert.match(panel.element('notice-text').textContent, /最新版 1.2.9/)
+  assert.match(panel.element('update-check-message').textContent, /最新版 1.2.9/)
 
   app.CheckAssistantUpdate = async () => '1.1.23'
   app.DownloadAssistantUpdate = async () => { panel.calls.push('download'); return '校验失败' }
@@ -163,6 +164,60 @@ test('the assistant checks silently and asks before downloading a new Windows ve
   app.DownloadAssistantUpdate = async () => { panel.calls.push('download'); return '' }
   await button.handlers.click()
   assert.deepEqual(panel.calls, ['download', 'download', 'restart'])
+})
+
+test('a manual check on Claude reports its failure while a connection is in progress', async () => {
+  const panel = imagePanel({ state: 'none' })
+  const run = (code) => vm.runInContext(code, panel.context)
+  let failCheck
+  panel.context.window.go.main.App.CheckAssistantUpdate = () => new Promise((_, reject) => { failCheck = reject })
+  run("updateReady = true; setTool('claude')")
+  panel.element('check-update-link').handlers.click()
+  run("setBusy(true); showNotice('info', '正在连接…')")
+  failCheck('下载站返回 HTTP 503')
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(panel.element('update-check-notice').hidden, false)
+  assert.equal(panel.element('update-check-message').textContent, '下载站返回 HTTP 503')
+  assert.equal(panel.element('notice-text').textContent, '正在连接…')
+})
+
+test('startup takes pending website links before enabling or checking for updates', async () => {
+  const panel = imagePanel({ state: 'none' })
+  const run = (code) => vm.runInContext(code, panel.context)
+  const { window } = panel.context
+  window.runtime = { EventsOn() {} }
+  let takeLinks
+  let finishCheck
+  let finishImport
+  const app = window.go.main.App
+  Object.assign(app, {
+    Info: async () => ({ version: '1.2.9' }),
+    Status: async () => null,
+    ImageStatus: async () => null,
+    ModelsStatus: async () => null,
+    ClaudeStatus: async () => null,
+    AntigravityStatus: async () => null,
+    TakeLaunchLinks: () => new Promise((resolve) => { takeLinks = resolve }),
+    ParseLink: () => new Promise((resolve) => { finishImport = resolve }),
+    CheckAssistantUpdate: () => new Promise((resolve) => { finishCheck = resolve }),
+  })
+
+  const startup = run('start()')
+  await new Promise((resolve) => setImmediate(resolve))
+  panel.element('check-update').handlers.click()
+  assert.equal(finishCheck, undefined)
+  takeLinks(['synthetic-pending-link'])
+  await startup
+  assert.equal(panel.element('check-update').disabled, true)
+  assert.equal(panel.element('check-update-state').textContent, '检查中…')
+  finishCheck('1.2.10')
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(panel.element('assistant-update-button').disabled, true)
+  finishImport({ ok: false, result: { tone: 'error', message: '导入链接无效' } })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(panel.element('notice-text').textContent, '导入链接无效')
+  assert.equal(panel.element('assistant-update-button').disabled, false)
+  assert.equal(panel.element('check-update-state').textContent, '有新版')
 })
 
 test('website image import stays on the image page and merges clicks in progress', async () => {
