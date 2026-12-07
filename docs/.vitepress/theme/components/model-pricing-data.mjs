@@ -405,11 +405,11 @@ export const VIDEO_MODELS = [
     ]
   },
   {
-    "id": "seedance2.5-pro(全参/过人脸/30图10视频10音频/4-30秒/720P/按秒)",
-    "description": "Seedance 2.5 Pro，可用真人人像素材，720P",
+    "id": "seedance2.5-pro(过人脸/30图10音频/4-30秒/720P/按秒)",
+    "description": "Seedance 2.5 Pro，支持参考图和参考音频，不支持参考视频，720P",
     "billing": "second",
     "images": "最多 30 张",
-    "videos": "最多 10 段",
+    "videos": "不支持",
     "audios": "最多 10 段",
     "duration": "4–30 秒",
     "prices": [

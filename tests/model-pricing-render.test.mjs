@@ -723,7 +723,10 @@ test('video category renders sale prices, official discounts and reference limit
     assert.match(muse, /¥2\.6325<\/strong><span class="price-unit">\/ 条/)
     assert.match(muse, /暂无官方资料/)
     assert.match(rowFor('omni-fast-v2v'), /data-label="参考视频">必须 1 段源视频</)
-    assert.match(rowFor('seedance2.5-pro(全参/过人脸/30图10视频10音频/4-30秒/720P/按秒)'), /暂无官方资料/)
+    const pro = rowFor('seedance2.5-pro(过人脸/30图10音频/4-30秒/720P/按秒)')
+    assert.match(pro, /暂无官方资料/)
+    assert.match(pro, /data-label="参考视频">不支持</)
+    assert.equal(rowFor('seedance2.5-pro(全参/过人脸/30图10视频10音频/4-30秒/720P/按秒)'), undefined)
     // Omni 所有分辨率同价：一行显示，并写明只对比官方 2160p。
     const omni = rowFor('gemini-omni-1.2-flash')
     assert.match(omni, /360p \/ 720p \/ 1080p \/ 2160p 同价/)

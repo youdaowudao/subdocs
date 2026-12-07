@@ -1235,8 +1235,8 @@ test('video tutorial keeps the main-site catalog link while the price page lists
 })
 
 
-test('video sale prices match the in-sale price table 1.0.34 exactly, excluding paused models', () => {
-  // 「视频模型在售定价总表」1.0.34：两个005真人型号已暂停，其他16个型号价格保留。
+test('video sale prices match the in-sale price table and corrected Pro specifications', () => {
+  // 两个005真人型号已暂停；Pro改为不支持参考视频，16个型号价格保留。
   const expected = [
     ['seedance2.0-fast(满血/9图3视频3音频/5-15秒/480P/按秒)', 'second', [['480p', 0.3, 0.372]]],
     ['seedance2.0-fast(9图3视频3音频/4-15秒/720P/按秒)', 'second', [['720p', 0.56, 0.8]], 0.26],
@@ -1246,7 +1246,7 @@ test('video sale prices match the in-sale price table 1.0.34 exactly, excluding 
     ['seedance2.5(满血/30图10视频10音频/5-30秒/480P、720P/按秒)', 'second', [['480p', 0.5, 0.672], ['720p', 1.06, 1.512]]],
     ['seedance2.5(满血/30图10视频10音频/5-30秒/1080P/按秒)', 'second', [['1080p', 2.62, 3.742]]],
     ['seedance2.5-flash(满血/10图5视频5音频/5-30秒/480P、720P/按秒)', 'second', [['480p', 0.37, 0.442], ['720p', 0.7, 0.994]]],
-    ['seedance2.5-pro(全参/过人脸/30图10视频10音频/4-30秒/720P/按秒)', 'second', [['720p', 1.06, null]]],
+    ['seedance2.5-pro(过人脸/30图10音频/4-30秒/720P/按秒)', 'second', [['720p', 1.06, null]]],
     ['wan3.0(满血/10图5视频5音频/4-30秒/480P、720P/按秒)', 'second', [['480p', 0.27, 0.3], ['720p', 0.42, 0.6]]],
     ['grok-imagine-video-1.5', 'second', [['480p', 0.144, 0.534], ['720p', 0.192, 0.934], ['1080p', 0.3, 1.668]]],
     // Omni 两款所有分辨率同价，只对比官方最高档 2160p。
@@ -1266,6 +1266,10 @@ test('video sale prices match the in-sale price table 1.0.34 exactly, excluding 
       if (price.shared) assert.equal(price.officialLabel, '2160p', model.id)
     }
   }
+  const pro = VIDEO_MODELS.find((model) => model.id.startsWith('seedance2.5-pro('))
+  assert.equal(pro.videos, '不支持')
+  assert.equal(pro.images, '最多 30 张')
+  assert.equal(pro.audios, '最多 10 段')
   assert.equal(formatVideoCny(0.3), '¥0.30')
   assert.equal(formatVideoCny(0.208), '¥0.208')
   assert.equal(formatVideoCny(2.6325), '¥2.6325')
