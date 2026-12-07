@@ -665,7 +665,7 @@ test('labels every GPT price cell so phone cards show input, output, cache and t
   }
 })
 
-test('video category links to the live user catalog instead of rendering prices or specs', async () => {
+test('video category renders sale prices, official discounts and reference limits without leaving the page', async () => {
   const server = await createServer({
     configFile: false,
     plugins: [vue()],
@@ -675,6 +675,7 @@ test('video category links to the live user catalog instead of rendering prices 
 
   try {
     const { default: pricing } = await server.ssrLoadModule('/docs/.vitepress/theme/components/ModelPricing.vue')
+    const { VIDEO_MODELS } = await server.ssrLoadModule('/docs/.vitepress/theme/components/model-pricing-data.mjs')
     const html = await renderToString(createSSRApp({
       ...pricing,
       setup(props, context) {
@@ -683,12 +684,53 @@ test('video category links to the live user catalog instead of rendering prices 
         return state
       },
     }))
-    assert.match(html, /href="https:\/\/api\.usegoodai\.com\/my-videos\?tab=models">查看视频模型规格与实时售价/)
+    assert.match(html, /<h2>视频售价<\/h2>/)
+    assert.match(html, /pricing-table--video/)
+    const headers = [...html.matchAll(/<th scope="col">([^<]+)<\/th>/g)].map((match) => match[1])
+    assert.deepEqual(headers, ['模型 ID', '参考图', '参考视频', '参考音频', '时长', '售价（人民币）'])
+    // iframe 内嵌时主站链接会被浏览器拦截，视频分类不得再跳主站。
+    assert.doesNotMatch(html, /api\.usegoodai\.com|my-videos|video-catalog/)
+    assert.doesNotMatch(html, /成本|采购|NaN|undefined/)
     assert.match(html, /href="\/video">查看视频生成教程/)
-    assert.match(html, /我的视频 → 视频模型规格/)
-    assert.match(html, /所用 API Key 的有效价格和倍率/)
-    assert.match(html, /无需开启模型广场/)
-    assert.doesNotMatch(html, /<table|pricing-rule-example|price-mode-switch|copy-model-button|group-price|official-price|NaN|Seedance|Wan 3\.0/)
+
+    const rows = [...html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)]
+      .map(([row]) => row)
+      .filter((row) => row.includes('class="video-model-id"'))
+    assert.equal(rows.length, VIDEO_MODELS.length)
+    const rowFor = (id) => rows.find((row) => row.includes(`class="video-model-id">${id}<`))
+    for (const model of VIDEO_MODELS) assert.ok(rowFor(model.id), model.id)
+
+    const wan = rowFor('wan3.0(满血/10图5视频5音频/4-30秒/480P、720P/按秒)')
+    assert.match(wan, /¥0\.27<\/strong><span class="price-unit">\/ 秒/)
+    assert.match(wan, /¥0\.42<\/strong>/)
+    assert.match(wan, /官方 ¥0\.60/)
+    assert.match(wan, /7\.0折/)
+    assert.match(wan, /data-label="参考图">最多 10 张</)
+
+    assert.match(rowFor('seedance2.0-mini(全参/9图3视频3音频/5-12秒/480P/按秒)'), /¥0\.208<\/strong>/)
+    const fast720 = rowFor('seedance2.0-fast(9图3视频3音频/4-15秒/720P/按秒)')
+    assert.match(fast720, /¥0\.56<\/strong>/)
+    assert.match(fast720, /另加 ¥0\.26 \/ 参考秒/)
+    const real20 = rowFor('seedance2.0(原生过真人/9图3视频3音频/5-15秒/480P、720P/按秒)')
+    assert.doesNotMatch(real20, /480p/)
+    assert.match(real20, /另加 ¥0\.095 \/ 参考秒/)
+
+    const muse = rowFor('muse-video')
+    assert.match(muse, /¥2\.6325<\/strong><span class="price-unit">\/ 条/)
+    assert.match(muse, /暂无官方资料/)
+    assert.match(rowFor('omni-fast-v2v'), /data-label="参考视频">必须 1 段源视频</)
+    assert.match(rowFor('seedance2.5-pro(全参/过人脸/30图10视频10音频/4-30秒/720P/按秒)'), /暂无官方资料/)
+    // Omni 所有分辨率同价：一行显示，并写明只对比官方 2160p。
+    const omni = rowFor('gemini-omni-1.2-flash')
+    assert.match(omni, /360p \/ 720p \/ 1080p \/ 2160p 同价/)
+    assert.match(omni, /¥0\.57<\/strong>/)
+    assert.match(omni, /官方 2160p ¥1\.392/)
+    assert.match(omni, /4\.1折/)
+    assert.doesNotMatch(omni, /¥0\.155|¥0\.464|¥0\.696/)
+    const v2v = rowFor('gemini-omni-1.2-flash-v2v')
+    assert.match(v2v, /官方 2160p ¥1\.449/)
+    assert.match(v2v, /4\.6折/)
+    assert.doesNotMatch(v2v, /¥0\.213|¥0\.522|¥0\.754/)
 
     const imageHtml = await renderToString(createSSRApp({
       ...pricing,

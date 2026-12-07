@@ -8,9 +8,12 @@ import {
   IMAGE_MODELS,
   MODEL_CATEGORIES,
   TEXT_GROUPS,
+  VIDEO_MODELS,
   calculateImagePriceCny,
   calculateTextPrice,
   formatCny,
+  formatVideoCny,
+  getVideoDiscount,
   getTextModelsForGroup,
   getEquivalentDiscount,
   getSavingsPercent,
@@ -1205,14 +1208,14 @@ test('keeps image model descriptions customer-facing without backend mapping wor
   }
 })
 
-test('video specs and pricing use the main-site source, with old tutorial anchors retained', () => {
+test('video tutorial keeps the main-site catalog link while the price page lists sale prices in place', () => {
   const videoDoc = readFileSync(new URL('../docs/video.md', import.meta.url), 'utf8')
-  const pricingData = readFileSync(new URL('../docs/.vitepress/theme/components/model-pricing-data.mjs', import.meta.url), 'utf8')
   const catalogLink = 'https://api.usegoodai.com/my-videos?tab=models'
-  for (const source of [videoDoc, pricingComponentSource, modelsDocSource]) {
-    assert.ok(source.includes(catalogLink))
+  assert.ok(videoDoc.includes(catalogLink))
+  // 价格页在主站内以 iframe 打开，主站页面不允许被内嵌，价格页与切换模型说明里不得再放主站跳转。
+  for (const source of [pricingComponentSource, modelsDocSource]) {
+    assert.doesNotMatch(source, /my-videos/)
   }
-  assert.doesNotMatch(pricingData, /VIDEO_MODELS|VIDEO_GROUP|resolutionPricesCny/)
   assert.doesNotMatch(videoDoc, /seedance2\.|wan3\.0|13 个模型|价格查 https:\/\/docs\.usegoodai\.com\/models/)
   assert.match(videoDoc, /\{#model-specs\}/)
   for (const id of ['seedance', 'wan', '选模型']) {
@@ -1231,6 +1234,48 @@ test('video specs and pricing use the main-site source, with old tutorial anchor
   assert.match(videoDoc, /video_catalog: "temporarily_unavailable"/)
 })
 
+
+test('video sale prices match the in-sale price table 1.0.25 exactly, with original catalog IDs', () => {
+  // 「视频模型在售定价总表」1.0.25 的当前售价（不是采购成本）；暂停的真人 2.0 480P 不列出。
+  const expected = [
+    ['seedance2.0-fast(满血/9图3视频3音频/5-15秒/480P/按秒)', 'second', [['480p', 0.3, 0.372]]],
+    ['seedance2.0-fast(9图3视频3音频/4-15秒/720P/按秒)', 'second', [['720p', 0.56, 0.8]], 0.26],
+    ['seedance2.0-mini(全参/9图3视频3音频/5-12秒/480P/按秒)', 'second', [['480p', 0.208, 0.232]]],
+    ['seedance2.0-mini(满血/9图3视频3音频/5-15秒/720P/按秒)', 'second', [['720p', 0.35, 0.496]]],
+    ['seedance2.0(满血/9图3视频3音频/5-15秒/480P、720P/按秒)', 'second', [['480p', 0.37, 0.462], ['720p', 0.7, 0.994]]],
+    ['seedance2.0(原生过真人/9图3视频3音频/5-15秒/480P、720P/按秒)', 'second', [['720p', 0.9, 0.994]], 0.095],
+    ['seedance2.5(满血/30图10视频10音频/5-30秒/480P、720P/按秒)', 'second', [['480p', 0.5, 0.672], ['720p', 1.06, 1.512]]],
+    ['seedance2.5(满血/30图10视频10音频/5-30秒/1080P/按秒)', 'second', [['1080p', 2.62, 3.742]]],
+    ['seedance2.5(原生过真人/30图10视频10音频/5-30秒/480P、720P/按秒)', 'second', [['480p', 0.6, 0.672], ['720p', 1.06, 1.512]]],
+    ['seedance2.5-flash(满血/10图5视频5音频/5-30秒/480P、720P/按秒)', 'second', [['480p', 0.37, 0.442], ['720p', 0.7, 0.994]]],
+    ['seedance2.5-pro(全参/过人脸/30图10视频10音频/4-30秒/720P/按秒)', 'second', [['720p', 1.06, null]]],
+    ['wan3.0(满血/10图5视频5音频/4-30秒/480P、720P/按秒)', 'second', [['480p', 0.27, 0.3], ['720p', 0.42, 0.6]]],
+    ['grok-imagine-video-1.5', 'second', [['480p', 0.144, 0.534], ['720p', 0.192, 0.934], ['1080p', 0.3, 1.668]]],
+    // Omni 两款所有分辨率同价，只对比官方最高档 2160p。
+    ['gemini-omni-1.2-flash', 'second', [['360p / 720p / 1080p / 2160p', 0.57, 1.392]]],
+    ['gemini-omni-1.2-flash-v2v', 'second', [['360p / 720p / 1080p / 2160p', 0.66, 1.449]]],
+    ['seedance2.0-fast(9图/5秒、10秒、15秒/720P/按次)', 'item', [['5 秒', 3.9, 4], ['10 秒', 6, 8], ['15 秒', 8, 12]]],
+    ['muse-video', 'item', [['10 秒', 1.404, null], ['20 秒', 2.28, null], ['30 秒', 2.6325, null], ['40 秒', 3.3345, null], ['50 秒', 4.0365, null], ['60 秒', 4.7385, null]]],
+    ['omni-fast-v2v', 'item', [['5 / 10 秒', 1.95, null]]],
+  ]
+  assert.deepEqual(
+    VIDEO_MODELS.map((model) => [model.id, model.billing, model.prices.map((p) => [p.label, p.cny, p.officialCny]), ...(model.referenceSecondCny ? [model.referenceSecondCny] : [])]),
+    expected,
+  )
+  for (const model of VIDEO_MODELS) {
+    for (const field of ['images', 'videos', 'audios', 'duration', 'description']) assert.ok(model[field], `${model.id} ${field}`)
+    for (const price of model.prices) {
+      if (price.shared) assert.equal(price.officialLabel, '2160p', model.id)
+    }
+  }
+  assert.equal(formatVideoCny(0.3), '¥0.30')
+  assert.equal(formatVideoCny(0.208), '¥0.208')
+  assert.equal(formatVideoCny(2.6325), '¥2.6325')
+  assert.equal(formatVideoCny(6), '¥6.00')
+  assert.equal(getVideoDiscount(0.42, 0.6), '7.0折')
+  assert.equal(getVideoDiscount(0.57, 0.155), null)
+  assert.equal(getVideoDiscount(1.06, null), null)
+})
 
 test('explains the currently exposed Omni generation and single-source edit choices', () => {
   const videoDoc = readFileSync(new URL('../docs/video.md', import.meta.url), 'utf8')

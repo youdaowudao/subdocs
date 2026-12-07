@@ -7,11 +7,15 @@ import {
   IMAGE_MODELS,
   MODEL_CATEGORIES,
   TEXT_GROUPS,
+  VIDEO_GROUP,
+  VIDEO_MODELS,
   calculateImagePriceCny,
   calculateTextPrice,
   formatCny,
+  formatVideoCny,
   getTextModelsForGroup,
   getEquivalentDiscount,
+  getVideoDiscount,
 } from './model-pricing-data.mjs'
 
 const perRequestPriceFormatter = new Intl.NumberFormat('en-US', {
@@ -45,7 +49,7 @@ const activeGroups = computed(() =>
 
 const isImageCategory = computed(() => activeCategoryConfig.value.kind === 'image')
 const isVideoCategory = computed(() => activeCategoryConfig.value.kind === 'video')
-// 生图固定价与视频规格入口均不使用文本模型的计价及官方价切换。
+// 生图、视频都是人民币固定售价，不使用文本模型的分组倍率及官方价切换。
 const isFixedPriceCategory = computed(() => isImageCategory.value || isVideoCategory.value)
 
 const activeGroup = computed(
@@ -108,6 +112,11 @@ const pricingRuleExample = computed(() => {
   if (isImageCategory.value) {
     const imageModel = IMAGE_MODELS.find((model) => model.id === 'gpt-image-2.6-flare')
     return `示例：GPT Image 2.6 Flare 当前分组价 ${formatCny(calculateImagePriceCny(imageModel.groupCnyPerImage))} / 张`
+  }
+
+  if (isVideoCategory.value) {
+    const price = VIDEO_MODELS.find((model) => model.id === 'grok-imagine-video-1.5').prices.find((item) => item.label === '720p')
+    return `示例：grok-imagine-video-1.5 720p 生成 5 秒，${formatVideoCny(price.cny)} × 5 = ${formatVideoCny(price.cny * 5)}`
   }
 
   const exampleModel = activeTextModels.value[0]
@@ -191,7 +200,7 @@ const PRICE_FIELDS = [
       </button>
     </nav>
 
-    <section v-if="!isVideoCategory" class="pricing-rule" aria-label="计价规则">
+    <section class="pricing-rule" aria-label="计价规则">
       <div>
         <strong>计价规则</strong>
         <span v-if="isPerRequestGroup">{{ activeGroup.description }}</span>
@@ -202,6 +211,7 @@ const PRICE_FIELDS = [
         <span v-else-if="isRmbTextCategory">分组价格 = 官方人民币价格 × 分组倍率</span>
         <span v-else-if="!isFixedPriceCategory && !isPerRequestGroup">分组价格 = 美元计费基准 × 分组倍率</span>
         <span v-else-if="isImageCategory">生图分组价格按人民币固定价计费</span>
+        <span v-else-if="isVideoCategory">按秒型号：售价 × 出片秒数；按条型号：按所选时长每条固定售价</span>
       </div>
       <span v-if="!isPerRequestGroup" class="pricing-rule-example">
         {{ pricingRuleExample }}
@@ -211,14 +221,15 @@ const PRICE_FIELDS = [
     <section class="pricing-panel">
       <header class="pricing-panel-header">
         <div>
-          <span v-if="!isVideoCategory" class="pricing-panel-icon" aria-hidden="true">{{ isPerRequestGroup ? '$' : '¥' }}</span>
-          <h2>{{ isVideoCategory ? '视频模型规格与实时售价' : '价格列表' }}</h2>
+          <span class="pricing-panel-icon" aria-hidden="true">{{ isPerRequestGroup ? '$' : '¥' }}</span>
+          <h2>{{ isVideoCategory ? '视频售价' : '价格列表' }}</h2>
         </div>
-        <div v-if="!isVideoCategory && !isPerRequestGroup" class="price-mode-wrap">
+        <div v-if="!isPerRequestGroup" class="price-mode-wrap">
           <span v-if="!isFixedPriceCategory">{{ isRmbTextCategory
             ? (priceMode === 'group' ? (isDeepSeekCategory ? '分组峰谷价格按人民币计算' : '分组价按人民币计算') : (isDeepSeekCategory ? '官方峰谷价格按人民币显示' : '官方价按人民币显示'))
             : (priceMode === 'group' ? '分组价已按人民币计算' : '官方价按固定汇率换算') }}</span>
           <span v-else-if="isImageCategory">分组价按人民币 / 张显示</span>
+          <span v-else>售价按人民币 / 秒或人民币 / 条显示</span>
           <div v-if="!isFixedPriceCategory" class="price-mode-switch" role="group" aria-label="价格类型">
             <button
               type="button"
@@ -486,11 +497,86 @@ const PRICE_FIELDS = [
         </div>
       </div>
 
-      <div v-else class="pricing-content video-catalog-entry">
-        <p>登录主站，在「我的视频 → 视频模型规格」选择有权使用的分组，查看完整模型 ID、分辨率、时长、参考素材限制及实时售价。无需开启模型广场。</p>
-        <p>价格以所用 API Key 的有效价格和倍率为准，不同用户或分组的价格不一定相同。</p>
-        <a class="video-catalog-link" href="https://api.usegoodai.com/my-videos?tab=models">查看视频模型规格与实时售价 →</a>
-        <p><a href="/video">查看视频生成教程</a></p>
+      <div v-else class="pricing-content">
+        <div class="pricing-groups pricing-groups--image">
+          <div class="pricing-group-card pricing-group-static is-active">
+            <span class="pricing-group-title">
+              <strong>{{ VIDEO_GROUP.name }}</strong>
+              <em>按模型计价</em>
+            </span>
+          </div>
+        </div>
+
+        <div class="pricing-description">
+          <strong>视频售价：</strong>
+          <span>{{ VIDEO_GROUP.description }}。折扣 = 本站售价 ÷ 官方价；所有分辨率同价的型号，对比官方最高档价格。<a href="/video">查看视频生成教程</a></span>
+        </div>
+
+        <div class="pricing-table-scroll">
+          <table class="pricing-table pricing-table--video">
+            <thead>
+              <tr>
+                <th scope="col">模型 ID</th>
+                <th scope="col">参考图</th>
+                <th scope="col">参考视频</th>
+                <th scope="col">参考音频</th>
+                <th scope="col">时长</th>
+                <th scope="col">售价（人民币）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="model in VIDEO_MODELS" :key="model.id">
+                <td class="pricing-cell-model">
+                  <div class="model-id-cell">
+                    <div>
+                      <span class="video-model-id">{{ model.id }}</span>
+                      <span>{{ model.description }}</span>
+                      <span v-if="model.materialNote" class="model-context-note">{{ model.materialNote }}</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="copy-model-button"
+                      :aria-label="`复制 ${model.id}`"
+                      :title="copiedModel === model.id ? '已复制' : '复制模型 ID'"
+                      @click="copyModelId(model.id)"
+                    ><span aria-hidden="true"></span></button>
+                  </div>
+                </td>
+                <td class="video-spec-cell" data-label="参考图">{{ model.images }}</td>
+                <td class="video-spec-cell" data-label="参考视频">{{ model.videos }}</td>
+                <td class="video-spec-cell" data-label="参考音频">{{ model.audios }}</td>
+                <td class="video-spec-cell" data-label="时长">{{ model.duration }}</td>
+                <td class="pricing-cell-wide" data-label="售价（人民币）">
+                  <div class="video-prices">
+                    <div
+                      v-for="price in model.prices"
+                      :key="price.label"
+                      :class="['video-price-line', { 'video-price-line--shared': price.shared }]"
+                    >
+                      <span v-if="price.shared" class="video-price-shared-label">{{ price.label }} 同价</span>
+                      <span v-else class="image-size-label">{{ price.label }}</span>
+                      <span class="video-price-value">
+                        <strong class="group-price">{{ formatVideoCny(price.cny) }}</strong>
+                        <span class="price-unit">{{ model.billing === 'item' ? '/ 条' : '/ 秒' }}</span>
+                      </span>
+                      <template v-if="price.officialCny == null">
+                        <span class="video-official video-official--none">暂无官方资料</span>
+                      </template>
+                      <template v-else-if="getVideoDiscount(price.cny, price.officialCny)">
+                        <del class="video-official">官方{{ price.officialLabel ? ` ${price.officialLabel}` : '' }} {{ formatVideoCny(price.officialCny) }}</del>
+                        <span class="saving-badge">{{ getVideoDiscount(price.cny, price.officialCny) }}</span>
+                      </template>
+                      <span v-else class="video-official">官方{{ price.officialLabel ? ` ${price.officialLabel}` : '' }} {{ formatVideoCny(price.officialCny) }}</span>
+                    </div>
+                  </div>
+                  <span v-if="model.referenceSecondCny" class="video-reference-fee">
+                    带参考视频另加 {{ formatVideoCny(model.referenceSecondCny) }} / 参考秒（按参考视频总秒数）
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -1127,37 +1213,100 @@ const PRICE_FIELDS = [
   color: #2f6fca;
 }
 
-/* 视频价格由主站统一维护，文档站只保留入口。 */
-.model-pricing-page .video-catalog-entry p {
-  margin: 0 0 12px;
-  color: var(--vp-c-text-2);
+/* 视频模型 ID 很长，允许换行，不撑开表格。 */
+.model-id-cell .video-model-id {
+  min-width: 0;
+  color: var(--vp-c-text-1);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.model-pricing-page .video-catalog-entry p:last-child {
-  margin: 16px 0 0;
+.model-pricing-page .pricing-table--video {
+  min-width: 1120px;
 }
 
-.model-pricing-page .video-catalog-link {
-  display: inline-block;
-  max-width: 100%;
-  padding: 10px 16px;
-  border-radius: 8px;
-  background: #a64b0d;
-  color: #fff;
-  font-weight: 700;
+.model-pricing-page .pricing-table--video th:first-child { width: 28%; }
+.model-pricing-page .pricing-table--video th:nth-child(2) { width: 11%; }
+.model-pricing-page .pricing-table--video th:nth-child(3) { width: 10%; }
+.model-pricing-page .pricing-table--video th:nth-child(4) { width: 9%; }
+.model-pricing-page .pricing-table--video th:nth-child(5) { width: 10%; }
+.model-pricing-page .pricing-table--video th:nth-child(6) { width: 32%; }
+
+.model-pricing-page .pricing-table--video td {
+  vertical-align: top;
+}
+
+.video-spec-cell {
+  color: var(--vp-c-text-1);
+  font-size: 15px;
   line-height: 1.5;
-  text-decoration: none;
 }
 
-.model-pricing-page .video-catalog-link:hover {
-  background: #843c0a;
-  text-decoration: underline;
+.video-prices {
+  display: grid;
+  gap: 6px;
 }
 
-.model-pricing-page .video-catalog-link:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 3px;
+.video-price-line {
+  display: grid;
+  grid-template-columns: 64px minmax(92px, auto) auto auto;
+  align-items: baseline;
+  justify-content: start;
+  column-gap: 10px;
 }
+
+.video-price-line .group-price {
+  font-size: 17px;
+}
+
+/* 所有分辨率同一个售价时，分辨率单独占一行，售价、官方最高档和折扣排在下一行。 */
+.video-price-line--shared {
+  grid-template-columns: minmax(92px, auto) auto auto;
+  row-gap: 2px;
+}
+
+.video-price-shared-label {
+  grid-column: 1 / -1;
+  color: var(--vp-c-text-2);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.video-price-line .price-unit {
+  margin-left: 2px;
+}
+
+.model-pricing-page .pricing-table .video-official {
+  display: inline;
+  margin-top: 0;
+  color: #aa9b8f;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.video-official--none {
+  font-style: normal;
+}
+
+.video-price-line .saving-badge {
+  min-height: 24px;
+  padding: 2px 9px;
+  font-size: 14px;
+}
+
+.video-reference-fee {
+  display: block;
+  margin-top: 8px;
+  color: #a64b0d;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.dark .video-reference-fee { color: #f0a06d; }
 
 .copy-model-button {
   position: relative;
@@ -1433,7 +1582,8 @@ const PRICE_FIELDS = [
     overflow: visible;
   }
   .model-pricing-page .pricing-table,
-  .model-pricing-page .pricing-table--image {
+  .model-pricing-page .pricing-table--image,
+  .model-pricing-page .pricing-table--video {
     display: block;
     min-width: 0;
     table-layout: auto;
@@ -1486,6 +1636,10 @@ const PRICE_FIELDS = [
     grid-column: 1 / -1;
   }
   .model-pricing-page .pricing-table td.deepseek-price-period { min-width: 0; }
+  .model-pricing-page .pricing-table--video { min-width: 0; }
+  .model-pricing-page .pricing-table--video td.pricing-cell-wide { border-top: 1px solid var(--site-line); }
+  .video-price-line { grid-template-columns: 56px minmax(84px, auto) auto auto; column-gap: 8px; }
+  .video-price-line--shared { grid-template-columns: minmax(84px, auto) auto auto; }
   .model-pricing-page .pricing-table td.model-unavailable-cell { padding: 14px; }
   .model-pricing-page .pricing-table td.pricing-cell-saving { padding-top: 4px; padding-bottom: 12px; }
   .model-pricing-page .pricing-table td[data-label]::before {

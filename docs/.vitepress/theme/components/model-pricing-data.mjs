@@ -248,6 +248,385 @@ export const TEXT_GROUPS = [
   },
 ]
 
+// 视频售价（2026-12-07，文档 0.1.58）。数值取自内部《视频模型在售定价总表》1.0.25 的「当前售价」列（专门画图分组，倍率 1），只写客户售价，不写采购成本。
+// 模型 ID 逐字照抄主站客户目录，不得改名或缩写；已暂停的档位不列出。
+// officialCny：同规格官方公开价（人民币 / 输出秒或 / 条；Seedance 按 16:9、不带参考视频；美元官价按总表当日汇率折算），null 表示暂无官方资料。
+// shared：所有分辨率同一个售价（Omni 两款），只对比官方最高档（officialLabel）价格，并在页面写明对比的是哪一档。
+export const VIDEO_GROUP = {
+  id: 'video',
+  name: '专门画图分组（视频）',
+  description: '视频与生图共用同一把 Key。按秒型号按出片秒数计费，按条型号按所选时长每条固定价',
+}
+
+export const VIDEO_MODELS = [
+  {
+    "id": "seedance2.0-fast(满血/9图3视频3音频/5-15秒/480P/按秒)",
+    "description": "Seedance 2.0 Fast，480P 快速出片",
+    "billing": "second",
+    "images": "最多 9 张",
+    "videos": "最多 3 段",
+    "audios": "最多 3 段",
+    "duration": "5–15 秒",
+    "prices": [
+      {
+        "label": "480p",
+        "cny": 0.3,
+        "officialCny": 0.372
+      }
+    ]
+  },
+  {
+    "id": "seedance2.0-fast(9图3视频3音频/4-15秒/720P/按秒)",
+    "description": "Seedance 2.0 Fast，720P 快速出片",
+    "billing": "second",
+    "images": "最多 9 张",
+    "videos": "最多 3 段",
+    "audios": "最多 3 段",
+    "duration": "4–15 秒",
+    "prices": [
+      {
+        "label": "720p",
+        "cny": 0.56,
+        "officialCny": 0.8
+      }
+    ],
+    "materialNote": "图、视频、音频合计最多 12 份；参考视频总长不超过出片时长",
+    "referenceSecondCny": 0.26
+  },
+  {
+    "id": "seedance2.0-mini(全参/9图3视频3音频/5-12秒/480P/按秒)",
+    "description": "Seedance 2.0 Mini，480P 低价出片",
+    "billing": "second",
+    "images": "最多 9 张",
+    "videos": "最多 3 段",
+    "audios": "最多 3 段",
+    "duration": "5–12 秒",
+    "prices": [
+      {
+        "label": "480p",
+        "cny": 0.208,
+        "officialCny": 0.232
+      }
+    ]
+  },
+  {
+    "id": "seedance2.0-mini(满血/9图3视频3音频/5-15秒/720P/按秒)",
+    "description": "Seedance 2.0 Mini，720P",
+    "billing": "second",
+    "images": "最多 9 张",
+    "videos": "最多 3 段",
+    "audios": "最多 3 段",
+    "duration": "5–15 秒",
+    "prices": [
+      {
+        "label": "720p",
+        "cny": 0.35,
+        "officialCny": 0.496
+      }
+    ]
+  },
+  {
+    "id": "seedance2.0(满血/9图3视频3音频/5-15秒/480P、720P/按秒)",
+    "description": "Seedance 2.0 标准版，480P / 720P",
+    "billing": "second",
+    "images": "最多 9 张",
+    "videos": "最多 3 段",
+    "audios": "最多 3 段",
+    "duration": "5–15 秒",
+    "prices": [
+      {
+        "label": "480p",
+        "cny": 0.37,
+        "officialCny": 0.462
+      },
+      {
+        "label": "720p",
+        "cny": 0.7,
+        "officialCny": 0.994
+      }
+    ]
+  },
+  {
+    "id": "seedance2.0(原生过真人/9图3视频3音频/5-15秒/480P、720P/按秒)",
+    "description": "Seedance 2.0，可用真人人像素材，720P",
+    "billing": "second",
+    "images": "最多 9 张",
+    "videos": "最多 3 段",
+    "audios": "最多 3 段",
+    "duration": "5–15 秒",
+    "prices": [
+      {
+        "label": "720p",
+        "cny": 0.9,
+        "officialCny": 0.994
+      }
+    ],
+    "materialNote": "图、视频、音频合计最多 12 份；参考视频总长不超过 15 秒",
+    "referenceSecondCny": 0.095
+  },
+  {
+    "id": "seedance2.5(满血/30图10视频10音频/5-30秒/480P、720P/按秒)",
+    "description": "Seedance 2.5，最长 30 秒，480P / 720P",
+    "billing": "second",
+    "images": "最多 30 张",
+    "videos": "最多 10 段",
+    "audios": "最多 10 段",
+    "duration": "5–30 秒",
+    "prices": [
+      {
+        "label": "480p",
+        "cny": 0.5,
+        "officialCny": 0.672
+      },
+      {
+        "label": "720p",
+        "cny": 1.06,
+        "officialCny": 1.512
+      }
+    ]
+  },
+  {
+    "id": "seedance2.5(满血/30图10视频10音频/5-30秒/1080P/按秒)",
+    "description": "Seedance 2.5，1080P 高清",
+    "billing": "second",
+    "images": "最多 30 张",
+    "videos": "最多 10 段",
+    "audios": "最多 10 段",
+    "duration": "5–30 秒",
+    "prices": [
+      {
+        "label": "1080p",
+        "cny": 2.62,
+        "officialCny": 3.742
+      }
+    ]
+  },
+  {
+    "id": "seedance2.5(原生过真人/30图10视频10音频/5-30秒/480P、720P/按秒)",
+    "description": "Seedance 2.5，可用真人人像素材，480P / 720P",
+    "billing": "second",
+    "images": "最多 30 张",
+    "videos": "最多 10 段",
+    "audios": "最多 10 段",
+    "duration": "5–30 秒",
+    "prices": [
+      {
+        "label": "480p",
+        "cny": 0.6,
+        "officialCny": 0.672
+      },
+      {
+        "label": "720p",
+        "cny": 1.06,
+        "officialCny": 1.512
+      }
+    ]
+  },
+  {
+    "id": "seedance2.5-flash(满血/10图5视频5音频/5-30秒/480P、720P/按秒)",
+    "description": "Seedance 2.5 Flash，最长 30 秒，480P / 720P",
+    "billing": "second",
+    "images": "最多 10 张",
+    "videos": "最多 5 段",
+    "audios": "最多 5 段",
+    "duration": "5–30 秒",
+    "prices": [
+      {
+        "label": "480p",
+        "cny": 0.37,
+        "officialCny": 0.442
+      },
+      {
+        "label": "720p",
+        "cny": 0.7,
+        "officialCny": 0.994
+      }
+    ]
+  },
+  {
+    "id": "seedance2.5-pro(全参/过人脸/30图10视频10音频/4-30秒/720P/按秒)",
+    "description": "Seedance 2.5 Pro，可用真人人像素材，720P",
+    "billing": "second",
+    "images": "最多 30 张",
+    "videos": "最多 10 段",
+    "audios": "最多 10 段",
+    "duration": "4–30 秒",
+    "prices": [
+      {
+        "label": "720p",
+        "cny": 1.06,
+        "officialCny": null
+      }
+    ]
+  },
+  {
+    "id": "wan3.0(满血/10图5视频5音频/4-30秒/480P、720P/按秒)",
+    "description": "Wan 3.0，最长 30 秒，480P / 720P",
+    "billing": "second",
+    "images": "最多 10 张",
+    "videos": "最多 5 段",
+    "audios": "最多 5 段",
+    "duration": "4–30 秒",
+    "prices": [
+      {
+        "label": "480p",
+        "cny": 0.27,
+        "officialCny": 0.3
+      },
+      {
+        "label": "720p",
+        "cny": 0.42,
+        "officialCny": 0.6
+      }
+    ]
+  },
+  {
+    "id": "grok-imagine-video-1.5",
+    "description": "Grok Imagine Video 1.5，可指定首帧、尾帧",
+    "billing": "second",
+    "images": "最多 14 张（含首帧、尾帧）",
+    "videos": "不支持",
+    "audios": "不支持",
+    "duration": "1–15 秒",
+    "prices": [
+      {
+        "label": "480p",
+        "cny": 0.144,
+        "officialCny": 0.534
+      },
+      {
+        "label": "720p",
+        "cny": 0.192,
+        "officialCny": 0.934
+      },
+      {
+        "label": "1080p",
+        "cny": 0.3,
+        "officialCny": 1.668
+      }
+    ]
+  },
+  {
+    "id": "gemini-omni-1.2-flash",
+    "description": "Gemini Omni 1.2 Flash，纯文字生成视频，最高 4K",
+    "billing": "second",
+    "images": "不支持",
+    "videos": "不支持",
+    "audios": "不支持",
+    "duration": "3–15 秒",
+    "prices": [
+      {
+        "label": "360p / 720p / 1080p / 2160p",
+        "cny": 0.57,
+        "officialCny": 1.392,
+        "officialLabel": "2160p",
+        "shared": true
+      }
+    ]
+  },
+  {
+    "id": "gemini-omni-1.2-flash-v2v",
+    "description": "修改已有视频，必须传 1 段源视频，最高 4K",
+    "billing": "second",
+    "images": "不支持",
+    "videos": "必须 1 段源视频",
+    "audios": "不支持",
+    "duration": "3–15 秒",
+    "prices": [
+      {
+        "label": "360p / 720p / 1080p / 2160p",
+        "cny": 0.66,
+        "officialCny": 1.449,
+        "officialLabel": "2160p",
+        "shared": true
+      }
+    ]
+  },
+  {
+    "id": "seedance2.0-fast(9图/5秒、10秒、15秒/720P/按次)",
+    "description": "Seedance 2.0 Fast，720P，按条计费",
+    "billing": "item",
+    "images": "最多 9 张",
+    "videos": "不支持",
+    "audios": "不支持",
+    "duration": "5、10、15 秒",
+    "prices": [
+      {
+        "label": "5 秒",
+        "cny": 3.9,
+        "officialCny": 4
+      },
+      {
+        "label": "10 秒",
+        "cny": 6,
+        "officialCny": 8
+      },
+      {
+        "label": "15 秒",
+        "cny": 8,
+        "officialCny": 12
+      }
+    ]
+  },
+  {
+    "id": "muse-video",
+    "description": "Muse 长视频，720P，按条计费；用时长选档，模型 ID 不变",
+    "billing": "item",
+    "images": "最多 4 张（含首帧、尾帧）",
+    "videos": "不支持",
+    "audios": "不支持",
+    "duration": "10–60 秒（每 10 秒一档）",
+    "prices": [
+      {
+        "label": "10 秒",
+        "cny": 1.404,
+        "officialCny": null
+      },
+      {
+        "label": "20 秒",
+        "cny": 2.28,
+        "officialCny": null
+      },
+      {
+        "label": "30 秒",
+        "cny": 2.6325,
+        "officialCny": null
+      },
+      {
+        "label": "40 秒",
+        "cny": 3.3345,
+        "officialCny": null
+      },
+      {
+        "label": "50 秒",
+        "cny": 4.0365,
+        "officialCny": null
+      },
+      {
+        "label": "60 秒",
+        "cny": 4.7385,
+        "officialCny": null
+      }
+    ]
+  },
+  {
+    "id": "omni-fast-v2v",
+    "description": "快速修改已有视频，必须传 1 段源视频，720P，按条计费",
+    "billing": "item",
+    "images": "不支持",
+    "videos": "必须 1 段源视频",
+    "audios": "不支持",
+    "duration": "5、10 秒",
+    "prices": [
+      {
+        "label": "5 / 10 秒",
+        "cny": 1.95,
+        "officialCny": null
+      }
+    ]
+  }
+]
+
 export const MODEL_CATEGORIES = [
   {
     id: 'gpt',
@@ -929,6 +1308,19 @@ export function getEquivalentDiscount(multiplier, currency = 'usd') {
 export function getSavingsPercent(multiplier, currency = 'usd') {
   const normalizedMultiplier = currency === 'cny' ? multiplier : multiplier / EXCHANGE_RATE
   return Math.round((1 - normalizedMultiplier) * 100)
+}
+
+// 视频售价保留总表原值的有效小数（如 0.208、2.6325），不四舍五入到两位，避免显示价与实际售价不一致。
+export function formatVideoCny(value) {
+  const text = value.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
+  const decimals = text.split('.')[1] ?? ''
+  return `¥${decimals.length < 2 ? value.toFixed(2) : text}`
+}
+
+// 售价低于官方价时返回「x.x折」；没有官方资料或不低于官方价时返回 null。
+export function getVideoDiscount(cny, officialCny) {
+  if (officialCny == null || !(cny < officialCny)) return null
+  return `${(cny / officialCny * 10).toFixed(1)}折`
 }
 
 export function formatCny(value) {
