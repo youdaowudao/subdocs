@@ -15,7 +15,8 @@ if ($ProbeChild) {
   $edit=New-Object System.Windows.Forms.TextBox; $edit.SetBounds(20,140,490,35)
   $status=New-Object System.Windows.Forms.Label; $status.SetBounds(20,188,500,35); $status.Text='Waiting for input'
   $script:click=$false; $script:mouseXY=@()
-  function Write-Result { $point=$edit.PointToScreen(([System.Drawing.Point]::new([int]($edit.Width/2),[int]($edit.Height/2)))); @{pid=$PID;clicked=$script:click;mouseXY=$script:mouseXY;text=$edit.Text;editCenter=@($point.X,$point.Y);editFocused=$edit.Focused} | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 (Join-Path $Evidence 'probe-result.json') }
+  $probeExecutionPolicy = Get-ExecutionPolicy
+  function Write-Result { $point=$edit.PointToScreen(([System.Drawing.Point]::new([int]($edit.Width/2),[int]($edit.Height/2)))); @{pid=$PID;clicked=$script:click;mouseXY=$script:mouseXY;text=$edit.Text;editCenter=@($point.X,$point.Y);editFocused=$edit.Focused;executionPolicy=[string]$probeExecutionPolicy} | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 (Join-Path $Evidence 'probe-result.json') }
   $button.Add_MouseDown({param($sender,$e) $script:click=$true; $script:mouseXY=@($e.X,$e.Y); $status.Text='Mouse event received'; $edit.Focus() | Out-Null; Write-Result})
   $edit.Add_TextChanged({Write-Result})
   $form.Controls.AddRange(@($label,$button,$edit,$status)); $form.Add_Shown({Write-Result})
@@ -256,7 +257,12 @@ function Assert-VisibleTarget([IntPtr]$h,[string]$name,[scriptblock]$BeforeAttem
 }
 function Test-Probe {
   $token=[Guid]::NewGuid().ToString('N').Substring(0,12);$shortcut=Join-Path $Evidence 'desktop-probe.lnk'
-  $w=New-Object -ComObject WScript.Shell;$l=$w.CreateShortcut($shortcut);$l.TargetPath="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe";$l.Arguments='-NoProfile -STA -WindowStyle Hidden -File "'+$PSCommandPath+'" -ProbeChild -Evidence "'+$Evidence+'" -Nonce '+$token;$l.Save()
+  $w=New-Object -ComObject WScript.Shell
+  $l=$w.CreateShortcut($shortcut)
+  $l.TargetPath="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+  # The probe is a local test script. Scope its policy to this child.
+  $l.Arguments='-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "'+$PSCommandPath+'" -ProbeChild -Evidence "'+$Evidence+'" -Nonce '+$token
+  $l.Save()
   Start-Process explorer.exe -ArgumentList ('"'+$shortcut+'"')
   $title="UseGoodAI Desktop Probe $token";$p=$null
   for($i=0;$i -lt 30;$i++){Start-Sleep -Seconds 1;$p=Get-Process|Where-Object {$_.MainWindowTitle -eq $title}|Select-Object -First 1;if($p){break}}
@@ -281,7 +287,7 @@ function Test-Probe {
     $r=Get-Content (Join-Path $Evidence 'probe-result.json') -Raw|ConvertFrom-Json
     if(-not $r.clicked -or $r.text -cne $token -or $r.mouseXY.Count -ne 2 -or -not $r.editFocused){throw 'Actual mouse and keyboard events were not received'}
     $s=Snapshot '05-probe-after';if($s.foreground.pid -ne $p.Id){throw 'Probe lost foreground before evidence'}
-    @{ready=$true;probe=$token;session=$p.SessionId;mouse=$r.mouseXY;textMatch=$true;foreground=$s.foreground.pid}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'readiness.json')
+    @{ready=$true;probe=$token;session=$p.SessionId;mouse=$r.mouseXY;textMatch=$true;foreground=$s.foreground.pid;executionPolicy=$r.executionPolicy}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'readiness.json')
     Write-Host 'Normal Explorer desktop probe received actual mouse and keyboard events'
   } finally {if(-not $p.HasExited){$p.CloseMainWindow()|Out-Null}}
 }

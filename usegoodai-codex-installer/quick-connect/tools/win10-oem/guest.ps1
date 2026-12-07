@@ -23,6 +23,11 @@ try {
     if ($setup.ExitCode -ne 0) { throw "WebView2 setup failed: $($setup.ExitCode)" }
     $phase = 'desktop-readiness'
     $env:GITHUB_ACTIONS = 'true'
+    $logonDeadline = [DateTime]::UtcNow.AddMinutes(3)
+    while (Get-Process -Name FirstLogonAnim -ErrorAction SilentlyContinue | Where-Object SessionId -eq $environment.session) {
+        if ([DateTime]::UtcNow -ge $logonDeadline) { throw 'Windows first sign-in animation did not finish.' }
+        Start-Sleep -Seconds 2
+    }
     # Explorer launches the probe from the local desktop, while the share
     # is used only to export the completed evidence to the host runner.
     $readiness = Join-Path $env:RUNNER_TEMP 'desktop-readiness'
