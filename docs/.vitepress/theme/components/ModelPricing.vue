@@ -570,7 +570,7 @@ const PRICE_FIELDS = [
                     </div>
                   </div>
                   <span v-if="model.referenceSecondCny" class="video-reference-fee">
-                    带参考视频另加 {{ formatVideoCny(model.referenceSecondCny) }} / 参考秒（按参考视频总秒数）
+                    带参考视频另加 {{ formatVideoCny(model.referenceSecondCny) }} / 参考计费秒
                   </span>
                 </td>
               </tr>
