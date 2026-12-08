@@ -95,7 +95,9 @@ def find_windows_browser(name):
 
 
 def install_360(evidence):
-    with tempfile.TemporaryDirectory(prefix="loopback-360-") as temporary:
+    # The vendor may still hold the installer open after the browser is ready.
+    # A locked file is reclaimed with the disposable Actions runner.
+    with tempfile.TemporaryDirectory(prefix="loopback-360-", ignore_cleanup_errors=True) as temporary:
         directory = Path(temporary)
         installer = directory / SE_INSTALLER
         with (evidence / "install-360.log").open("w", encoding="utf-8") as output:
@@ -132,6 +134,7 @@ def install_360(evidence):
             while time.monotonic() < end:
                 path = find_windows_browser("360") or next(install_path.rglob("360se.exe"), None)
                 if path is not None:
+                    output.write(f"Found installed browser at {path}\n")
                     return path
                 time.sleep(1)
             output.write("The verified installer did not leave a runnable 360se.exe.\n")
