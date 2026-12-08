@@ -13,15 +13,15 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 4 {
-		log.Fatal("usage: listener evidence-directory timeout port")
+	if len(os.Args) != 3 {
+		log.Fatal("usage: listener evidence-directory timeout")
 	}
 	directory := os.Args[1]
 	timeout, err := time.ParseDuration(os.Args[2])
 	if err != nil || timeout <= 0 {
 		log.Fatal("invalid listener timeout")
 	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", os.Args[3]))
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		log.Fatal(err)
 	}

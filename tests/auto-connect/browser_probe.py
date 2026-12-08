@@ -16,7 +16,6 @@ from urllib.parse import urlsplit
 
 WINDOWS = platform.system() == "Windows"
 MODES = ("302", "script")
-REDIRECT_PORT = 43926
 PROBE_PATH = "/_auto-connect"
 WINDOWS_BROWSERS = {
     "Edge": ("Microsoft/Edge/Application/msedge.exe", "Microsoft.Edge"),
@@ -234,8 +233,8 @@ def port_closed(address):
         return True
 
 
-def run_receiver(listener, directory, timeout, port=0):
-    args = [str(directory), timeout, str(port)]
+def run_receiver(listener, directory, timeout):
+    args = [str(directory), timeout]
     if WINDOWS:
         return subprocess.Popen([str(listener), *args])
     subprocess.run(["open", "-n", "-a", str(listener), "--args", *args], check=True, timeout=12)
@@ -267,18 +266,19 @@ def check_preview(origin, evidence):
     if parsed.scheme != "https" or not re.fullmatch(r"[a-f0-9]+\.subdocs\.pages\.dev", parsed.netloc):
         raise RuntimeError("Expected an immutable HTTPS Cloudflare Pages deployment URL")
     curl = "curl.exe" if WINDOWS else "/usr/bin/curl"
+    port = 43926
     redirect = subprocess.run(
         [curl, "--silent", "--show-error", "--max-time", "12", "--dump-header", "-", "--output",
-         "NUL" if WINDOWS else "/dev/null", origin + PROBE_PATH + "/redirect"],
+         "NUL" if WINDOWS else "/dev/null", f"{origin}{PROBE_PATH}/redirect?port={port}"],
         check=True, capture_output=True, text=True,
     ).stdout
     (evidence / "public-302.txt").write_text(redirect, encoding="utf-8")
-    location = f"http://127.0.0.1:{REDIRECT_PORT}/callback?code=synthetic-code&state=synthetic-state"
+    location = f"http://127.0.0.1:{port}/callback?code=synthetic-code&state=synthetic-state"
     if not re.search(r"(?im)^HTTP/\S+ 302\b", redirect) or f"location: {location}" not in redirect.lower():
         raise RuntimeError("The deployed preview did not serve the expected HTTP 302")
     page = subprocess.run(
         [curl, "--fail", "--silent", "--show-error", "--location", "--max-time", "12",
-         origin + PROBE_PATH + "/script.html"],
+         origin + PROBE_PATH + "/script"],
         check=True, capture_output=True, text=True,
     ).stdout
     if "Public HTTPS loopback test" not in page or "location.assign" not in page:
@@ -290,7 +290,7 @@ def run_case(evidence, listener, origin, browser, path, mode):
     directory = evidence / f"{browser.replace(' ', '-')}-{mode}"
     directory.mkdir()
     profile = tempfile.TemporaryDirectory(prefix="loopback-browser-", ignore_cleanup_errors=True)
-    receiver = run_receiver(listener, directory, "35s", REDIRECT_PORT if mode == "302" else 0)
+    receiver = run_receiver(listener, directory, "35s")
     browser_process = None
     result = {"mode": mode}
     try:
@@ -298,7 +298,7 @@ def run_case(evidence, listener, origin, browser, path, mode):
         if not address or not address.startswith("127.0.0.1:"):
             raise RuntimeError("Receiver did not bind IPv4 loopback")
         port = address.rsplit(":", 1)[1]
-        fixture_path = "/redirect" if mode == "302" else "/script.html?port=" + port
+        fixture_path = ("/redirect" if mode == "302" else "/script") + "?port=" + port
         browser_process = navigate(browser, path, Path(profile.name), origin + PROBE_PATH + fixture_path)
         screenshots = []
         for delay in (2, 4, 6):

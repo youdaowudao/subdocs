@@ -7,7 +7,7 @@ on:
       - '.github/workflows/auto-connect-feasibility.yml'
       - 'tests/auto-connect/**'
       - 'docs/public/_auto-connect/**'
-      - 'docs/public/_redirects'
+      - 'functions/_auto-connect/**'
 
 permissions:
   contents: read
@@ -30,7 +30,7 @@ jobs:
               .check_runs[]? | select(.name == "Cloudflare Pages" and .head_sha == $sha and .conclusion == "success")
               | .output.summary | match("https://[a-f0-9]+\\.subdocs\\.pages\\.dev").string
             ' <<<"$reply" | head -n 1)
-            if [ -n "$origin" ] && curl --fail --silent --show-error --location --max-time 12 "$origin/_auto-connect/script.html" | grep -Fq 'Public HTTPS loopback test'; then
+            if [ -n "$origin" ] && curl --fail --silent --show-error --max-time 12 "$origin/_auto-connect/script" | grep -Fq 'Public HTTPS loopback test'; then
               printf 'origin=%s\n' "$origin" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -72,6 +72,17 @@ jobs:
         run: |
           python tests/auto-connect/browser_probe.py --evidence "$env:RUNNER_TEMP/loopback-evidence" --listener "$env:RUNNER_TEMP/loopback.exe" --preview "$env:PREVIEW_ORIGIN"
           exit $LASTEXITCODE
+      - name: 从桌面截图提取提示文本
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $evidence = "$env:RUNNER_TEMP/loopback-evidence"
+          if (-not (Test-Path $evidence)) { exit 0 }
+          . ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/desktop-ready" -Library
+          Get-ChildItem $evidence -Filter '*.png' -File -Recurse | ForEach-Object {
+            $text = (Read-PrivacyScreen $_.FullName).text
+            "$($_.Directory.Name)/$($_.Name) $text"
+          } | Tee-Object -FilePath "$evidence/screen-text.log"
       - name: 保存回跳与桌面证据
         if: always()
         uses: actions/upload-artifact@v5
@@ -127,6 +138,16 @@ jobs:
           PREVIEW_ORIGIN: ${{ needs.preview.outputs.origin }}
         run: |
           python3 tests/auto-connect/browser_probe.py --evidence "$RUNNER_TEMP/loopback-evidence" --listener "$RUNNER_TEMP/Loopback Probe.app" --preview "$PREVIEW_ORIGIN"
+      - name: 从桌面截图提取提示文本
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/loopback-evidence"
+          if [ -d "$evidence" ]; then
+            find "$evidence" -name '*.png' -type f -print0 \
+              | xargs -0 xcrun swift tests/auto-connect/screen_text.swift \
+              | tee "$evidence/screen-text.log"
+          fi
       - name: 保存回跳与桌面证据
         if: always()
         uses: actions/upload-artifact@v5
