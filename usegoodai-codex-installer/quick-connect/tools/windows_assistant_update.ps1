@@ -19,7 +19,8 @@ $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $work = Join-Path $env:RUNNER_TEMP 'assistant-update-window'
 $serve = Join-Path $work 'download'
 $appData = Join-Path $work 'AppData'
-$codex = Join-Path $work 'Codex'
+$userProfile = Join-Path $work 'User'
+$codex = Join-Path $userProfile '.codex'
 New-Item -ItemType Directory -Force $serve,$appData,$codex | Out-Null
 $launcher = Join-Path $work 'old-launcher.exe'
 $servedManifest = Join-Path $serve ([IO.Path]::GetFileName($manifestPath))
@@ -28,9 +29,11 @@ $newExe = Join-Path $cache "$($manifest.version)-$($manifest.sha256).exe"
 $active = Join-Path $cache 'active.json'
 $download = Join-Path $serve ([IO.Path]::GetFileName($program))
 $originalLocalAppData = $env:LOCALAPPDATA
+$originalUserProfile = $env:USERPROFILE
 $originalCodexHome = $env:CODEX_HOME
 $originalBrowser = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 $auth = Join-Path $codex 'auth.json'
+Copy-Item -LiteralPath 'connect/testdata/expected-config.toml' -Destination (Join-Path $codex 'config.toml')
 [IO.File]::WriteAllText($auth, '{"OPENAI_API_KEY":"synthetic-codex-key"}')
 $authHash = (Get-FileHash -LiteralPath $auth).Hash
 
@@ -106,11 +109,13 @@ ThreadingHTTPServer(("127.0.0.1", 19473), Handler).serve_forever()
   } '模拟下载站启动'
 
   $env:LOCALAPPDATA = $appData
+  $env:USERPROFILE = $userProfile
   $env:CODEX_HOME = $codex
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
   # An unsupported synthetic link exercises the cold-launch queue without writing credentials.
   Start-Process -FilePath $launcher -ArgumentList 'usegoodai://import?v=999&app=codex&key=sk-unsupported-update-fixture'
   Wait-For { Find-Text (Window-Process $launcher) '当前助手不支持这个导入，请下载新版助手。' } '启动时处理网站导入链接'
+  Wait-For { Find-Text (Window-Process $launcher) '已接入 UseGoodAI' } '旧版读取隔离的 Codex 配置'
   $oldWindow = Window-Process $launcher
   Wait-For {
     $check = Find-Text $oldWindow '检查更新'
@@ -118,6 +123,7 @@ ThreadingHTTPServer(("127.0.0.1", 19473), Handler).serve_forever()
   } '自动检查完成'
   Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-startup'; Capture 'update-startup'
   Click-Text $oldWindow '检查更新'
+  Wait-For { Find-Text $oldWindow '检查中…' } '显示手动检查进行中'
   $check = Find-Text $oldWindow '检查更新'
   if ($check.Current.IsEnabled) { throw '检查进行中仍可重复点击' }
   Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-checking'; Capture 'update-checking'
@@ -173,6 +179,7 @@ ThreadingHTTPServer(("127.0.0.1", 19473), Handler).serve_forever()
   Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -iin @($launcher, $newExe) } |
     Stop-Process -Force -ErrorAction SilentlyContinue
   $env:LOCALAPPDATA = $originalLocalAppData
+  $env:USERPROFILE = $originalUserProfile
   $env:CODEX_HOME = $originalCodexHome
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $originalBrowser
 }

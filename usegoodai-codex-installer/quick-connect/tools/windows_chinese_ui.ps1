@@ -2,7 +2,8 @@
     [Parameter(Mandatory)][string]$Exe,
     [Parameter(Mandatory)][string]$ReportDir,
     [ValidateSet('10', '11')][string]$WindowsVersion = '11',
-    [switch]$LayoutOnly
+    [switch]$LayoutOnly,
+    [switch]$ClaudeLayout
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
@@ -24,7 +25,7 @@ $os = Get-CimInstance Win32_OperatingSystem
 if ($os.ProductType -ne 1 -or $os.Caption -notmatch ("Windows " + $WindowsVersion + '\b')) { throw 'This test requires the requested Windows desktop OS.' }
 $exePath = (Resolve-Path -LiteralPath $Exe).Path
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
-$work = Join-Path $env:TEMP 'UseGoodAI中文化 UI 测试'
+$work = Join-Path $env:TEMP ('UseGoodAI中文化 UI 测试 ' + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Force $work
 $copy = Join-Path $work '接入助手.exe'
 Copy-Item -LiteralPath $exePath -Destination $copy -Force
@@ -74,7 +75,9 @@ function Focus-TestWindow([IntPtr]$Handle) {
 function Check-FirstScreen([string]$Name, [string]$Expected) {
     $null = Wait-Until { Find-Text $Expected } 15
     Start-Sleep -Milliseconds 650
-    $footer = Wait-Until { Find-Text '打开官网' } 15
+    $footer = Wait-Until { Find-Text '打开中转站网站' } 15
+    $version = Wait-Until { Find-Text '检查更新' } 15
+    Require (-not $version.Current.IsOffscreen -and $version.Current.BoundingRectangle.Bottom -le $window.Current.BoundingRectangle.Bottom) "Version link is clipped on ${Name}."
     $bounds = $footer.Current.BoundingRectangle
     Require (-not $footer.Current.IsOffscreen -and $bounds.Height -ge 30 -and $bounds.Bottom -le $window.Current.BoundingRectangle.Bottom) "Footer is clipped on ${Name}."
     $elements = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
@@ -223,16 +226,39 @@ function Run-Case([string]$Name, [bool]$Success, [bool]$CloseEarly = $false) {
     Save-Report
 }
 
+function Start-Assistant {
+    Start-Process -FilePath $copy
+    $script:assistant = Wait-Until { Get-Process | Where-Object { $_.Path -ieq $copy -and $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1 } 90
+    $script:window = [Windows.Automation.AutomationElement]::FromHandle($assistant.MainWindowHandle)
+}
+function Install-ClaudeLayoutApp {
+    if (Get-AppxPackage -Name Claude) { return }
+    $installer = Join-Path $work 'Claude.msix'
+    # This supplemental layout case is dispatched on Windows 11 ARM.
+    & curl.exe -fsSL --connect-timeout 20 --max-time 400 'https://claude.ai/api/desktop/win32/arm64/msix/latest/redirect' -o $installer
+    Require ($LASTEXITCODE -eq 0) 'Official Claude MSIX download failed.'
+    Add-AppxPackage -Path $installer
+    Require (Get-AppxPackage -Name Claude) 'Official Claude MSIX was not registered.'
+}
+
 $originalAccessibility = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+$originalUserProfile = $env:USERPROFILE
+$originalHome = $env:CODEX_HOME
+$originalLocalAppData = $env:LOCALAPPDATA
 $assistant = $null
-$launched = $null
 $logDir = Join-Path $env:LOCALAPPDATA 'UseGoodAI/QuickConnect/logs'
 try {
     . "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $ReportDir -Library
+    if ($LayoutOnly) {
+        $env:USERPROFILE = Join-Path $work 'User'
+        $env:CODEX_HOME = Join-Path $env:USERPROFILE '.codex'
+        $env:LOCALAPPDATA = Join-Path $work 'Layout AppData'
+        $null = New-Item -ItemType Directory -Force $env:CODEX_HOME,$env:LOCALAPPDATA
+        $logDir = Join-Path $env:LOCALAPPDATA 'UseGoodAI/QuickConnect/logs'
+    }
+    if ($ClaudeLayout) { Install-ClaudeLayoutApp }
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
-    $launched = Start-Process -FilePath $copy -PassThru
-    $assistant = Wait-Until { Get-Process | Where-Object { $_.Path -ieq $copy -and $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1 } 90
-    $window = [Windows.Automation.AutomationElement]::FromHandle($assistant.MainWindowHandle)
+    Start-Assistant
     $button = Wait-Until { Chinese-Button } 25
     $models = Find-Text '国产模型'
     Require ($models -and $button.Current.BoundingRectangle.Top -ge $models.Current.BoundingRectangle.Bottom) 'Chinese entry is not below the two tools.'
@@ -240,11 +266,14 @@ try {
     $report.firstScreens = @()
     Check-FirstScreen 'codex' '一键中文化'
     Click-Entry 'Claude'
-    Check-FirstScreen 'claude' '没检测到 Claude 桌面版'
+    $claudeTitle = if ($ClaudeLayout) { '助手开着就行，去网站点「一键导入」' } else { '没检测到 Claude 桌面版' }
+    Check-FirstScreen 'claude' $claudeTitle
     Click-Entry 'Antigravity'
     Check-FirstScreen 'antigravity' '恢复接入前设置'
     Click-Entry 'Codex'
     Click-Entry '生图工具'
+    $apiKeys = Wait-Until { Find-Text '打开中转站 API 密钥页' } 15
+    Require (-not $apiKeys.Current.IsOffscreen) 'Image setup does not show the API keys shortcut.'
     Check-FirstScreen 'image' '一键导入生图工具'
     Click-Entry '返回 Codex 接入'
     Click-Entry '国产模型'
@@ -253,7 +282,41 @@ try {
     Save-Screen 'entry'
     if (-not (Get-AppxPackage -Name OpenAI.Codex)) { Run-Case 'missing-app' $false }
     Check-Layout
-    if ($LayoutOnly) { $report.layoutOnly = $true; return }
+    if ($LayoutOnly) {
+        $report.layoutOnly = $true
+        Click-Entry '1020015031'
+        Require ((Get-Clipboard -Raw) -eq '1020015031') 'Clicking the group number did not copy it.'
+        $null = Wait-Until { Find-Text '已复制' } 3
+        Save-Screen 'group-number-copied'
+        $report.groupNumberCopied = $true
+        $assistant.CloseMainWindow() | Out-Null
+        Require ($assistant.WaitForExit(15000)) 'Assistant did not close before loading the connected profiles.'
+        $fixture = Join-Path $repo 'usegoodai-codex-installer/quick-connect/connect/testdata'
+        Copy-Item (Join-Path $fixture 'expected-config.toml') (Join-Path $env:CODEX_HOME 'config.toml')
+        Copy-Item (Join-Path $fixture 'expected-auth.json') (Join-Path $env:CODEX_HOME 'auth.json')
+        if ($ClaudeLayout) {
+            # A synthetic saved profile exercises actual registered-app detection
+            # and the exact release EXE. Claude itself is not launched.
+            $profileId = '00000000-0000-4000-8000-00000000600d'
+            $claude = Join-Path $env:LOCALAPPDATA 'Claude-3p'
+            $claudeLibrary = Join-Path $claude 'configLibrary'
+            $null = New-Item -ItemType Directory -Force $claudeLibrary
+            '{"deploymentMode":"3p"}' | Set-Content -Encoding ascii (Join-Path $claude 'claude_desktop_config.json')
+            @{appliedId=$profileId} | ConvertTo-Json | Set-Content -Encoding ascii (Join-Path $claudeLibrary '_meta.json')
+            @{inferenceGatewayBaseUrl='https://api.usegoodai.com'; inferenceGatewayApiKey='sk-ui-layout-synthetic-fixture'; inferenceModels=@('claude-sonnet-5-5')} |
+                ConvertTo-Json | Set-Content -Encoding ascii (Join-Path $claudeLibrary "$profileId.json")
+        }
+        Start-Assistant
+        Focus-TestWindow $assistant.MainWindowHandle
+        Check-FirstScreen 'codex-connected' '已接入 UseGoodAI'
+        Require (-not (Find-Text '打开中转站 API 密钥页')) 'Connected Codex still shows website import.'
+        if ($ClaudeLayout) {
+            Click-Entry 'Claude'
+            Check-FirstScreen 'claude-connected' '已接入 UseGoodAI'
+            Require (-not (Find-Text '打开中转站 API 密钥页')) 'Connected Claude still shows website import.'
+        }
+        return
+    }
     Install-OfficialApp
     $null = Start-Codex
     Start-Sleep -Seconds 5
@@ -275,4 +338,8 @@ try {
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $originalAccessibility
     Save-Report
     if ($assistant -and -not $assistant.HasExited) { $assistant.CloseMainWindow() | Out-Null }
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $originalAccessibility
+    $env:USERPROFILE = $originalUserProfile
+    $env:CODEX_HOME = $originalHome
+    $env:LOCALAPPDATA = $originalLocalAppData
 }

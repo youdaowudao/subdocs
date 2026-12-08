@@ -77,18 +77,19 @@ try {
  Real-Click (Wait-Name 'Antigravity') 'antigravity-tab'
  Wait-Name '助手开着就行，去网站点「一键导入」' | Out-Null
  Screen-Helper 'ui-before'
+ Real-Click (Wait-Name '网站导入不了？手动粘贴 Key') 'manual-entry';Screen-Helper 'manual-open'
  $keyEntry=Wait-Name '粘贴 API Key';Real-Click $keyEntry 'key-input';[System.Windows.Forms.SendKeys]::SendWait('sk-fake-ui-entry')
  Real-Click (Wait-Name '一键连接') 'connect-click'
- Wait-Name '已保存 UseGoodAI 配置' | Out-Null
+ Wait-Name '已接入 UseGoodAI' | Out-Null
  Assert-Registry 'ui' 'sk-fake-ui-entry';Screen-Helper 'ui-connected'
- Real-Click (Wait-Name '恢复接入前设置') 'restore-click';Wait-Name '还没连接' | Out-Null;Assert-Restored 'ui';Scroll-Helper 960 'ui-restored-scroll';Screen-Helper 'ui-restored'
+ Real-Click (Wait-Name '恢复接入前设置') 'restore-click';Wait-Name '打开中转站 API 密钥页' | Out-Null;Assert-Restored 'ui';Scroll-Helper 960 'ui-restored-scroll';Screen-Helper 'ui-restored'
  # Genuine Windows custom protocol entry; ensure it is our disposable test helper.
  $registration=(Get-Item 'HKCU:\Software\Classes\usegoodai\shell\open\command').GetValue('')
  if($registration -notlike ('*'+$exePath+'*')){throw 'Unexpected protocol registration'}
  Start-Process 'usegoodai://import?v=2&app=antigravity&key=sk-fake-web-entry&name=Actions'
- Wait-Name '已保存 UseGoodAI 配置' | Out-Null
+ Wait-Name '已接入 UseGoodAI' | Out-Null
  Assert-Registry 'web' 'sk-fake-web-entry';Scroll-Helper 960 'web-connected-scroll';Screen-Helper 'web-connected'
- Real-Click (Wait-Name '恢复接入前设置') 'web-restore-click';Wait-Name '还没连接' | Out-Null;Assert-Restored 'web'
+ Real-Click (Wait-Name '恢复接入前设置') 'web-restore-click';Wait-Name '打开中转站 API 密钥页' | Out-Null;Assert-Restored 'web'
  Stop-TestHelper
  Command-Entry 'connect' 'sk-fake-command-entry';Assert-Registry 'command' 'sk-fake-command-entry'
  Command-Entry 'status';Command-Entry 'restore';Assert-Restored 'command'

@@ -82,11 +82,11 @@ try {
   Verify-Result 3 '完成后再点击'
 
   Start-Process -FilePath $exePath -ArgumentList 'usegoodai://import?v=2&app=codex&key=sk-unaccepted-codex-fixture'
-  Wait-For { @(Window-Names) -contains '不用在这里填 Key。到「API 密钥」页选编程分组的密钥，点「一键导入 Codex」，浏览器询问时点「打开」。' } 'Codex 接入步骤'
+  Wait-For { @(Window-Names) -contains '选编程分组的密钥 → 一键导入 Codex → 浏览器点「打开」' } 'Codex 接入步骤'
   Start-Process -FilePath $exePath -ArgumentList $link
   Verify-Result 4 '从 Codex 切回生图'
   Start-Process -FilePath $exePath -ArgumentList 'usegoodai://import?v=1&app=claude&key=sk-unaccepted-claude-fixture'
-  Wait-For { @(Window-Names) -contains '不用在这里填 Key。到「API 密钥」页选 Claude 分组的密钥，点「一键导入 Claude」，浏览器询问时点「打开」。' } 'Claude 接入步骤'
+  Wait-For { @(Window-Names) -contains '选 Claude 分组密钥 → 一键导入 Claude → 点「打开」' } 'Claude 接入步骤'
   if ((Get-FileHash -LiteralPath $authPath).Hash -ne $authHash) { throw '拒绝的链接改写了 Codex 凭据' }
   if ([IO.File]::ReadAllText($keyPath).Trim() -cne 'sk-picture-test-fixture') { throw '切换工具改写了画图凭据' }
   if (-not (Test-Path -LiteralPath $skillPath)) { throw '首轮安装没有写入 Skill' }

@@ -53,6 +53,8 @@ def main():
     if options.layout_only:
         (oem / 'layout-only.txt').touch()
     for name in ['tests/codex-chinese-desktop.ps1', 'docs/public/install/chinese.ps1',
+                 'usegoodai-codex-installer/quick-connect/connect/testdata/expected-config.toml',
+                 'usegoodai-codex-installer/quick-connect/connect/testdata/expected-auth.json',
                  'usegoodai-codex-installer/quick-connect/tools/windows_chinese_ui.ps1',
                  'usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1']:
         target = oem / 'repo' / name

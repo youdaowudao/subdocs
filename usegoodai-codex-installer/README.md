@@ -6,7 +6,7 @@
 
 编号工具 1 是 `1.UseGoodAI中转快速接入助手`，构建入口是 [desktop/build.py](desktop/build.py)，成品位于 `dist/desktop/`：
 
-- Windows `.exe`：窗口程序，源码在 [quick-connect/](quick-connect/README.md)。粘贴密钥点「一键连接 Codex」，或在网站点「一键导入」打开 `usegoodai://` 链接直接导入。
+- Windows `.exe`：窗口程序，源码在 [quick-connect/](quick-connect/README.md)。在网站点「一键导入」打开 `usegoodai://` 链接直接导入。网站导入不了时，切到 Codex 页签，点「手动粘贴 Key」，粘贴密钥后点「一键连接」。
 - Apple 芯片 Mac `.app`：打开终端运行 `install/codex.sh`。双击打开时读剪贴板里的 `sk-` 密钥，提示直接回车使用；在网站点「一键导入」时接收同一个 `usegoodai://` 链接，密钥通过 `USEGOODAI_KEY` 交给脚本。Mac 版只能在 Mac 上编译，由 GitHub Actions 打包，见 [desktop/README.md](desktop/README.md)。
 
 网站下载用固定地址，更新时覆盖：
