@@ -95,7 +95,6 @@ def find_windows_browser(name):
 
 
 def install_360(evidence):
-    winget = shutil.which("winget")
     with tempfile.TemporaryDirectory(prefix="loopback-360-") as temporary:
         directory = Path(temporary)
         installer = directory / SE_INSTALLER
@@ -109,39 +108,16 @@ def install_360(evidence):
                     output.write(f"{error}\n")
                     return False
 
-            attempt(
-                ["curl.exe", "--fail", "--silent", "--show-error", "--location", "--connect-timeout", "10",
-                 "--max-time", "75", "--output", str(installer), f"https://down.360safe.com/se/{SE_INSTALLER}"],
-                80,
-            )
-            for number, mirror in enumerate((
-                "https://mirror.nju.edu.cn/winget-source",
-                "https://mirrors.ustc.edu.cn/winget-source",
-                "https://mirrors.zju.edu.cn/winget-source",
-            )):
-                if installer.is_file() and installer.stat().st_size != 0:
-                    with installer.open("rb") as file:
-                        if hashlib.file_digest(file, "sha256").hexdigest() == SE_SHA256:
-                            break
-                    installer.unlink()
-                if not winget:
-                    break
-                name = f"auto-connect-360-{number}"
-                try:
-                    if attempt([winget, "source", "add", "--name", name, "--arg", mirror,
-                                "--accept-source-agreements", "--disable-interactivity"], 28):
-                        attempt([winget, "download", "--id", "360.360SE", "--exact", "--version", SE_VERSION,
-                                 "--architecture", "x64", "--source", name, "--download-directory", str(directory),
-                                 "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"], 75)
-                        for downloaded in directory.glob("*.exe"):
-                            with downloaded.open("rb") as file:
-                                matched = hashlib.file_digest(file, "sha256").hexdigest() == SE_SHA256
-                            if matched:
-                                if downloaded != installer:
-                                    downloaded.replace(installer)
-                                break
-                finally:
-                    attempt([winget, "source", "remove", "--name", name, "--disable-interactivity"], 12)
+            download = [
+                "curl.exe", "--fail", "--silent", "--show-error", "--location", "--connect-timeout", "20",
+                "--max-time", "360", "--output", str(installer), f"https://down.360safe.com/se/{SE_INSTALLER}",
+            ]
+            if not attempt(download, 375):
+                attempted_resume = installer.is_file() and installer.stat().st_size > 0
+                retry = [*download, "--continue-at", "-"] if attempted_resume else download
+                if not attempt(retry, 375) and attempted_resume:
+                    installer.unlink(missing_ok=True)
+                    attempt(download, 375)
             if not installer.is_file():
                 output.write("No 360 installer could be downloaded.\n")
                 return None
@@ -337,7 +313,8 @@ def main():
     args.evidence.mkdir(exist_ok=True, parents=True)
     evidence, listener = args.evidence.resolve(), args.listener.resolve()
     firewall_state(evidence / "firewall-default.txt")
-    if not WINDOWS and "disabled" in (evidence / "firewall-default.txt").read_text().lower():
+    mac_firewall_was_off = not WINDOWS and "(State = 0)" in (evidence / "firewall-default.txt").read_text()
+    if mac_firewall_was_off:
         subprocess.run(["sudo", "/usr/libexec/ApplicationFirewall/socketfilterfw", "--setglobalstate", "on"], check=True)
     firewall_state(evidence / "firewall-test.txt")
     try:
@@ -364,8 +341,10 @@ def main():
             path, version = windows_browser(browser, evidence) if WINDOWS else mac_browser(browser)
             if not path:
                 results[browser] = {"result": "unverified", "reason": "stable browser not installed"}
+                print(browser, json.dumps(results[browser]), flush=True)
             else:
                 results[browser] = {"version": version, "cases": []}
+                print(f"{browser} version {version}", flush=True)
                 for mode in MODES:
                     try:
                         case = run_case(evidence, listener, origin, browser, path, mode)
@@ -380,8 +359,9 @@ def main():
         ):
             raise SystemExit(1)
     finally:
-        if not WINDOWS and "disabled" in (evidence / "firewall-default.txt").read_text().lower():
+        if mac_firewall_was_off:
             subprocess.run(["sudo", "/usr/libexec/ApplicationFirewall/socketfilterfw", "--setglobalstate", "off"], check=True)
+            firewall_state(evidence / "firewall-restored.txt")
 
 
 if __name__ == "__main__":

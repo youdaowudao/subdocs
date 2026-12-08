@@ -42,7 +42,7 @@ jobs:
   windows:
     needs: preview
     runs-on: windows-11-arm
-    timeout-minutes: 22
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -76,13 +76,13 @@ jobs:
         if: ${{ !cancelled() }}
         shell: powershell
         run: |
-          $evidence = "$env:RUNNER_TEMP/loopback-evidence"
-          if (-not (Test-Path $evidence)) { exit 0 }
+          $loopbackEvidence = "$env:RUNNER_TEMP/loopback-evidence"
+          if (-not (Test-Path $loopbackEvidence)) { exit 0 }
           . ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/desktop-ready" -Library
-          Get-ChildItem $evidence -Filter '*.png' -File -Recurse | ForEach-Object {
+          Get-ChildItem $loopbackEvidence -Filter '*.png' -File -Recurse | ForEach-Object {
             $text = (Read-PrivacyScreen $_.FullName).text
             "$($_.Directory.Name)/$($_.Name) $text"
-          } | Tee-Object -FilePath "$evidence/screen-text.log"
+          } | Tee-Object -FilePath "$loopbackEvidence/screen-text.log"
       - name: 保存回跳与桌面证据
         if: always()
         uses: actions/upload-artifact@v5
