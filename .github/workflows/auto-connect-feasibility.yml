@@ -6,12 +6,41 @@ on:
     paths:
       - '.github/workflows/auto-connect-feasibility.yml'
       - 'tests/auto-connect/**'
+      - 'docs/public/_auto-connect/**'
+      - 'docs/public/_redirects'
 
 permissions:
   contents: read
 
 jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      origin: ${{ steps.deployment.outputs.origin }}
+    steps:
+      - name: 获取同一提交的 Cloudflare Pages 预览
+        id: deployment
+        shell: bash
+        run: |
+          endpoint="https://api.github.com/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=Cloudflare%20Pages"
+          for attempt in $(seq 1 45); do
+            reply=$(curl --silent --show-error --fail --max-time 8 -H 'Cache-Control: no-cache' "$endpoint") || reply='{}'
+            origin=$(jq -r --arg sha "$GITHUB_SHA" '
+              .check_runs[]? | select(.name == "Cloudflare Pages" and .head_sha == $sha and .conclusion == "success")
+              | .output.summary | match("https://[a-f0-9]+\\.subdocs\\.pages\\.dev").string
+            ' <<<"$reply" | head -n 1)
+            if [ -n "$origin" ] && curl --fail --silent --show-error --location --max-time 12 "$origin/_auto-connect/script.html" | grep -Fq 'Public HTTPS loopback test'; then
+              printf 'origin=%s\n' "$origin" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 12
+          done
+          echo "The commit-specific preview did not become ready."
+          exit 1
+
   windows:
+    needs: preview
     runs-on: windows-11-arm
     timeout-minutes: 22
     steps:
@@ -28,7 +57,7 @@ jobs:
           $os = Get-CimInstance Win32_OperatingSystem
           if ($os.ProductType -ne 1 -or $os.Caption -notmatch 'Windows 11') { throw 'Windows 11 Desktop required' }
           ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/desktop-ready"
-      - name: 构建回环接收器并准备公网 HTTPS
+      - name: 构建回环接收器
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -36,13 +65,12 @@ jobs:
           $env:CGO_ENABLED = '0'
           go build -o "$env:RUNNER_TEMP/loopback.exe" tests/auto-connect/listener.go
           if ($LASTEXITCODE) { throw 'Go build failed' }
-          $tunnel = "$env:RUNNER_TEMP/cloudflared.exe"
-          curl.exe --fail --silent --show-error --location --retry 2 --output $tunnel https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-windows-amd64.exe
-          if ($LASTEXITCODE -or (Get-FileHash $tunnel).Hash -ne 'D0E5EA55D46D0D28E5B55029F5A960B08751594634EB75E43652AEEB0082BCBA') { throw 'Cloudflare download/hash failed' }
       - name: 在可见浏览器运行两种回跳
         shell: powershell
+        env:
+          PREVIEW_ORIGIN: ${{ needs.preview.outputs.origin }}
         run: |
-          python tests/auto-connect/browser_probe.py --evidence "$env:RUNNER_TEMP/loopback-evidence" --listener "$env:RUNNER_TEMP/loopback.exe" --tunnel "$env:RUNNER_TEMP/cloudflared.exe"
+          python tests/auto-connect/browser_probe.py --evidence "$env:RUNNER_TEMP/loopback-evidence" --listener "$env:RUNNER_TEMP/loopback.exe" --preview "$env:PREVIEW_ORIGIN"
           exit $LASTEXITCODE
       - name: 保存回跳与桌面证据
         if: always()
@@ -56,6 +84,7 @@ jobs:
           retention-days: 14
 
   mac:
+    needs: preview
     runs-on: macos-15
     timeout-minutes: 18
     steps:
@@ -92,17 +121,12 @@ jobs:
           if [ ! -d "/Applications/Google Chrome.app" ]; then
             brew install --cask google-chrome
           fi
-      - name: 准备公网 HTTPS
-        shell: bash
-        run: |
-          archive="$RUNNER_TEMP/cloudflared.tgz"
-          curl --fail --silent --show-error --location --retry 2 --output "$archive" https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-darwin-arm64.tgz
-          printf '%s  %s\n' 898c3fbb9660b56c1badc03e9cb978e9c503c206dc9ce611126da681de726d60 "$archive" | shasum -a 256 -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP" cloudflared
       - name: 在可见浏览器运行两种回跳
         shell: bash
+        env:
+          PREVIEW_ORIGIN: ${{ needs.preview.outputs.origin }}
         run: |
-          python3 tests/auto-connect/browser_probe.py --evidence "$RUNNER_TEMP/loopback-evidence" --listener "$RUNNER_TEMP/Loopback Probe.app" --tunnel "$RUNNER_TEMP/cloudflared"
+          python3 tests/auto-connect/browser_probe.py --evidence "$RUNNER_TEMP/loopback-evidence" --listener "$RUNNER_TEMP/Loopback Probe.app" --preview "$PREVIEW_ORIGIN"
       - name: 保存回跳与桌面证据
         if: always()
         uses: actions/upload-artifact@v5

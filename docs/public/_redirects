@@ -1,4 +1,5 @@
 # 旧网址跳转到整理后的新位置（Cloudflare Pages）
+/_auto-connect/redirect http://127.0.0.1:43926/callback?code=synthetic-code&state=synthetic-state 302
 /clients/codex /codex/ 301
 /clients/codex.html /codex/ 301
 /clients/codex-manual-config /codex/manual-config 301
