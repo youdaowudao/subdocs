@@ -1,0 +1,113 @@
+name: 助手自动接入回跳可行性测试
+
+on:
+  push:
+    branches: [actions-test]
+    paths:
+      - '.github/workflows/auto-connect-feasibility.yml'
+      - 'tests/auto-connect/**'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-11-arm
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: usegoodai-codex-installer/quick-connect/go.mod
+          cache: false
+      - name: 核对 Windows 11 交互桌面
+        shell: powershell
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          if ($os.ProductType -ne 1 -or $os.Caption -notmatch 'Windows 11') { throw 'Windows 11 Desktop required' }
+          ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/desktop-ready"
+      - name: 构建回环接收器并准备公网 HTTPS
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:GOARCH = 'amd64'
+          $env:CGO_ENABLED = '0'
+          go build -o "$env:RUNNER_TEMP/loopback.exe" tests/auto-connect/listener.go
+          if ($LASTEXITCODE) { throw 'Go build failed' }
+          $tunnel = "$env:RUNNER_TEMP/cloudflared.exe"
+          curl.exe --fail --silent --show-error --location --retry 2 --output $tunnel https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-windows-amd64.exe
+          if ($LASTEXITCODE -or (Get-FileHash $tunnel).Hash -ne 'D0E5EA55D46D0D28E5B55029F5A960B08751594634EB75E43652AEEB0082BCBA') { throw 'Cloudflare download/hash failed' }
+      - name: 在可见浏览器运行两种回跳
+        shell: powershell
+        run: |
+          python tests/auto-connect/browser_probe.py --evidence "$env:RUNNER_TEMP/loopback-evidence" --listener "$env:RUNNER_TEMP/loopback.exe" --tunnel "$env:RUNNER_TEMP/cloudflared.exe"
+          exit $LASTEXITCODE
+      - name: 保存回跳与桌面证据
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: auto-connect-windows-11-arm
+          path: |
+            ${{ runner.temp }}/loopback-evidence/
+            ${{ runner.temp }}/desktop-ready/
+          compression-level: 1
+          retention-days: 14
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: usegoodai-codex-installer/quick-connect/go.mod
+          cache: false
+      - name: 构建并 ad-hoc 签名回环接收器 App
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          app="$RUNNER_TEMP/Loopback Probe.app"
+          mkdir -p "$app/Contents/MacOS"
+          CGO_ENABLED=0 go build -o "$app/Contents/MacOS/LoopbackProbe" tests/auto-connect/listener.go
+          python3 - "$app/Contents/Info.plist" <<'PY'
+          import plistlib
+          import sys
+
+          with open(sys.argv[1], "wb") as plist:
+              plistlib.dump({
+                  "CFBundleName": "Loopback Probe",
+                  "CFBundleIdentifier": "com.usegoodai.loopback-probe",
+                  "CFBundlePackageType": "APPL",
+                  "CFBundleExecutable": "LoopbackProbe",
+                  "CFBundleVersion": "1",
+              }, plist)
+          PY
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --verbose=4 "$app"
+          if [ ! -d "/Applications/Google Chrome.app" ]; then
+            brew install --cask google-chrome
+          fi
+      - name: 准备公网 HTTPS
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/cloudflared.tgz"
+          curl --fail --silent --show-error --location --retry 2 --output "$archive" https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-darwin-arm64.tgz
+          printf '%s  %s\n' 898c3fbb9660b56c1badc03e9cb978e9c503c206dc9ce611126da681de726d60 "$archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" cloudflared
+      - name: 在可见浏览器运行两种回跳
+        shell: bash
+        run: |
+          python3 tests/auto-connect/browser_probe.py --evidence "$RUNNER_TEMP/loopback-evidence" --listener "$RUNNER_TEMP/Loopback Probe.app" --tunnel "$RUNNER_TEMP/cloudflared"
+      - name: 保存回跳与桌面证据
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: auto-connect-macos-15-arm64
+          path: ${{ runner.temp }}/loopback-evidence/
+          compression-level: 1
+          retention-days: 14
