@@ -13,7 +13,6 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.request import urlopen
 
 
 WINDOWS = platform.system() == "Windows"
@@ -134,6 +133,13 @@ def wait_for_path(path, timeout):
 
 def port_closed(address):
     host, port = address.rsplit(":", 1)
+    if WINDOWS:
+        result = powershell(
+            "if (Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 "
+            f"-LocalPort {int(port)} -ErrorAction SilentlyContinue) {{ 'listening' }} else {{ 'closed' }}",
+            check=True, capture_output=True, text=True, timeout=15,
+        )
+        return result.stdout.strip() == "closed"
     try:
         with socket.create_connection((host, int(port)), timeout=2):
             return False
@@ -210,16 +216,19 @@ def public_origin(tunnel, server, evidence):
         )
     try:
         timeout = time.monotonic() + 80
+        readiness = evidence / "public-readiness.log"
         while time.monotonic() < timeout and process.poll() is None:
             match = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", log.read_text(errors="replace"))
             if match:
                 address = match.group(0)
-                try:
-                    with urlopen(address + "/health", timeout=4) as response:
-                        if response.read() == b"auto-connect test ready":
-                            return process, address
-                except OSError:
-                    pass
+                result = subprocess.run(
+                    ["curl.exe" if WINDOWS else "/usr/bin/curl", "--ipv4", "--fail", "--silent",
+                     "--show-error", "--max-time", "5", address + "/health"], capture_output=True,
+                )
+                with readiness.open("ab") as output:
+                    output.write(result.stderr + result.stdout[:300] + b"\n")
+                if result.returncode == 0 and result.stdout == b"auto-connect test ready":
+                    return process, address
             time.sleep(0.8)
         raise RuntimeError("Public HTTPS origin unavailable; see tunnel.log")
     except BaseException:
