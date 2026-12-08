@@ -1,4 +1,5 @@
 import argparse
+import ipaddress
 import json
 import os
 import platform
@@ -11,8 +12,10 @@ import tempfile
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 WINDOWS = platform.system() == "Windows"
@@ -174,6 +177,59 @@ def finish_process(process):
             process.wait()
 
 
+@contextmanager
+def resolve_tunnel_host(origin, evidence):
+    host = urlsplit(origin).hostname
+    try:
+        socket.getaddrinfo(host, 443, socket.AF_INET)
+    except socket.gaierror:
+        pass
+    else:
+        yield
+        return
+
+    # Resolve only this temporary public hostname via its provider's public resolver.
+    # The browser still connects to Cloudflare over HTTPS and validates the usual certificate.
+    curl = "curl.exe" if WINDOWS else "/usr/bin/curl"
+    result = subprocess.run(
+        [curl, "--fail", "--silent", "--show-error", "--max-time", "8", "-H", "accept: application/dns-json",
+         f"https://cloudflare-dns.com/dns-query?name={host}&type=A"],
+        capture_output=True, text=True, check=True,
+    )
+    addresses = [
+        ipaddress.ip_address(item["data"])
+        for item in json.loads(result.stdout).get("Answer", [])
+        if item["type"] == 1
+    ]
+    address = next((value for value in addresses if value.is_global), None)
+    if address is None:
+        raise RuntimeError("The public resolver did not return a global address for the HTTPS fixture")
+
+    (evidence / "public-dns.txt").write_text(f"System resolver failed; public DNS resolved {host} to {address}\n")
+    marker = "auto-connect-probe-" + uuid.uuid4().hex
+    entry = f"\n{address} {host} # {marker}\n".encode("ascii")
+    hosts = Path(os.environ["SystemRoot"], "System32/drivers/etc/hosts") if WINDOWS else Path("/etc/hosts")
+    if WINDOWS:
+        with hosts.open("ab") as output:
+            output.write(entry)
+    else:
+        subprocess.run(["sudo", "/usr/bin/tee", "-a", str(hosts)], input=entry, check=True,
+                       stdout=subprocess.DEVNULL)
+    try:
+        yield
+    finally:
+        current = hosts.read_bytes()
+        if entry in current:
+            restored = current.replace(entry, b"", 1)
+            if WINDOWS:
+                hosts.write_bytes(restored)
+            else:
+                subprocess.run(["sudo", "/usr/bin/tee", str(hosts)], input=restored, check=True,
+                               stdout=subprocess.DEVNULL)
+        if marker.encode("ascii") in hosts.read_bytes():
+            raise RuntimeError("Could not restore the test runner's hosts file")
+
+
 class PublicFixture(BaseHTTPRequestHandler):
     registrations = {}
     requests_seen = set()
@@ -206,6 +262,7 @@ class PublicFixture(BaseHTTPRequestHandler):
             self.wfile.write(html.encode())
 
 
+@contextmanager
 def public_origin(tunnel, server, evidence):
     log = evidence / "tunnel.log"
     with log.open("wb") as output:
@@ -216,24 +273,34 @@ def public_origin(tunnel, server, evidence):
         )
     try:
         timeout = time.monotonic() + 80
-        readiness = evidence / "public-readiness.log"
         while time.monotonic() < timeout and process.poll() is None:
-            match = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", log.read_text(errors="replace"))
-            if match:
-                address = match.group(0)
-                result = subprocess.run(
-                    ["curl.exe" if WINDOWS else "/usr/bin/curl", "--ipv4", "--fail", "--silent",
-                     "--show-error", "--max-time", "5", address + "/health"], capture_output=True,
-                )
-                with readiness.open("ab") as output:
-                    output.write(result.stderr + result.stdout[:300] + b"\n")
-                if result.returncode == 0 and result.stdout == b"auto-connect test ready":
-                    return process, address
+            output = log.read_text(errors="replace")
+            match = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", output)
+            if match and "Registered tunnel connection" in output:
+                origin = match.group(0)
+                with resolve_tunnel_host(origin, evidence):
+                    verify_public_health(origin, evidence, timeout)
+                    yield origin
+                    return
             time.sleep(0.8)
         raise RuntimeError("Public HTTPS origin unavailable; see tunnel.log")
-    except BaseException:
+    finally:
         finish_process(process)
-        raise
+
+
+def verify_public_health(origin, evidence, timeout):
+    readiness = evidence / "public-readiness.log"
+    while time.monotonic() < timeout:
+        result = subprocess.run(
+            ["curl.exe" if WINDOWS else "/usr/bin/curl", "--ipv4", "--fail", "--silent",
+             "--show-error", "--max-time", "5", origin + "/health"], capture_output=True,
+        )
+        with readiness.open("ab") as output:
+            output.write(result.stderr + result.stdout[:300] + b"\n")
+        if result.returncode == 0 and result.stdout == b"auto-connect test ready":
+            return
+        time.sleep(0.8)
+    raise RuntimeError("Public HTTPS origin unavailable; see public-readiness.log")
 
 
 def run_case(evidence, listener, origin, browser, path, mode):
@@ -286,6 +353,8 @@ def main():
     parser.add_argument("--listener", type=Path, required=True)
     parser.add_argument("--tunnel", type=Path, required=True)
     args = parser.parse_args()
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        parser.error("Run on a disposable GitHub Actions desktop runner")
     args.evidence.mkdir(exist_ok=True, parents=True)
     evidence, listener = args.evidence.resolve(), args.listener.resolve()
     firewall_state(evidence / "firewall-default.txt")
@@ -305,26 +374,25 @@ def main():
 
         with ThreadingHTTPServer(("127.0.0.1", 0), PublicFixture) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            tunnel, origin = public_origin(args.tunnel.resolve(), server, evidence)
             results = {}
             try:
-                names = WINDOWS_BROWSERS if WINDOWS else ("Safari", "Google Chrome")
-                for browser in names:
-                    path, version = windows_browser(browser, evidence) if WINDOWS else mac_browser(browser)
-                    if not path:
-                        results[browser] = {"result": "unverified", "reason": "stable browser not installed"}
-                    else:
-                        results[browser] = {"version": version, "cases": []}
-                        for mode in MODES:
-                            try:
-                                case = run_case(evidence, listener, origin, browser, path, mode)
-                            except (OSError, subprocess.SubprocessError, RuntimeError) as error:
-                                case = {"mode": mode, "result": "unverified", "reason": str(error)}
-                            results[browser]["cases"].append(case)
-                            print(browser, json.dumps(case), flush=True)
-                    (evidence / "results.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+                with public_origin(args.tunnel.resolve(), server, evidence) as origin:
+                    names = WINDOWS_BROWSERS if WINDOWS else ("Safari", "Google Chrome")
+                    for browser in names:
+                        path, version = windows_browser(browser, evidence) if WINDOWS else mac_browser(browser)
+                        if not path:
+                            results[browser] = {"result": "unverified", "reason": "stable browser not installed"}
+                        else:
+                            results[browser] = {"version": version, "cases": []}
+                            for mode in MODES:
+                                try:
+                                    case = run_case(evidence, listener, origin, browser, path, mode)
+                                except (OSError, subprocess.SubprocessError, RuntimeError) as error:
+                                    case = {"mode": mode, "result": "unverified", "reason": str(error)}
+                                results[browser]["cases"].append(case)
+                                print(browser, json.dumps(case), flush=True)
+                        (evidence / "results.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
             finally:
-                finish_process(tunnel)
                 server.shutdown()
         required = ("Edge", "Chrome") if WINDOWS else ("Safari", "Google Chrome")
         if any(
