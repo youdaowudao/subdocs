@@ -71,7 +71,7 @@ func NewQuickConnect(opts QuickOptions) *QuickConnect {
 	if opts.Context == nil {
 		opts.Context = context.Background
 	}
-	return &QuickConnect{opts: opts}
+	return &QuickConnect{opts: opts, retry: make(map[string]Credential)}
 }
 
 func codeInstalled(s *Service, mac bool) bool {
@@ -324,6 +324,15 @@ func (b *QuickConnect) Supply(app, key, name string) QuickView {
 		return b.view()
 	}
 	return QuickView{}
+}
+
+func (b *QuickConnect) CancelWebsite() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.endWebsite()
+	for i := range b.rows {
+		b.rows[i].Waiting = false
+	}
 }
 
 func (b *QuickConnect) CopyLink() bool {

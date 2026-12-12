@@ -34,6 +34,21 @@ func (s *Service) ClaudeStatus() ClaudeStatus {
 
 func (s *Service) claudeStatus(d ClaudeDesktop) ClaudeStatus {
 	status, key := readClaudeStatus(d)
+	if s.ClaudeCLI.Installed() {
+		cliKey := fullKey(s.ClaudeCLI.currentKey())
+		switch {
+		case status.State == ClaudeNotInstalled:
+			status.State = ClaudeNone
+			if cliKey != "" {
+				key = cliKey
+				status.State = ClaudeUseGoodAI
+				status.Key = MaskKey(key)
+			}
+		case status.State == ClaudeUseGoodAI && (cliKey == "" || cliKey != key):
+			status = ClaudeStatus{State: ClaudeNone}
+			key = ""
+		}
+	}
 	if key != "" {
 		status.Name = lookupName(s.NamesFile, key)
 	}

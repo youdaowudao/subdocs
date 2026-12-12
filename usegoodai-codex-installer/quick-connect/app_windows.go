@@ -181,7 +181,7 @@ func (a *App) JoinGroup() { runtime.BrowserOpenURL(a.ctx, connect.QQGroupURL) }
 
 func (a *App) OpenSite() { runtime.BrowserOpenURL(a.ctx, connect.OfficialSite) }
 
-func (a *App) OpenAPIKeys() { runtime.BrowserOpenURL(a.ctx, connect.OfficialSite+"/keys") }
+func (a *App) OpenAPIKeys() { runtime.BrowserOpenURL(a.ctx, a.service.BaseURL+"/keys") }
 
 func (a *App) CheckAssistantUpdate() (string, error) {
 	if assistantUpdateDirectory() == "" {

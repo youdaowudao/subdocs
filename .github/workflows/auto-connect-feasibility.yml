@@ -5,6 +5,7 @@ on:
     branches: [actions-test, actions-test-2]
     paths:
       - 'docs/public/_auto-connect/**'
+      - '.github/workflows/auto-connect-feasibility.yml'
 
 permissions:
   contents: read
@@ -24,6 +25,9 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
   preview:
+    permissions:
+      contents: read
+      checks: read
     needs: fixture
     if: needs.fixture.outputs.enabled == 'true'
     # The synthetic HTTPS fixture is present only in a test commit. A
@@ -35,11 +39,13 @@ jobs:
     steps:
       - name: 获取同一提交的 Cloudflare Pages 预览
         id: deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          endpoint="https://api.github.com/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=Cloudflare%20Pages"
+          endpoint="repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=Cloudflare%20Pages"
           for attempt in $(seq 1 45); do
-            reply=$(curl --silent --show-error --fail --max-time 8 -H 'Cache-Control: no-cache' "$endpoint") || reply='{}'
+            reply=$(timeout 15 gh api -H "Cache-Control: no-cache" "$endpoint") || reply='{}'
             origin=$(jq -r --arg sha "$GITHUB_SHA" '
               .check_runs[]? | select(.name == "Cloudflare Pages" and .head_sha == $sha and .conclusion == "success")
               | .output.summary | match("https://[a-f0-9]+\\.subdocs\\.pages\\.dev").string

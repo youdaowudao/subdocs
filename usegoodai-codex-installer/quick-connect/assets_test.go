@@ -10,7 +10,7 @@ import (
 
 func TestFrontendContent(t *testing.T) {
 	files := frontendFiles()
-	for _, name := range []string{"index.html", "style.css", "app.js", "logo.png", "penguin.png"} {
+	for _, name := range []string{"index.html", "style.css", "app.js", "quick.js", "quick.css", "logo.png", "penguin.png"} {
 		if _, err := fs.Stat(files, name); err != nil {
 			t.Fatalf("missing %s: %v", name, err)
 		}
@@ -22,7 +22,7 @@ func TestFrontendContent(t *testing.T) {
 		"粘贴 API Key", "一键连接",
 		"QQ 群", "1020015031", "加入群聊", "新人领 2 元", "群文件有 ChatGPT、Claude 安装包",
 		"打开中转站网站", "恢复官方登录", "手动粘贴 Key", `id="version"`,
-		"助手开着就行，去网站点「一键导入」", "打开中转站 API 密钥页",
+		"一键接入", "网站密钥页", "✓ 导入成功",
 		"生图工具", "国产模型", "一键中文化", "检查更新", "返回 Codex 接入", "移除国产模型",
 	} {
 		if !strings.Contains(page, text) {

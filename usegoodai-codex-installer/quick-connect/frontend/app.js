@@ -13,15 +13,16 @@ const noticeAction = $('notice-action');
 const updateCheckNotice = $('update-check-notice');
 const chineseButton = $('run-chinese');
 const shell = $('shell');
+let quickPicker;
 
 // The three tabs share the connection form. Image and model tools reuse it
 // for installation and import.
 const TOOLS = {
   codex: {
     label: 'Codex 状态',
-    steps: '选编程分组的密钥 → 一键导入 Codex → 浏览器点「打开」',
+    quick: true,
     button: '一键连接',
-    placeholder: '网站导入不了时，粘贴 Key 到这里',
+    placeholder: '粘贴 API Key',
     restoreTip: '改回 OpenAI 官方账号登录',
   },
   image: {
@@ -31,17 +32,17 @@ const TOOLS = {
     guide: '选画图分组的密钥，在网站点「一键导入」或粘贴到下方。',
   },
   claude: {
-    label: 'Claude 桌面版',
-    steps: '选 Claude 分组密钥 → 一键导入 Claude → 点「打开」',
+    label: 'Claude',
+    quick: true,
     button: '一键连接',
-    placeholder: '网站导入不了时，粘贴 Key 到这里',
+    placeholder: '粘贴 API Key',
     restoreTip: '改回 Anthropic 官方账号登录',
   },
   antigravity: {
     label: 'Antigravity App / CLI',
-    steps: '选 Gemini 分组密钥 → 一键导入 Antigravity → 点「打开」',
+    quick: true,
     button: '一键连接',
-    placeholder: '网站导入不了时，粘贴 Key 到这里',
+    placeholder: '粘贴 API Key',
     restoreTip: '改回接入前设置，彻底退出并重新打开 App 或终端',
   },
   models: {
@@ -52,13 +53,13 @@ const TOOLS = {
 };
 const CODEX_TITLES = {
   none: '还没连接',
-  other: '当前用的是官方登录或其他服务',
+  other: '尚未接入 UseGoodAI',
 };
 const CLAUDE_TITLES = {
   notinstalled: '没检测到 Claude 桌面版',
   detectionfailed: 'Claude 安装状态检测失败',
   none: '还没连接',
-  other: '当前用的是其他第三方服务',
+  other: '尚未接入 UseGoodAI',
 };
 const CONFIRM_MS = 6000;
 
@@ -143,7 +144,7 @@ function cardFor() {
   if (tool === 'antigravity') {
     const status = state.antigravity;
     if (!status) return { state: 'loading', title: '正在检测 Antigravity…', name: '', key: '' };
-    if (status.issue) return { state: 'other', title: '需要检查接入配置', name: '', key: status.issue };
+    if (status.issue) return { state: 'other', title: '尚未接入 UseGoodAI', name: '', key: '' };
     const connected = status.state === 'usegoodai';
     if (connected) return { state: 'ok', title: CONNECTED_TITLE, name: status.name || '', key: status.key || '' };
     if (!status.appDetected && !status.cliDetected) return { state: 'none', title: '未检测到 Antigravity App 或 CLI', name: '',
@@ -168,13 +169,12 @@ function cardFor() {
 
 function renderCard() {
   const card = cardFor();
-  const steps = TOOLS[tool].steps;
-  const showGuide = Boolean(steps && card.state !== 'ok' && card.state !== 'loading');
+  const showGuide = Boolean(TOOLS[tool].quick);
   $('page-intro').hidden = !showGuide;
-  if (showGuide) $('page-steps').textContent = steps;
+  $('manual-options').hidden = !showGuide;
   const status = $('status');
   status.dataset.state = card.state;
-  status.hidden = showGuide && card.state === 'none' && !card.download;
+  status.hidden = false;
   $('status-label').textContent = TOOLS[tool].label;
   $('status-title').textContent = card.title;
   $('status-key').textContent = card.key;
@@ -274,7 +274,7 @@ function idleLabel() {
 function render() {
   renderCard();
   renderEntries();
-  const hasGuide = Boolean(TOOLS[tool].steps);
+  const hasGuide = Boolean(TOOLS[tool].quick);
   $('connection-card').classList.toggle('subtool', !hasGuide);
   manualEntry.hidden = !hasGuide;
   manualEntry.setAttribute('aria-expanded', String(manualExpanded));
@@ -300,6 +300,7 @@ function absorb(result) {
 function showNotice(tone, text, action) {
   const notice = $('notice');
   notice.dataset.tone = tone;
+  $('notice-imported').hidden = true;
   const paragraph = $('notice-text');
   paragraph.textContent = text;
   noticeAction.hidden = action !== 'open-site' && action !== 'open-api-keys';
@@ -310,12 +311,14 @@ function showNotice(tone, text, action) {
 
 function showResult(result, connecting = false) {
   absorb(result);
+  if (result.imported) keyInput.value = '';
   if (connecting && manualExpanded && result.tone !== 'error' && cardFor().state === 'ok') {
     manualExpanded = false;
     keyInput.value = '';
   }
   render();
   showNotice(result.tone, result.message, result.action);
+  $('notice-imported').hidden = !result.imported;
 }
 
 function setBusy(on, label) {
@@ -424,10 +427,10 @@ function submit() {
     return;
   }
   if (tool === 'claude') {
-    run('正在连接…', '正在检查密钥和可用的 Claude 模型…', () => bridge().ConnectClaude(key), { connecting: true });
+    run('正在连接…', '正在接入 Claude…', () => bridge().ConnectClaude(key), { connecting: true });
     return;
   }
-  run('正在连接…', '正在检查密钥…', () => bridge().Connect(key), { connecting: true });
+  run('正在连接…', '正在接入 Codex…', () => bridge().Connect(key), { connecting: true });
 }
 
 function chooseImportTarget() {
@@ -455,6 +458,10 @@ async function importLink({ raw, imageWasOpen }) {
     ? (imageWasOpen ? 'image' : await chooseImportTarget())
     : parsed.app;
   const name = parsed.name || '';
+  if (target && quickPicker?.opened()) {
+    if (await quickPicker.supply(target, parsed.key, name)) return;
+    await quickPicker.close();
+  }
   switch (target) {
     case 'image': {
       setTool('image');
@@ -492,7 +499,7 @@ function enqueueLink(raw) {
 }
 
 async function nextLink() {
-  if (busy || activeLink || queuedLinks.length === 0) return;
+  if (busy || quickPicker?.working || activeLink || queuedLinks.length === 0) return;
   activeLink = queuedLinks.shift();
   setBusy(true, '正在读取导入链接…');
   try {
@@ -507,7 +514,7 @@ async function nextLink() {
 async function fillFromClipboard() {
   // Upgrades never import clipboard credentials automatically, including
   // installations whose image key is currently missing.
-  if (busy || connectForm.hidden || tool === 'models' || (tool === 'image' && installedImage()) || keyInput.value.trim() !== '' || !bridge()) return;
+  if (busy || quickPicker?.opened() || connectForm.hidden || tool === 'models' || (tool === 'image' && installedImage()) || keyInput.value.trim() !== '' || !bridge()) return;
   const asked = tool;
   try {
     const key = await bridge().ClipboardKey();
@@ -631,6 +638,9 @@ chineseButton.addEventListener('click', async () => {
 $('join-qq').addEventListener('click', () => bridge().JoinGroup());
 $('open-site').addEventListener('click', () => bridge().OpenSite());
 $('open-api-keys').addEventListener('click', () => bridge().OpenAPIKeys());
+$('quick-open').addEventListener('click', () => {
+  if (!busy) void quickPicker?.open();
+});
 
 function syncUpdateButtons() {
   for (const button of [updateCheckButton, updateButton]) {
@@ -729,12 +739,13 @@ async function start() {
   const info = await app.Info();
   $('version').textContent = info.version;
   $('version').dataset.qq = info.qq;
-  state.status = await app.Status();
-  state.image = await app.ImageStatus();
-  state.models = await app.ModelsStatus();
-  state.claude = await app.ClaudeStatus();
-  state.antigravity = await app.AntigravityStatus();
-  render();
+  const refresh = async () => {
+    [state.status, state.image, state.models, state.claude, state.antigravity] =
+      await Promise.all([app.Status(), app.ImageStatus(), app.ModelsStatus(), app.ClaudeStatus(), app.AntigravityStatus()]);
+    render();
+  };
+  quickPicker = window.createQuickPicker(window.go.connect.QuickConnect, { refresh, onIdle: nextLink });
+  await refresh();
   for (const [name, delay] of TAB_HINTS) setTimeout(() => hintTab(name), delay);
   let earlyEvents = [];
   window.runtime.EventsOn('import-link', (raw) => {
@@ -746,7 +757,7 @@ async function start() {
   if (links.length > 0) {
     links.forEach(enqueueLink);
   } else {
-    fillFromClipboard();
+    await quickPicker.open(true);
   }
   // Restart must wait until website import links have reached the queue.
   updateReady = true;

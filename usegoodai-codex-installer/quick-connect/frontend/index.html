@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UseGoodAI中转快速接入助手</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="quick.css">
 </head>
 <body>
 <svg class="flow" viewBox="0 0 420 220" preserveAspectRatio="xMaxYMin slice" aria-hidden="true">
@@ -63,18 +64,17 @@
         </div>
       </div>
     </div>
-    <section class="page-intro" id="page-intro" aria-labelledby="page-title" hidden>
-      <h2 id="page-title">助手开着就行，去网站点「一键导入」</h2>
-      <p id="page-steps">选编程分组的密钥 → 一键导入 Codex → 浏览器点「打开」</p>
-      <button class="site-entry" id="open-api-keys" type="button" aria-label="打开中转站 API 密钥页">
-        打开中转站 API 密钥页 <span aria-hidden="true">↗</span>
-      </button>
+    <section class="page-intro" id="page-intro" aria-label="接入工具" hidden>
+      <button class="site-entry" id="quick-open" type="button">一键接入</button>
     </section>
-    <button class="manual-entry" id="manual-entry" type="button" aria-controls="connect-form" aria-expanded="false" hidden>网站导入不了？手动粘贴 Key</button>
+    <div class="manual-options" id="manual-options">
+      <button class="manual-entry" id="manual-entry" type="button" aria-controls="connect-form" aria-expanded="false" hidden>手动粘贴 Key</button>
+      <button class="manual-entry" id="open-api-keys" type="button">网站密钥页 ↗</button>
+    </div>
     <form class="connect" id="connect-form" autocomplete="off" hidden>
       <label class="field">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l3 3M18.5 4.5l2 2"/></svg>
-        <input id="key" type="text" placeholder="网站导入不了时，粘贴 Key 到这里" spellcheck="false" aria-label="粘贴 API Key">
+        <input id="key" type="password" placeholder="网站导入不了时，粘贴 Key 到这里" spellcheck="false" aria-label="粘贴 API Key">
       </label>
       <button class="primary" id="connect" type="submit">
         <span class="spinner" aria-hidden="true"></span>
@@ -86,6 +86,7 @@
   <div class="notice" id="notice" role="status" aria-live="polite" hidden>
     <span class="notice-icon" aria-hidden="true"></span>
     <div class="notice-body">
+      <strong id="notice-imported" hidden>✓ 导入成功</strong>
       <p id="notice-text"></p>
       <button class="notice-action" id="notice-action" type="button" hidden>打开中转站网站</button>
     </div>
@@ -161,6 +162,7 @@
     </div>
   </form>
 </dialog>
+<script src="quick.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

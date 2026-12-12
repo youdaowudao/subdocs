@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"usegoodai-quick-connect/connect"
 )
@@ -97,6 +98,16 @@ func runWindow(eventName string) {
 	service.ClaudeCLI = connect.ClaudeCode{Home: userHome, AppData: roamingAppData}
 	service.StopClaude = connect.StopClaudeDesktop
 	app := newApp(service, launchLink)
+	picker := connect.NewQuickConnect(connect.QuickOptions{
+		Service: service, Gateway: app.antigravity, Context: func() context.Context { return app.ctx },
+		Open: func(address string) { runtime.BrowserOpenURL(app.ctx, address) },
+		Copy: func(address string) bool { return runtime.ClipboardSetText(app.ctx, address) == nil },
+		Notify: func(result connect.QuickView) {
+			runtime.WindowUnminimise(app.ctx)
+			runtime.WindowShow(app.ctx)
+			runtime.EventsEmit(app.ctx, "quick-result", result)
+		},
+	})
 
 	record.stage("创建窗口", "")
 	err := wails.Run(&options.App{
@@ -118,8 +129,8 @@ func runWindow(eventName string) {
 			record.stage("页面就绪", "")
 			signalReady(eventName)
 		},
-		OnShutdown:         func(context.Context) { record.stage("正常关闭", "") },
-		Bind:               []interface{}{app},
+		OnShutdown:         func(context.Context) { picker.Cancel(); record.stage("正常关闭", "") },
+		Bind:               []interface{}{app, picker},
 		Logger:             recordLogger{record: record},
 		LogLevel:           logger.ERROR,
 		LogLevelProduction: logger.ERROR,

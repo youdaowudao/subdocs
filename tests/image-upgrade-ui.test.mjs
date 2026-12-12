@@ -72,16 +72,16 @@ test('domestic models show when to import or refresh GPT-6.3 Astra', () => {
   }
 })
 
-test('the three tabs show the website import guide and fold away the manual form', () => {
+test('the three tabs keep quick connect available and fold away the manual form', () => {
   const panel = imagePanel({ state: 'outdated', updateAvailable: true });
   const run = (code) => vm.runInContext(code, panel.context);
   run("state.models = { state: 'inactive' }; state.status = { state: 'none', appInstalled: true }; setTool('codex')");
   assert.equal(panel.element('connect-label').textContent, '一键连接');
   assert.equal(panel.element('page-intro').hidden, false);
-  assert.equal(panel.element('status').hidden, true);
+  assert.equal(panel.element('status').hidden, false);
   assert.equal(panel.element('connect-form').hidden, true);
   assert.equal(panel.element('manual-entry').hidden, false);
-  assert.match(panel.element('page-steps').textContent, /编程分组.*一键导入 Codex/);
+  assert.equal(panel.element('manual-options').hidden, false);
   assert.equal(panel.element('go-image-state').textContent, '可更新');
   assert.equal(panel.element('go-models-state').textContent, '需重新导入');
   assert.equal(panel.element('tools').hidden, false);
@@ -89,11 +89,11 @@ test('the three tabs show the website import guide and fold away the manual form
   run("state.claude = { state: 'none' }; setTool('claude')");
   assert.equal(panel.element('connect-label').textContent, '一键连接');
   assert.equal(panel.element('connect-form').hidden, true);
-  assert.match(panel.element('page-steps').textContent, /Claude 分组.*一键导入 Claude/);
+  assert.equal(panel.element('manual-options').hidden, false);
   assert.equal(panel.element('tools').hidden, true);
 
   run("state.antigravity = { state: 'none', cliDetected: true }; setTool('antigravity')");
-  assert.match(panel.element('page-steps').textContent, /Gemini 分组.*一键导入 Antigravity/);
+  assert.equal(panel.element('manual-options').hidden, false);
   assert.equal(panel.element('connect-label').textContent, '一键连接');
   assert.equal(panel.element('connect-form').hidden, true);
 
@@ -142,7 +142,7 @@ test('manual connection preserves the empty-key prompt, reads clipboard and coll
   assert.equal(panel.element('status-title').textContent, '已接入 UseGoodAI');
   assert.equal(panel.element('status-name').textContent, '编程密钥');
   assert.equal(panel.element('status-key').textContent, 'sk-fixture****masked');
-  assert.equal(panel.element('page-intro').hidden, true);
+  assert.equal(panel.element('page-intro').hidden, false);
   assert.equal(panel.element('connect-form').hidden, true);
 });
 
@@ -192,8 +192,8 @@ test('Antigravity download guidance reflects App detection, not connection statu
   assert.equal(panel.element('status-title').textContent, '已接入 UseGoodAI');
   app.AntigravityStatus = async () => ({ state: 'other', appDetected: true, issue: '检测到其他网关配置' });
   await run('refreshAntigravityStatus()');
-  assert.equal(panel.element('status-title').textContent, '需要检查接入配置');
-  assert.equal(panel.element('status-key').textContent, '检测到其他网关配置');
+  assert.equal(panel.element('status-title').textContent, '尚未接入 UseGoodAI');
+  assert.equal(panel.element('status-key').textContent, '');
 });
 
 test('the assistant checks silently and asks before downloading a new Windows version', async () => {
@@ -278,6 +278,8 @@ test('startup takes pending website links before enabling or checking for update
   const run = (code) => vm.runInContext(code, panel.context)
   const { window } = panel.context
   window.runtime = { EventsOn() {} }
+  window.go.connect = { QuickConnect: {} }
+  window.createQuickPicker = () => ({ open: () => assert.fail('queued link triggered the picker'), opened: () => false })
   let takeLinks
   let finishCheck
   let finishImport
