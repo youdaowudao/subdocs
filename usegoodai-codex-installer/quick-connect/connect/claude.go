@@ -157,11 +157,15 @@ func readClaudeStatus(d ClaudeDesktop) (ClaudeStatus, string) {
 	if d.installation.family == "" {
 		return ClaudeStatus{State: ClaudeNotInstalled}, ""
 	}
-	thirdParty := false
+	thirdParty, conflict := false, false
 	for _, path := range d.configPaths() {
-		if config, _, err := readJSONObject(path); err == nil && config.getString("deploymentMode") == "3p" {
-			thirdParty = true
-			break
+		config, exists, err := readJSONObject(path)
+		if err != nil {
+			conflict = true
+		} else if exists {
+			mode := config.getString("deploymentMode")
+			thirdParty = thirdParty || mode == "3p"
+			conflict = conflict || (mode != "" && mode != "3p")
 		}
 	}
 	if !thirdParty {
@@ -176,6 +180,11 @@ func readClaudeStatus(d ClaudeDesktop) (ClaudeStatus, string) {
 		return ClaudeStatus{State: ClaudeOther}, ""
 	}
 	key := profile.getString("inferenceGatewayApiKey")
+	if conflict {
+		// Let a repair reuse our key, without treating one healthy file as
+		// proof that all of the installed client's settings are usable.
+		return ClaudeStatus{State: ClaudeOther}, key
+	}
 	status := ClaudeStatus{State: ClaudeUseGoodAI}
 	if key != "" {
 		status.Key = MaskKey(key)

@@ -421,7 +421,7 @@ function submit() {
     return;
   }
   if (tool === 'image') {
-    run('正在安装…', '正在检查密钥能否画图…', () => bridge().InstallImage(key));
+    run('正在安装…', '正在接入生图工具…', () => bridge().InstallImage(key));
     return;
   }
   if (tool === 'antigravity') {

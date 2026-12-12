@@ -441,6 +441,8 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 	}
 	result.Imported = true
 	if lookupErr != nil {
+		// An unavailable lookup is not evidence the previous rejection went away.
+		result.Check.State = KeyServerError
 		result.Tone = ToneWarning
 		result.Message += strings.TrimRight(lookupErr.Error(), "。") + "。"
 		if code, ok := lookupErr.(gatewayRefusal); ok {

@@ -44,14 +44,15 @@ const ActionOpenSite = "open-site"
 
 // Result is what one action shows: the bar and the refreshed Codex card.
 type Result struct {
-	Imported bool         `json:"imported,omitempty"`
-	Tone     string       `json:"tone"`
-	Message  string       `json:"message"`
-	Status   Status       `json:"status"`
-	Image    ImageStatus  `json:"image"`
-	Models   ModelsStatus `json:"models"`
-	Claude   ClaudeStatus `json:"claude"`
-	Action   string       `json:"action,omitempty"`
+	desktopDone bool         // only a completed desktop write may be skipped on a CLI retry
+	Imported    bool         `json:"imported,omitempty"`
+	Tone        string       `json:"tone"`
+	Message     string       `json:"message"`
+	Status      Status       `json:"status"`
+	Image       ImageStatus  `json:"image"`
+	Models      ModelsStatus `json:"models"`
+	Claude      ClaudeStatus `json:"claude"`
+	Action      string       `json:"action,omitempty"`
 }
 
 // Service runs one action at a time; a link that arrives during a

@@ -112,7 +112,7 @@ func main() {
 		Notify:  func(result connect.QuickView) { show(); runtime.EventsEmit(ctx, "quick-result", result) },
 	})
 	err = wails.Run(&options.App{
-		Title: connect.ProductName, Width: 382, Height: 480, MinWidth: 356, MinHeight: 416,
+		Title: connect.ProductName, Width: 382, Height: 548, MinWidth: 356, MinHeight: 416,
 		BackgroundColour: options.NewRGB(255, 255, 255),
 		OnStartup:        func(c context.Context) { ctx = c },
 		OnShutdown:       func(context.Context) { picker.Cancel() },

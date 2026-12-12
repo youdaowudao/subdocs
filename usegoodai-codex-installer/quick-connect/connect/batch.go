@@ -30,12 +30,13 @@ type QuickView struct {
 }
 
 type Credential struct {
-	App     string `json:"app"`
-	Key     string `json:"key,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Notice  string `json:"notice,omitempty"`
-	Error   string `json:"error,omitempty"`
-	checked *KeyCheck
+	App         string `json:"app"`
+	Key         string `json:"key,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Notice      string `json:"notice,omitempty"`
+	Error       string `json:"error,omitempty"`
+	checked     *KeyCheck
+	desktopDone bool
 }
 
 // Mac uses its native configuration file. Windows uses current-user variables.
@@ -130,9 +131,9 @@ func (b *QuickConnect) inspect() ([]QuickRow, map[string]string) {
 		}
 	}
 	installed := codeInstalled(s, b.opts.Mac)
-	_, key := readStatus(s.CodexHome)
+	codex, key := readStatus(s.CodexHome)
 	key = s.reusable(key)
-	add(LinkAppCodex, installed, key != "", key)
+	add(LinkAppCodex, installed, codex.State == StateUseGoodAI && key != "", key)
 	version := ""
 	if s.Image != nil {
 		version = s.Image.Version()
@@ -162,7 +163,7 @@ func (b *QuickConnect) inspect() ([]QuickRow, map[string]string) {
 		if key == "" {
 			key = ck
 		}
-		ready := (!hasDesktop || dk != "") && (!hasCLI || (cliReady && ck != "")) && (dk == "" || ck == "" || ck == dk)
+		ready := (!hasDesktop || desktop.State == ClaudeUseGoodAI && dk != "") && (!hasCLI || (cliReady && ck != "")) && (dk == "" || ck == "" || ck == dk)
 		add(LinkAppClaude, hasDesktop || hasCLI, ready, key)
 	}
 	g := b.opts.Gateway
@@ -197,7 +198,7 @@ func (b *QuickConnect) Choices() QuickView {
 	return b.view()
 }
 
-func (b *QuickConnect) apply(row *QuickRow, value Credential, retry bool) {
+func (b *QuickConnect) apply(row *QuickRow, value Credential) {
 	s := b.opts.Service
 	ctx := b.opts.Context()
 	app := row.App
@@ -229,7 +230,8 @@ func (b *QuickConnect) apply(row *QuickRow, value Credential, retry bool) {
 	case LinkAppImage:
 		r = s.InstallImage(ctx, value.Key, value.Name)
 	case LinkAppClaude:
-		r = s.connectClaude(ctx, value.Key, value.Name, retry, value.checked)
+		r = s.connectClaude(ctx, value.Key, value.Name, value.desktopDone, value.checked)
+		value.desktopDone = r.desktopDone
 	case LinkAppAntigravity:
 		ag := s.ConnectGateway(ctx, b.opts.Gateway, value.Key, value.Name)
 		r.Imported, r.Message = ag.Imported, strings.TrimPrefix(ag.Message, "已保存 UseGoodAI 接入配置。")
@@ -280,12 +282,14 @@ func (b *QuickConnect) waiting() []string {
 func (b *QuickConnect) finishModels() {
 	for i := range b.rows {
 		r := &b.rows[i]
-		if r.App == LinkAppCodex && r.Waiting {
+		// Both rows write the same config.toml. If Codex needs a retry
+		// keep the catalog selected until its root config is final.
+		if r.App == LinkAppCodex && r.Selected {
 			return
 		}
 		if r.App == ToolModels {
 			if r.Waiting {
-				b.apply(r, Credential{}, false)
+				b.apply(r, Credential{})
 			} else if r.Ready && (b.opts.Service.ModelsStatus().State != ModelsActive || !fileExists(filepath.Join(b.opts.Service.ModelsHome, modelsCatalogName))) {
 				// A late or retried Codex write can detach this catalog.
 				// Never display an old success or reapply an unselected row.
@@ -336,7 +340,6 @@ func (b *QuickConnect) run(selected []string, pasted map[string]string, name str
 		credential, retry := b.retry[r.App]
 		if raw, provided := pasted[r.App]; provided {
 			credential = Credential{App: r.App, Key: raw, Name: name}
-			retry = false
 		} else if !retry {
 			if keys[r.App] == "" {
 				r.Waiting = true
@@ -361,7 +364,7 @@ func (b *QuickConnect) run(selected []string, pasted map[string]string, name str
 				credential.checked = &checked
 			}
 		}
-		b.apply(r, credential, retry)
+		b.apply(r, credential)
 	}
 	b.finishModels()
 	return b.view()
@@ -383,7 +386,7 @@ func (b *QuickConnect) Supply(app, key, name string) QuickView {
 				return b.view()
 			}
 		}
-		b.apply(r, Credential{App: app, Key: key, Name: displayName(name)}, false)
+		b.apply(r, Credential{App: app, Key: key, Name: displayName(name)})
 		b.finishModels()
 		if len(b.waiting()) == 0 {
 			b.endWebsite()

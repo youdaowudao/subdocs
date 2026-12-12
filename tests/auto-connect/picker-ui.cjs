@@ -61,7 +61,7 @@ async function main() {
   const browser = await chromium.launch(fs.existsSync('/usr/bin/chromium') ? {executablePath:'/usr/bin/chromium'} : {})
   const errors = []
   const pageFor = async (mac, ready = []) => {
-    const page = await browser.newPage({viewport:mac ? {width:372,height:462} : {width:420,height:690}})
+    const page = await browser.newPage({viewport:mac ? {width:382,height:548} : {width:420,height:690}})
     page.setDefaultTimeout(4000)
     page.on('pageerror', error => {errors.push(String(error)); console.error(error.message)})
     await page.addInitScript(bridge, {mac, ready})

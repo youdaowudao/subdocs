@@ -425,3 +425,126 @@ func TestClaudeMergeRejectsOnlyKnownInvalidLocalCredential(t *testing.T) {
 		t.Fatal("disabled desktop key replaced a usable CLI key or duplicate usage query")
 	}
 }
+
+func TestQuickRepairConflictingCodexConfig(t *testing.T) {
+	for _, setup := range []string{
+		"profile = \"custom\"\n",
+		"forced_login_method = \"chatgpt\"\n",
+		"cli_auth_credentials_store = \"keyring\"\n",
+	} {
+		b, s, _, stops := fixtureBatch(t)
+		if err := WriteCodexFiles(s.CodexHome, fixtureKey, fixedTime); err != nil {
+			t.Fatal(err)
+		}
+		config := setup + ConfigContent()
+		if strings.HasPrefix(setup, "profile") {
+			config += "\n[profiles.custom]\nmodel_provider=\"old\"\n[model_providers.old]\nbase_url=\"https://relay.invalid\"\n"
+		}
+		writeFile(t, filepath.Join(s.CodexHome, "config.toml"), config)
+		if r := b.Choices().Rows[0]; !r.Selected || r.Ready {
+			t.Errorf("override incorrectly counted as ready for %s", setup)
+		}
+		r := b.Run([]string{"codex"}, nil).Rows[0]
+		if !r.Imported || *stops != 1 || r.Waiting {
+			t.Fatal("did not repair with the local key", r)
+		}
+		if status, key := readStatus(s.CodexHome); status.State != StateUseGoodAI || key != fixtureKey {
+			t.Fatal("repair not effective")
+		}
+	}
+}
+func TestClaudePartialRetrySameKeyAndBrokenDesktop(t *testing.T) {
+	b, s, _, _ := fixtureBatch(t)
+	s.Claude = claudeFixture(t)
+	writeFile(t, filepath.Join(s.ClaudeCLI.Home, ".local/bin/claude.exe"), "test")
+	if err := WriteClaudeDesktop(s.Claude, fixtureKey, nil, fixedTime); err != nil {
+		t.Fatal(err)
+	}
+	broken := s.Claude.configPaths()[1]
+	writeFile(t, broken, "{broken")
+	stops := 0
+	s.StopClaude = func() ClaudeStopResult { stops++; return ClaudeStopResult{} }
+	for i := 1; i <= 2; i++ {
+		r := b.Run([]string{"claude"}, nil).Rows[2]
+		if r.Imported || !r.Selected || r.Waiting || !strings.Contains(r.Message, "写入失败") ||
+			!s.ClaudeCLI.ConnectedWith(fixtureKey) || stops != i || readFile(t, broken) != "{broken" {
+			t.Fatal("broken desktop skipped on attempt", i, r)
+		}
+	}
+	if r := b.Choices().Rows[2]; !r.Selected || r.Ready {
+		t.Fatal("incomplete desktop marked as ready")
+	}
+	writeFile(t, broken, "{}")
+	if r := b.Run([]string{"claude"}, nil).Rows[2]; !r.Imported || stops != 3 || ReadClaudeStatus(s.Claude).State != ClaudeUseGoodAI {
+		t.Fatal("desktop not repaired", r)
+	}
+}
+func TestAntigravityOfflineAfterExplicitRejection(t *testing.T) {
+	a, _, _ := antigravityTestGateway(t)
+	s := &Service{}
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(401)
+		_, _ = w.Write([]byte(`{"code":"INVALID_API_KEY"}`))
+	}))
+	t.Cleanup(first.Close)
+	good := a.BaseURL
+	a.BaseURL = first.URL
+	for i := 0; i < 2; i++ {
+		result := s.ConnectGateway(context.Background(), a, fixtureKey, "")
+		if !result.Imported || s.reusable(fixtureKey) != "" {
+			t.Fatal("lost explicit rejection", i, result.Check)
+		}
+		first.Close()
+	}
+	a.BaseURL = good
+	if r := s.ConnectGateway(context.Background(), a, fixtureKey, ""); !r.Imported || s.reusable(fixtureKey) == "" {
+		t.Fatal("did not clear rejection on success")
+	}
+}
+func TestSameBatchRetryIncludesSelectedCatalog(t *testing.T) {
+	b, s, _, stops := fixtureBatch(t)
+	b.opts.Mac = true
+	models := &catalogProbe{}
+	s.ModelsHome = s.CodexHome
+	s.Models = models
+	writeFile(t, filepath.Join(s.CodexHome, "auth.json"), "{}")
+	failed := b.Run([]string{"codex", "models"}, map[string]string{"codex": "***"})
+	if failed.Rows[0].Imported || !failed.Rows[0].Selected || !failed.Rows[3].Selected || !failed.Rows[3].Waiting ||
+		failed.Rows[3].Imported || models.calls != 0 || *stops != 0 {
+		t.Fatal("catalog must follow the selected root config", failed)
+	}
+	retry := b.Run([]string{"codex", "models"}, map[string]string{"codex": fixtureKey})
+	if !retry.Rows[0].Imported || !retry.Rows[3].Imported || s.ModelsStatus().State != ModelsActive || *stops != 1 || models.calls != 1 {
+		t.Fatal("lost selected catalog on retry", retry)
+	}
+}
+
+func TestSameBatchRetryAfterOfflineOrTimeout(t *testing.T) {
+	for _, mode := range []string{"offline", "timeout"} {
+		t.Run(mode, func(t *testing.T) {
+			b, s, _, _ := fixtureBatch(t)
+			b.opts.Mac = true
+			models := &catalogProbe{}
+			s.ModelsHome, s.Models = s.CodexHome, models
+			writeFile(t, filepath.Join(s.CodexHome, "auth.json"), "{}")
+			b.Run([]string{"codex", "image", "models"}, map[string]string{"image": fixtureKey})
+			if mode == "offline" {
+				server := httptest.NewServer(http.NotFoundHandler())
+				server.Close()
+				s.BaseURL = server.URL
+				b.Website()
+			} else {
+				// Expiry delivers no credentials for this still-pending batch.
+				b.receive(nil, nil)
+			}
+			v := b.view()
+			if !v.Rows[0].Selected || !v.Rows[1].Imported || !v.Rows[3].Selected || !v.Rows[3].Waiting || models.calls != 0 {
+				t.Fatal("selected catalog got ahead of Codex or unrelated image failed", v)
+			}
+			// Deselecting Codex makes the catalog independent and needs no key.
+			if r := b.Run([]string{"models"}, nil).Rows[3]; !r.Imported || models.calls != 1 {
+				t.Fatal("catalog-only import was blocked", r)
+			}
+		})
+	}
+}

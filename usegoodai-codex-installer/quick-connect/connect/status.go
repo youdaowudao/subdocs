@@ -47,7 +47,13 @@ func readStatus(codexHome string) (Status, string) {
 		return Status{State: StateOther}, ""
 	}
 	var config struct {
-		ModelProvider  string `toml:"model_provider"`
+		ModelProvider string `toml:"model_provider"`
+		Profile       string `toml:"profile"`
+		Login         string `toml:"forced_login_method"`
+		Store         string `toml:"cli_auth_credentials_store"`
+		Profiles      map[string]struct {
+			ModelProvider string `toml:"model_provider"`
+		} `toml:"profiles"`
 		ModelProviders map[string]struct {
 			BaseURL string `toml:"base_url"`
 		} `toml:"model_providers"`
@@ -62,6 +68,13 @@ func readStatus(codexHome string) (Status, string) {
 		status := Status{State: StateUseGoodAI}
 		if json.Unmarshal(authData, &auth) == nil && auth.Key != "" {
 			status.Key = MaskKey(auth.Key)
+		}
+		// A complete key for our root provider is still useful for repair.
+		// These overrides are already removed by ConfigFor on import.
+		profile, defined := config.Profiles[config.Profile]
+		if config.Profile != "" && (!defined || profile.ModelProvider != "" && profile.ModelProvider != config.ModelProvider) ||
+			config.Login == "chatgpt" || config.Store != "" && config.Store != "file" {
+			return Status{State: StateOther}, auth.Key
 		}
 		return status, auth.Key
 	}

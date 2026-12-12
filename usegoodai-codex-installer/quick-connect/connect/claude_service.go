@@ -94,8 +94,8 @@ func (s *Service) connectClaude(ctx context.Context, raw, name string, retry boo
 	} else if hasDesktop {
 		var already bool
 		if retry {
-			_, old := readClaudeStatus(desktop)
-			already = old == key
+			current, old := readClaudeStatus(desktop)
+			already = current.State == ClaudeUseGoodAI && old == key
 		}
 		if !already {
 			ids, state, _ := ListModels(infoCtx, s.Client, s.BaseURL, key)
@@ -111,7 +111,7 @@ func (s *Service) connectClaude(ctx context.Context, raw, name string, retry boo
 			}
 			if err := WriteClaudeDesktop(desktop, key, models, s.Now()); err != nil {
 				failed = append(failed, "Claude 桌面版写入失败："+reason(err)+"。")
-			} else if _, actual := readClaudeStatus(desktop); actual != key {
+			} else if current, actual := readClaudeStatus(desktop); current.State != ClaudeUseGoodAI || actual != key {
 				failed = append(failed, "Claude 桌面版配置读回不一致。")
 			} else if stopped.Left {
 				done = append(done, MessageClaudeNotClosed)
@@ -122,6 +122,7 @@ func (s *Service) connectClaude(ctx context.Context, raw, name string, retry boo
 			done = append(done, "桌面版已接入。")
 		}
 	}
+	desktopDone := hasDesktop && len(failed) == 0
 	if cli {
 		if s.ClaudeCLI.ConnectedWith(key) {
 			if !hasDesktop || len(failed) > 0 {
@@ -143,7 +144,9 @@ func (s *Service) connectClaude(ctx context.Context, raw, name string, retry boo
 		if len(done) > 0 {
 			tone = ToneWarning
 		}
-		return response(tone, strings.Join(append(failed, done...), ""))
+		result := response(tone, strings.Join(append(failed, done...), ""))
+		result.desktopDone = desktopDone
+		return result
 	}
 	if warning != MessageNoBalance {
 		if checked == nil {

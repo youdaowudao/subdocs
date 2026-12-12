@@ -317,7 +317,7 @@ func (b *QuickConnect) receive(h *handoff, items []Credential) {
 			continue
 		}
 		if value, ok := values[row.App]; ok {
-			b.apply(row, value, false)
+			b.apply(row, value)
 		} else {
 			row.Waiting = false
 			row.Message = "等待已超时，请重试。"
