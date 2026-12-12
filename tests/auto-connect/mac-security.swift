@@ -55,6 +55,14 @@ func click(_ labels: [String]) {
     }
 }
 switch action {
+case "codex", "image":
+    guard front=="com.apple.Safari", flat.contains("testimportkeys"),
+          flat.contains("importcodex"), flat.contains("importimage") else {exit(10)}
+    click([action=="codex" ? "importcodex" : "importimage"])
+case "importPrompt":
+    if front=="com.usegoodai.codex-config" {exit(11)}
+    guard front=="com.apple.Safari", product, flat.contains("cancel") || flat.contains("取消") else {exit(10)}
+    click(["open","打开","allow","允许"])
 case "python":
     guard flat.contains("python") && flat.contains("localnetworks") && flat.contains("finddevices") else {exit(10)}
     click(["don’tallow","don'tallow","dontallow"])

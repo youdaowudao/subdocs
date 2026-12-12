@@ -96,7 +96,9 @@ class SyntheticSite(BaseHTTPRequestHandler):
         if path in ('/website.mjs','/fixture.mjs') and MODE == 'batch':
             return self.send(200, (HERE/path[1:]).read_bytes(), 'text/javascript; charset=utf-8')
         if MODE == 'legacy' and path in ('/keys','/auto-connect.json'):
-            return self.send(200, b'<!doctype html><title>UseGoodAI</title><p>Legacy import fixture</p>', 'text/html')
+            return self.send(200, (HERE/'desktop-keys.html').read_bytes(), 'text/html; charset=utf-8')
+        if path in ('/clicked/codex','/clicked/image'):
+            return self.send(200,{})
         return self.send(404, {})
 
 
@@ -119,7 +121,7 @@ def mac_observe(stage):
             print('PASS composited screen',stage,result.stdout.splitlines()[-1],flush=True)
             return
         if 'UserNotificationCenter' in result.stdout and 'python_prompt' not in report:
-            action = subprocess.run(['swift',str(HERE/'mac-security.swift'),str(REPORT/'python-network.png'),'python'],
+            action = subprocess.run([str(WORK/'system'),str(REPORT/'python-network.png'),'python'],
                                     capture_output=True, text=True,timeout=120)
             (REPORT/'python-network.txt').write_text(action.stdout + action.stderr)
             report['python_prompt'] = 'denied' if action.returncode==0 else 'unrecognized'
@@ -145,11 +147,28 @@ def observe(stage):
 
 
 def legacy_link(app):
-    url = 'usegoodai://import?v=2&app='+app+'&key='+keys[app]+'&name=Test'
+    # Use the visible browser with its actual system Open dialog. Opening
+    # the protocol directly from a test process cannot prove this path.
+    path = '/clicked/'+app
+    count = sum(event['path']==path for event in events)
+    label = f'{app}-{count+1}'
+    report['stage'] = 'website-'+label
     if WIN:
-        os.startfile(url)
+        run(['powershell.exe','-NoProfile','-NonInteractive','-File',str(HERE/'desktop-site.ps1'),
+             '-Exe',str(PROGRAM),'-App',app,'-Label',label,'-EvidenceDir',str(REPORT)],timeout=115)
     else:
-        run(['open',url])
+        run(['open','-a','Safari'])
+        def button(action):
+            time.sleep(1)
+            result = subprocess.run([str(WORK/'system'), str(REPORT/f'{label}-{action}.png'),action],
+                                    capture_output=True,text=True,timeout=20)
+            (REPORT/f'{label}-{action}.txt').write_text(result.stdout+result.stderr)
+            if result.returncode not in (0,10,11):
+                raise RuntimeError('Could not recognize browser screen')
+            return result.returncode in (0,11)
+        wait_for(lambda:button(app), 'Safari legacy page not visible',30)
+        wait_for(lambda:button('importPrompt'), 'Safari Open dialog not confirmed',30)
+    wait_for(lambda:sum(event['path']==path for event in events)==count+1,'No user click for '+label,12)
 
 
 def prepare():
@@ -158,9 +177,19 @@ def prepare():
         os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS']='--force-renderer-accessibility'
         os.environ.pop('PSModulePath',None)
         report['executable'] = hashlib.sha256(PROGRAM.read_bytes()).hexdigest()
+        # Prepare a first-run-complete Edge session, as in the separate
+        # browser tests. The helper must still use the OS default browser.
+        edge=next(Path(os.environ[root])/'Microsoft/Edge/Application/msedge.exe'
+                  for root in ('ProgramFiles(x86)','ProgramFiles')
+                  if (Path(os.environ[root])/'Microsoft/Edge/Application/msedge.exe').is_file())
+        subprocess.Popen([str(edge),'--no-first-run','--no-default-browser-check',
+                          '--force-renderer-accessibility','about:blank'])
+        report['edge_prepared']=True
+        time.sleep(5)
     else:
         assert platform.machine()=='arm64'
         run(['codesign','--verify','--deep','--strict',str(PROGRAM)])
+        run(['swiftc',str(HERE/'mac-security.swift'),'-o',str(WORK/'system')],timeout=165)
         run(['swiftc',str(HERE/'mac-window.swift'),'-o',str(WORK/'window')],timeout=165)
         report['executable']=hashlib.sha256((PROGRAM/'Contents/MacOS/launcher').read_bytes()).hexdigest()
         support['mac'].download_official_backend(WORK,report)
@@ -219,6 +248,8 @@ def scenario():
         assert subprocess.run(['pgrep','-x','Terminal'],capture_output=True).returncode==1
     paths=[event['path'] for event in events]
     assert paths.count('/auto-connect.json')==1
+    if MODE=='legacy':
+        assert [p for p in paths if p.startswith('/clicked/')]==['/clicked/codex','/clicked/codex','/clicked/image']
     assert (paths.count('/keys'),paths.count('/auto-connect'))==((1,0) if MODE=='legacy' else (0,2))
     assert [event['credential'] for event in events if event['credential']]==['codex','image']
     report['success']=True

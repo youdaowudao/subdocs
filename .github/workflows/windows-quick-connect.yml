@@ -60,6 +60,9 @@ jobs:
           PWSH: powershell.exe
         run: go test -count=1 -v -run 'TestPowerShellInstallerConfigMatchesHelper' ./connect/
 
+      - name: 按快速开始验证 PowerShell 恢复命令
+        run: node --test --test-name-pattern="PowerShell restorer|quick start publishes" tests/restore-codex-config.test.mjs
+
       - name: Windows 真实交互桌面就绪检查
         id: desktop
         if: ${{ !cancelled() }}
@@ -172,7 +175,10 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: image-import-window-${{ matrix.os }}
-          path: ${{ runner.temp }}/image-import-window/report.json
+          path: |
+            ${{ runner.temp }}/image-import-window/report.json
+            ${{ runner.temp }}/image-import-window/import-*.png
+            ${{ runner.temp }}/image-import-window/import-*-window.json
           if-no-files-found: ignore
           retention-days: 30
 

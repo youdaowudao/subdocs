@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" translate="no">
+<meta charset="utf-8">
+<title>Test import keys</title>
+<style>
+body { margin: 8vh 9vw; background: #f8fafc; font: 22px system-ui; color: #081d36 }
+button { display: block; font: 26px system-ui; background: white; color: #081d36; margin-top: 28px; padding: 12px 20px; border: 2px solid #087664; border-radius: 10px }
+</style>
+<h1>Test import keys</h1>
+<button data-tool="codex">Import Codex</button>
+<button data-tool="image">Import Image</button>
+<script>
+// The only available credentials are generated fixtures. Record actual
+// browser clicks separately from the native protocol handler's activity.
+for (const btn of document.querySelectorAll('button')) {
+  btn.onclick = event => {
+    if (!event.isTrusted) return
+    const app = btn.dataset.tool
+    const key = ('test-' + app).padEnd(128,'x')
+    fetch('/clicked/' + app,{keepalive:true})
+    location.href = 'usegoodai://import?v=2&app=' + app + '&key=' + key + '&name=Test'
+  }
+}
+</script>
+</html>
