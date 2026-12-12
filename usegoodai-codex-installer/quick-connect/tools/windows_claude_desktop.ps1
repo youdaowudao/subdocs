@@ -111,17 +111,19 @@ try {
   if ($Channel -eq 'store') {
     $family = 'AnthropicPBC.Claude_fnn82j28hfe8t'
     $name = 'AnthropicPBC.Claude'
+    # The preinstalled Win11 client failed Store certificate validation
+    # (0x8A15005E). Install Microsoft's current stable client on the guest
+    # with the same official bootstrap used on clean Windows 10 desktops.
+    Write-Host 'Bootstrapping WinGet on the test runner.'
+    Install-PackageProvider -Name NuGet -Force | Out-Null
+    Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery | Out-Null
+    # Only this interactive user runs the Store checks. AllUsers tried to
+    # register an older bundled App Installer over a newer one on Win10.
+    Repair-WinGetPackageManager -Latest | Out-Null
     $winget = Find-WinGet
-    if (-not $winget) {
-      # Microsoft documents this bootstrap for clean Windows desktop sandboxes.
-      # This is test-runner setup, not a product dependency.
-      Write-Host 'Bootstrapping WinGet on the test runner.'
-      Install-PackageProvider -Name NuGet -Force | Out-Null
-      Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery | Out-Null
-      Repair-WinGetPackageManager -AllUsers | Out-Null
-      $winget = Find-WinGet
-      if (-not $winget) { throw 'WinGet is still unavailable after the official bootstrap.' }
-    }
+    if (-not $winget) { throw 'WinGet is still unavailable after the official bootstrap.' }
+    & $winget --version
+    if ($LASTEXITCODE -ne 0) { throw 'WinGet is not executable for the test user.' }
     Write-Host 'Installing official Microsoft Store product 9P6K58THS811.'
     & $winget install --id 9P6K58THS811 --exact --source msstore --accept-package-agreements --accept-source-agreements --disable-interactivity
     if ($LASTEXITCODE -ne 0) { throw "Microsoft Store installation failed: $LASTEXITCODE" }
@@ -190,8 +192,12 @@ try {
   Start-Sleep -Seconds 2
   [void][CiDesktop]::GetWindowThreadProcessId([CiDesktop]::GetForegroundWindow(), [ref]$foregroundPid)
   if ($foregroundPid -ne $window.Id) { throw 'Claude lost foreground focus.' }
-  Set-Clipboard -Value 'test-usg-desktop';[System.Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 350
-  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  $editor = [Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle).FindAll($desc,$all) |
+    Where-Object { !$_.Current.IsOffscreen -and $_.Current.Name -eq 'Write your prompt to Claude' } | Select-Object -First 1
+  if ($editor) {Click-Visible $editor $window.MainWindowHandle}
+  Paste-Fixture $window.MainWindowHandle 'test-usg-desktop'
+  Capture 'draft'
+  [DesktopReadyNative]::PressKey(0x0d)
   $deadline = (Get-Date).AddSeconds(45)
   do {
     if ((Test-Path -LiteralPath $gatewayLog) -and (Select-String -LiteralPath $gatewayLog -Pattern 'received desktop test conversation' -Quiet)) { $report.modelRequest = $true; break }

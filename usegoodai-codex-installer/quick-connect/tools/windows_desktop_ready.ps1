@@ -71,6 +71,11 @@ public class DesktopReadyNative {
  public static void TypeDigits(string digits) {
    foreach (char digit in digits) PressKey((byte)digit);
  }
+ public static void Paste() {
+   byte ctrl = 0x11, scan = (byte)MapVirtualKey(ctrl,0);
+   keybd_event(ctrl,scan,0,UIntPtr.Zero);
+   try { PressKey(0x56); } finally { keybd_event(ctrl,scan,2,UIntPtr.Zero); }
+ }
 }
 "@
 function Capture([string]$name) {
@@ -112,6 +117,17 @@ function Privacy-Page($s) {
     if (@($items|Where-Object {$_.Current.Name -match 'Choose privacy settings for your device'}).Count) {return @{root=$e;items=$items}}
   }
   return $null
+}
+function Paste-Fixture([IntPtr]$owner, [string]$text) {
+  # Use the same native keyboard path as the desktop probe. Only synthetic
+  # input goes on this disposable VM's clipboard. Never echo its contents.
+  if (!$text) {throw 'Missing test input'}
+  [System.Windows.Forms.Clipboard]::SetText($text)
+  if ([System.Windows.Forms.Clipboard]::GetText() -cne $text) {throw 'Clipboard readback failed'}
+  if ((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $owner) {throw 'Target lost focus before paste'}
+  [DesktopReadyNative]::Paste()
+  Start-Sleep -Milliseconds 850
+  if ((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $owner) {throw 'Target lost focus while pasting'}
 }
 function Click-Visible($e,[IntPtr]$owner) {
   $r=$e.Current.BoundingRectangle
@@ -269,9 +285,16 @@ function Select-HelperTaskbar([IntPtr]$handle,[string]$label) {
 function Activate-VisibleWindow([IntPtr]$h) {
   if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h){return}
   $r=New-Object DesktopReadyNative+Rect;[void][DesktopReadyNative]::GetWindowRect($h,[ref]$r)
-  $x=[int]($r.Left+($r.Right-$r.Left)/2);$y=$r.Top+15
-  if((Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))) -ne $h){throw 'Target titlebar is obscured; refusing input'}
-  [DesktopReadyNative]::Click($x,$y);Start-Sleep -Milliseconds 500
+  $y=$r.Top+15
+  # The assistant can cover the middle of the wide Terminal title bar.
+  # Use only a visible part of the same bar, away from caption buttons.
+  foreach ($fraction in 0.5,0.75,0.25) {
+    $x=[int]($r.Left+($r.Right-$r.Left)*$fraction)
+    if ($fraction -ne 0.5 -and $r.Right-$r.Left -lt 760) {continue}
+    if ((Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))) -ne $h) {continue}
+    [DesktopReadyNative]::Click($x,$y);Start-Sleep -Milliseconds 500
+    break
+  }
   if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Visible target did not receive ordinary activation'}
 }
 function Assert-VisibleTarget([IntPtr]$h,[string]$name,[scriptblock]$BeforeAttempt=$null) {
@@ -307,11 +330,14 @@ function Dismiss-QuickPicker([IntPtr]$Handle, [string]$Label) {
     $names=@($visible | ForEach-Object {([string]$_.Current.Name).Trim()})
     if ($names -contains '选择接入项目') {
       if ($clicked) {continue}
-      $close=$visible | Where-Object {$_.Current.Name -ceq '关闭' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button} | Select-Object -Last 1
-      if (!$close -or !$close.Current.IsEnabled) {continue}
+      # Both the title bar and the web dialog can have a Chinese Close
+      # button. Escape dismisses only the open modal.
       Assert-VisibleTarget $Handle "$Label-picker"
       Capture "$Label-picker"
-      Click-Visible $close $Handle
+      if ((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $Handle) {
+        throw 'Picker lost focus before dismissal'
+      }
+      [DesktopReadyNative]::PressKey(0x1b)
       $clicked=$true
     } elseif ($names -contains '手动粘贴 Key' -and $names -contains '一键接入' -and
         ($clicked -or ((Get-Date)-$started).TotalSeconds -gt 4)) {

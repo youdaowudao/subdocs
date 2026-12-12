@@ -92,11 +92,11 @@ try {
       if (!$button) {throw 'Could not reselect and submit after going offline'}
     }
     if ($Stage -eq 'paste') {
+      # DOM focus after opening the field does not guarantee native keyboard
+      # focus. Click inside the visible field before pasting.
+      Click-Visible $field $h
       if (!$field.Current.HasKeyboardFocus -or !$field.Current.IsPassword) {throw 'No focused masked image input'}
-      Set-Clipboard -Value ('test-image'.PadRight(128,'x'))
-      [System.Windows.Forms.SendKeys]::SendWait('^v')
-      Start-Sleep -Milliseconds 450
-      Set-Clipboard -Value 'cleared'
+      Paste-Fixture $h ('test-image'.PadRight(128,'x'))
     }
     Capture $Stage
     $names | Set-Content -Encoding UTF8 (Join-Path $EvidenceDir "$Stage-controls.txt")
@@ -109,6 +109,7 @@ try {
         $null = Snapshot 'submitted'
       }
     }
+    if ($Stage -eq 'recovered') {[System.Windows.Forms.Clipboard]::Clear()}
     Write-Host "PASS visible picker $Stage"
     exit 0
   } while ((Get-Date) -lt $until)

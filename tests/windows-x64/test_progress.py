@@ -55,6 +55,33 @@ class IdleTest(unittest.TestCase):
         with self.assertRaises(vm.NoProgress):
             self.observe(1400, 'installer')
 
+    def test_fresh_step_on_last_poll_counts(self):
+        self.observe(0, 'boot')
+        self.assertEqual(self.observe(590, 'boot'), 10)
+        self.assertEqual(self.observe(600, 'ready'), 600)
+
+    def test_only_growth_above_high_water_counts_before_sign_in(self):
+        disk = self.storage/'guest.img'
+        disk.write_bytes(b'a' * 16384)
+        self.observe(0, 'setup')
+        disk.write_bytes(b'b' * 1024)
+        self.assertEqual(self.observe(250, 'setup'), 350)
+        disk.write_bytes(b'c' * 16384)
+        self.assertEqual(self.observe(300, 'setup'), 300)
+        disk.write_bytes(b'd' * 32768)
+        self.assertEqual(self.observe(500, 'setup'), 600)
+        (self.report/'environment.json').write_text('{}')
+        self.observe(550, 'setup')
+        disk.write_bytes(b'e' * 65536)
+        self.assertEqual(self.observe(600, 'setup'), 550)
+
+    def test_failed_assertion_before_stall_is_not_retryable(self):
+        (self.report/'failure.txt').write_text('launch failed')
+        with patch.object(vm, 'run_guest', side_effect=vm.NoProgress('stalled')) as execute:
+            with self.assertRaisesRegex(RuntimeError, 'already reported'):
+                vm.run_with_retry(self.root, '11', {})
+            self.assertEqual(execute.call_count, 1)
+
     def test_retry_has_no_previous_completion_or_screens(self):
         def guest(root, version, extra, attempt):
             if attempt == 1:
@@ -79,6 +106,40 @@ class IdleTest(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 vm.run_with_retry(self.root, '10', {})
             self.assertEqual(execute.call_count, 1)
+
+
+    def test_host_stops_stalled_guest_before_clean_retry(self):
+        # The real host polling loop runs on a virtual clock. The guest is
+        # alive and screenshots keep arriving without any test progress.
+        self.storage.rmdir()
+        actions = []
+
+        def docker(args, **options):
+            if args[:2] == ['docker', 'run']:
+                actions.append(('start', self.now))
+                (self.report/'stage.txt').write_text('same screen')
+            elif args[:2] == ['docker', 'inspect']:
+                (self.report/'last-desktop.png').touch()
+            elif args[:2] == ['docker', 'rm']:
+                actions.append(('stop', self.now))
+            elif args[0] == 'sudo':
+                self.assertEqual(args[-1], str(self.storage))
+                self.storage.rmdir()
+            else:
+                self.assertEqual(args[:2], ['docker', 'logs'])
+            return vm.subprocess.CompletedProcess(args, 0, stdout='true', stderr='')
+
+        def advance(seconds):
+            self.now += seconds
+
+        with patch.dict(vm.os.environ, GITHUB_RUN_ID='fixture', GITHUB_SHA='test'), \
+                patch.object(vm, 'run', side_effect=docker), patch.object(vm.time, 'sleep', advance):
+            with self.assertRaisesRegex(vm.NoProgress, 'same screen'):
+                vm.run_with_retry(self.root, '10', {})
+        self.assertEqual(actions, [('start', 0), ('stop', 600), ('start', 600), ('stop', 1200)])
+        for attempt in [self.report/'failed-first-attempt', self.report]:
+            self.assertIn('same screen', (attempt/'timeout.txt').read_text())
+            self.assertTrue((attempt/'last-desktop.png').is_file())
 
 
 if __name__ == '__main__':

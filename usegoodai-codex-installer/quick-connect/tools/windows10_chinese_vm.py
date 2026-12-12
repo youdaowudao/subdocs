@@ -87,17 +87,26 @@ class Progress:
     """Use actual milestones. Repeated log text or new screenshots do not count."""
     def __init__(self):
         self.seen = set()
+        self.high_water = {}
         self.last = time.monotonic()
         self.step = 'Starting the guest'
 
     def observe(self, report, storage):
         milestones = []
         if not (report/'environment.json').is_file():
-            # Windows setup can take longer than ten minutes. During this
-            # phase only, measure new disk allocation in 256 MiB increments.
-            blocks = sum(path.stat().st_blocks for path in storage.iterdir() if path.is_file())
-            if blocks >= 524288:
-                milestones.append(f'Windows installation: {blocks // 524288 * 256} MiB written')
+            # Before sign-in, only a new high-water mark on setup files
+            # counts. Cleaning the ISO or rewriting the same blocks cannot
+            # extend an idle guest's deadline.
+            for path in storage.iterdir():
+                try:
+                    if not path.is_file():
+                        continue
+                    blocks = path.stat().st_blocks
+                except FileNotFoundError:
+                    continue
+                if blocks > self.high_water.get(path.name, 0):
+                    self.high_water[path.name] = blocks
+                    milestones.append(f'Windows setup: {sum(self.high_water.values())} allocated blocks')
         else:
             milestones.append('Interactive Windows session')
         if (report/'desktop-readiness').is_dir():
@@ -115,13 +124,13 @@ class Progress:
         except (OSError, ValueError):
             pass
         now = time.monotonic()
-        if now - self.last >= IDLE_SECONDS:
-            raise NoProgress(f'No progress for {IDLE_SECONDS}s. Last step: {self.step}')
         for step in milestones:
             if step not in self.seen:
                 self.seen.add(step)
                 self.last, self.step = now, step
                 print(step, flush=True)
+        if now - self.last >= IDLE_SECONDS:
+            raise NoProgress(f'No progress for {IDLE_SECONDS}s. Last step: {self.step}')
         return IDLE_SECONDS - (now - self.last)
 
 
@@ -133,6 +142,8 @@ def run_with_retry(root, version, extra):
             return
         except NoProgress as error:
             (report/'timeout.txt').write_text(str(error))
+            if (report/'failure.txt').is_file():
+                raise RuntimeError('Guest already reported a failure before the stall. See failure.txt.') from error
             if attempt == 2:
                 raise
             print(f'::warning::{error}. Retrying once with a fresh Windows guest.', flush=True)

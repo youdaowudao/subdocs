@@ -1,4 +1,7 @@
 ﻿. "$PSScriptRoot/common.ps1"
+# These jobs diagnose cache files and DOM state. Use windows_chinese_ui.ps1
+# for desktop acceptance, including the visible editor and real input.
+Step 'Localization diagnostics only. Visible desktop interaction unverified.'
 # Keep the existing scenarios, repetition count and report folders. Repeated
 # runs have distinct variant IDs, and therefore distinct evidence archives.
 switch -Regex ($variant) {
@@ -42,6 +45,8 @@ try {
     Run-Script "$env:GITHUB_WORKSPACE/tests/$file.ps1" @params
     $proof = if ($variant -eq 'cdp') {'cdp-results.json'} else {'report.json'}
     if (!(Test-Path "$temp/$folder/$proof")) {throw 'Missing localization report'}
-    $null = Get-Content "$temp/$folder/$proof" -Encoding UTF8 -Raw | ConvertFrom-Json
+    $record = Get-Content "$temp/$folder/$proof" -Encoding UTF8 -Raw | ConvertFrom-Json
+    if ($record.failures.Count) { throw 'Localization diagnostics reported failures' }
+    'Diagnostics only. Visible desktop interaction unverified.' | Set-Content "$reportDir/scope.txt"
 } finally { Save-Evidence $folder }
 Finish-Suite

@@ -24,4 +24,5 @@ try {
     if (!$server.HasExited) { $server.Kill() }
     Save-Evidence $folder @('result.*','assistant-link.png','mock-requests.jsonl','stdout.txt','stderr.txt')
 }
+'1.2.4 protocol and DOM diagnostics only. Visible desktop interaction unverified.' | Set-Content "$reportDir/scope.txt"
 Finish-Suite

@@ -34,8 +34,7 @@ if($Mode -eq 'click') {
  [DesktopReadyNative]::Click($px,$py)
 } elseif($Mode -eq 'text') {
  if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Codex lost foreground before input'}
- Set-Clipboard -Value ([IO.File]::ReadAllText($TextFile,[Text.Encoding]::UTF8))
- [System.Windows.Forms.SendKeys]::SendWait('^v')
+ Paste-Fixture $h ([IO.File]::ReadAllText($TextFile,[Text.Encoding]::UTF8))
 } elseif($Mode -eq 'escape') {
  if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Codex lost foreground before Escape'}
  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')

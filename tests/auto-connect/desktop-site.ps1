@@ -4,6 +4,7 @@ $ErrorActionPreference='Stop'
 $buttonText=if ($App -eq 'codex') {'一键导入 Codex'} else {'一键导入生图工具'}
 $sent=$false
 $confirmed=$false
+$dialogSeen=$false
 $switched=$false
 $probeCover=$Label -eq 'codex-1'
 $end=(Get-Date).AddSeconds(35)
@@ -51,7 +52,7 @@ try {
     $fg=Describe $handle
     $front=Get-Process -Id $fg.pid -ErrorAction SilentlyContinue
     if ($front.Path -ieq $Exe) {
-      if ($sent) {
+      if ($sent -and $confirmed) {
         Capture "$Label-handler"
         Write-Host "PASS browser clicked $Label and returned to the running helper, native prompt=$confirmed"
         exit 0
@@ -82,6 +83,13 @@ try {
     } elseif (!$confirmed -and ($titles -match 'UseGoodAI|usegoodai\.com') -and ($titles -contains 'Cancel' -or $titles -contains '取消')) {
       $open=@($buttons|Where-Object {([string]$_.Current.Name).Trim() -match '^(Open( |$)|打开)'})
       if ($open.Count -ne 1) {continue}
+      # Edge can expose an enabled button before the prompt accepts clicks.
+      # Allow it to settle and locate the visible button again. Click once.
+      if (!$dialogSeen) {
+        $dialogSeen=$true
+        Start-Sleep -Seconds 1
+        continue
+      }
       Capture "$Label-dialog"
       $confirmed=Invoke-BrowserClick $open[0] $handle
     }

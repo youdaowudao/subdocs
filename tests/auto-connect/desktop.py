@@ -21,6 +21,8 @@ if (os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRON
     raise SystemExit('Disposable GitHub hosted desktops only, assertions required')
 WIN = sys.platform == 'win32'
 HERE = Path(__file__).resolve().parent
+if WIN:
+    checkpoint = runpy.run_path(str(HERE.parent/'windows-x64/checkpoint.py'))['checkpoint']
 TEMP = Path(os.environ['RUNNER_TEMP'])
 WORK = TEMP / 'picker-fixture'
 REPORT = TEMP / 'picker-report'
@@ -152,6 +154,7 @@ def observe(stage):
         return mac_observe(stage)
     run(['powershell.exe','-NoProfile','-NonInteractive','-File',str(HERE/'desktop-window.ps1'),
          '-Exe',str(PROGRAM),'-Stage',stage,'-EvidenceDir',str(REPORT)],timeout=155)
+    checkpoint('Picker '+stage, REPORT)
 
 
 def legacy_link(app):
@@ -164,6 +167,7 @@ def legacy_link(app):
     if WIN:
         run(['powershell.exe','-NoProfile','-NonInteractive','-File',str(HERE/'desktop-site.ps1'),
              '-Exe',str(PROGRAM),'-App',app,'-Label',label,'-EvidenceDir',str(REPORT)],timeout=115)
+        checkpoint('Browser '+label, REPORT)
     else:
         run(['open','-a','Safari'])
         def button(action):

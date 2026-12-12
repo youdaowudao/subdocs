@@ -248,6 +248,12 @@ class SkillCodeModeModel:
             for item in new:
                 text = received_text(item)
                 self.outputs.append(text)
+                # A real in-flight output from the tool is evidence during
+                # the intentional 600-second first-byte timeout scenario.
+                # Repeated lines do not produce new stages.
+                if os.environ.get('X64_REPORT') and progress_lines(text):
+                    phase = next((n for n in SCENARIOS if n in self.command), '')
+                    (Path(os.environ['X64_REPORT'])/'stage.txt').write_text('Received tool progress: '+phase, encoding='utf-8')
                 self.received.append({'seconds': round(time.time() - self.started, 1), 'text': text})
             latest = self.outputs[-1] if self.outputs else ''
             if len(self.outputs) >= 40:
@@ -467,6 +473,8 @@ def main():
     port = model_server.server_address[1]
     scenarios = {}
     for name in SCENARIOS:
+        if os.environ.get('X64_REPORT'):
+            (Path(os.environ['X64_REPORT'])/'stage.txt').write_text('Testing image response: '+name, encoding='utf-8')
         command = (f"{skill_command} generate --sync --model 'gpt-image-2.6-flare' --prompt '{name} 进度测试' --n '1' "
                    f"--size '2048x2048' --quality 'high' --output-name '进度测试-{name}' --output-dir '{desktop_images}'")
         before = len(SERVER_LOG)
@@ -487,8 +495,13 @@ def main():
     api.shutdown()
     report['shell'] = sorted({cmd.split('"')[1] if cmd and cmd.startswith('"') else (cmd or '').split(' ')[0]
                               for result in scenarios.values() for cmd in result['executed_commands']})
-    if args.powershell51 and not any('powershell.exe' in shell.lower() for shell in report['shell']):
-        failures.append(f"没有改用 Windows PowerShell 5.1：{report['shell']}")
+    if windows:
+        expected = 'powershell.exe' if args.powershell51 else 'pwsh.exe'
+        for name, result in scenarios.items():
+            shells = {Path(cmd.split('"')[1] if cmd.startswith('"') else cmd.split(' ')[0]).name.lower()
+                      for cmd in result['executed_commands'] if cmd}
+            if shells != {expected}:
+                failures.append(f'{name} 未在预期的 {expected} 下运行，实际为 {sorted(shells)}')
     report['scenarios'] = scenarios
     report['failures'] = failures
     (report_dir / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')

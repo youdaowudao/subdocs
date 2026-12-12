@@ -55,7 +55,8 @@ $fp=Get-Process -Id $focused.Current.ProcessId -ErrorAction SilentlyContinue
 if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Conversation input lost real foreground'}
 $focusProven=($fp.ProcessName -eq 'Antigravity' -and $focused.Current.IsKeyboardFocusable)
 Write-Host "App visible input clicked; accessible keyboard focus=$focusProven"
-Set-Clipboard -Value $env:AGY_TEST_PROMPT;[System.Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 350;Start-Sleep -Milliseconds 600;Capture 'prompt-entered'
+Paste-Fixture $h $env:AGY_TEST_PROMPT
+Capture 'prompt-entered'
 if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){
  Assert-VisibleTarget $h 'app-submit'
  # The placeholder element disappears as soon as a character is entered.

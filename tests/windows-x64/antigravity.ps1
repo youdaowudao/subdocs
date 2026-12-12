@@ -75,19 +75,35 @@ try {
     $inputFile=Join-Path $env:RUNNER_TEMP 'fake-key.txt'
     'short' | Set-Content -Encoding ascii $inputFile
     $evidence="$env:RUNNER_TEMP/agy-evidence"
-    $p=Start-Process -FilePath $exe -ArgumentList '--antigravity','connect' -RedirectStandardInput $inputFile -RedirectStandardOutput "$evidence/exact-command.txt" -RedirectStandardError "$evidence/exact-command-error.txt" -PassThru
-    if (-not $p.WaitForExit(60000)) {Stop-Process -Id $p.Id;throw 'Candidate did not finish'}
-    if ($p.ExitCode -ne 1) {throw 'Candidate did not reject incomplete input'}
+    # A redirected GUI process can exit before Windows PowerShell acquires
+    # its handle. Keep the handle from creation and record the actual exit.
+    function Invoke-GatewayCheck([string]$action, [string]$label, [int[]]$expected) {
+        $check = @'
+import pathlib, subprocess, sys
+program, action, source, prefix = sys.argv[1:]
+data = pathlib.Path(source).read_bytes() if action == 'connect' else b''
+result = subprocess.run([program, '--antigravity', action], input=data, capture_output=True, timeout=60)
+pathlib.Path(prefix+'.txt').write_bytes(result.stdout)
+pathlib.Path(prefix+'-error.txt').write_bytes(result.stderr)
+pathlib.Path(prefix+'-exit.txt').write_text(str(result.returncode))
+'@
+        python -c $check $exe $action $inputFile "$evidence/$label"
+        Check-Exit "Run $label"
+        $code = [int](Get-Content -Raw "$evidence/$label-exit.txt")
+        if ($code -notin $expected) {throw "Unexpected $label exit code $code"}
+    }
+    Invoke-GatewayCheck connect exact-command @(1)
+    if (![IO.File]::ReadAllText("$evidence/exact-command.txt").Contains('配置没有改动')) {throw 'Missing short input warning'}
     $after=@($names | ForEach-Object {[Environment]::GetEnvironmentVariable($_,'User')}) | ConvertTo-Json
     if ($after -ne $before -or (Test-Path "$env:APPDATA/UseGoodAI/Antigravity/connection.json")) {throw 'Rejected key changed user configuration'}
     $env:HTTPS_PROXY='http://127.0.0.1:1'
     $env:NO_PROXY='localhost,127.0.0.1'
     'candidate-offline-test-key' | Set-Content -Encoding ascii $inputFile
-    $p=Start-Process -FilePath $exe -ArgumentList '--antigravity','connect' -RedirectStandardInput $inputFile -RedirectStandardOutput "$evidence/offline-command.txt" -PassThru -Wait
-    if ($p.ExitCode -ne 3 -or [Environment]::GetEnvironmentVariable($names[1],'User') -cne 'candidate-offline-test-key' -or [Environment]::GetEnvironmentVariable($names[0],'User') -ne 'https://api.usegoodai.com' -or [Environment]::GetEnvironmentVariable($names[3],'User')) {throw 'Candidate did not persist the offline gateway'}
-    $p=Start-Process -FilePath $exe -ArgumentList '--antigravity','restore' -RedirectStandardOutput "$evidence/offline-restored.txt" -PassThru -Wait
+    Invoke-GatewayCheck connect offline-command @(3)
+    if ([Environment]::GetEnvironmentVariable($names[1],'User') -cne 'candidate-offline-test-key' -or [Environment]::GetEnvironmentVariable($names[0],'User') -ne 'https://api.usegoodai.com' -or [Environment]::GetEnvironmentVariable($names[3],'User')) {throw 'Candidate did not persist the offline gateway'}
+    Invoke-GatewayCheck restore offline-restored @(0,3)
     $after=@($names | ForEach-Object {[Environment]::GetEnvironmentVariable($_,'User')}) | ConvertTo-Json
-    if ($p.ExitCode -notin @(0,3) -or $after -ne $before) {throw 'Offline gateway was not restored'}
+    if ($after -ne $before) {throw 'Offline gateway was not restored'}
 } finally {
     Save-Evidence 'agy-evidence'
     Save-Evidence 'candidate' @('*.exe','使用说明.txt')

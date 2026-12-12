@@ -18,6 +18,8 @@ assert os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('RUNNER_ENV
 win = os.name == 'nt'
 assert win or sys.platform == 'darwin'
 repo = Path(__file__).resolve().parents[1]
+if win:
+    checkpoint = runpy.run_path(str(repo/'tests/windows-x64/checkpoint.py'))['checkpoint']
 driver = runpy.run_path(str(repo / 'tests/video-media-desktop-v0109.py'))
 support, run, evaluate, cdp = (driver[k] for k in ('support', 'run', 'evaluate', 'cdp'))
 tools = repo / 'usegoodai-codex-installer/quick-connect/tools'
@@ -40,6 +42,8 @@ def record(stage, **values):
         state.pop('last', None)
     state.update(stage=stage, **values)
     (report / 'report.json').write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+    if win:
+        checkpoint('Codex desktop '+stage, report)
     print(stage, flush=True)
 
 
@@ -137,7 +141,7 @@ def mac_input(name, action=()):
     # actual mouse/key input or the report cannot be marked successful.
     def act():
         result=subprocess.run([str(work/'check-window'),str(exe),str(report/(name+'.png')),
-            r'[\p{L}\d]',*action],text=True,capture_output=True,timeout=18)
+            r'[\p{L}\d]',*action],text=True,capture_output=True,timeout=40)
         (report/(name+'.txt')).write_text(result.stdout+result.stderr)
         if result.returncode and ('wrongApp' in result.stdout or 'covered' in result.stdout):
             dismiss_python_prompt()

@@ -51,7 +51,12 @@ function Step([string]$Text) {
   "$(Get-Date -Format o) $Text" | Add-Content -Encoding UTF8 -LiteralPath (Join-Path (Split-Path -Parent $Report) 'steps.txt')
   if ($env:X64_REPORT) { $Text | Set-Content -Encoding UTF8 "$env:X64_REPORT/stage.txt" }
 }
-function Problem([string]$Text) { Write-Host "!! $Text"; $script:results.problems += $Text }
+function Problem([string]$Text) {
+  Write-Host "!! $Text"
+  $script:results.problems += $Text
+  # Keep other scenarios observable but never let a later stall erase this failure.
+  if ($env:X64_REPORT) { $Text | Add-Content "$env:X64_REPORT/failure.txt" -Encoding UTF8 }
+}
 
 function Helper-Processes {
   @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
@@ -141,8 +146,23 @@ function Dismiss-WebViewError {
     Click-Visible $ok $h;Start-Sleep -Seconds 1
   }
 }
+function Confirm-Front([IntPtr]$Target) {
+  $r = New-Object DesktopReadyNative+Rect
+  if (![DesktopReadyNative]::GetWindowRect($Target, [ref]$r)) {throw 'Missing target window'}
+  $p = New-Object DesktopReadyNative+Point([int](($r.Left+$r.Right)/2),[int](($r.Top+$r.Bottom)/2))
+  if ((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $Target -or
+      (Owner-Root ([DesktopReadyNative]::WindowFromPoint($p))) -ne $Target) {
+    throw 'Startup target became obscured while reading the screen or before input'
+  }
+}
 function Save-Screen([string]$Name,[IntPtr]$Target=[IntPtr]::Zero) {
-  if($Target -ne [IntPtr]::Zero){if($Name -eq '4-no-webview-candidate'){Assert-VisibleTarget $Target $Name {Dismiss-WebViewError}}else{Assert-VisibleTarget $Target $Name}; Start-Sleep -Milliseconds 450}
+  if ($Target -ne [IntPtr]::Zero) {
+    Start-Sleep -Milliseconds 450
+    if ($Name -like '2-damaged-candidate*' -or $Name -eq '4-no-webview-candidate') {
+      Assert-VisibleTarget $Target $Name {Dismiss-WebViewError}
+    } else { Assert-VisibleTarget $Target $Name }
+    Confirm-Front $Target
+  }
   try {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -151,6 +171,7 @@ function Save-Screen([string]$Name,[IntPtr]$Target=[IntPtr]::Zero) {
     $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
     $bitmap.Save((Join-Path $Shots "$Name.png"))
     $graphics.Dispose(); $bitmap.Dispose()
+    if ($Target -ne [IntPtr]::Zero) { Confirm-Front $Target }
   } catch { if($Target -ne [IntPtr]::Zero){throw};Write-Host "截图失败：$($_.Exception.Message)" }
 }
 
@@ -249,7 +270,7 @@ try {
   foreach ($item in @(@{ Name = 'live'; Exe = $LiveExe }, @{ Name = 'candidate'; Exe = $NewExe })) {
     Reset-Data
     $since = Get-Date
-    Step "启动 $($item.Name)"
+    Step "场景 1 启动 $($item.Name)"
     Start-Process -FilePath $item.Exe | Out-Null
     $main = Wait-Main 90
     if($main){$visible=Wait-ReadyRecord $item.Exe;Save-Screen "1-defender-$($item.Name)" $visible.Hwnd}else{Save-Screen "1-defender-$($item.Name)"}
@@ -317,7 +338,7 @@ try {
   $scenario = [ordered]@{}
   foreach ($item in @(@{ Name = 'live'; Exe = $LiveExe }, @{ Name = 'candidate'; Exe = $NewExe })) {
     Reset-Data
-    Step "启动 $($item.Name)"
+    Step "场景 3 启动 $($item.Name)"
     Start-Process -FilePath $item.Exe | Out-Null
     $main = Wait-Main 90
     if (-not $main) { Problem "$($item.Name)：不响应场景第一次没有打开"; continue }
@@ -389,12 +410,15 @@ try {
         Check-Prompt $h 1 '4-fallback-idle'
         $entry.fallback_visible=$true
         # Neither input can pass the installer's local syntax validation.
+        Confirm-Front $h
         [DesktopReadyNative]::PressKey(13)
         Start-Sleep -Seconds 1
         Check-Prompt $h 2 '4-fallback-empty'
+        Confirm-Front $h
         [DesktopReadyNative]::TypeDigits('72618539')
         Start-Sleep -Milliseconds 500
         Assert-VisibleTarget $h '4-fallback-typed'
+        Confirm-Front $h
         [DesktopReadyNative]::PressKey(13)
         Start-Sleep -Seconds 2
         Check-Prompt $h 3 '4-fallback-invalid'

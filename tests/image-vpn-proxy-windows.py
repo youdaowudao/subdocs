@@ -119,7 +119,7 @@ def simulate_vpn(report):
     curl = shutil.which('curl.exe') or 'curl.exe'
     direct = subprocess.run([curl, '-sS', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '20',
                              f'https://{mac.API_HOST}/v1/models'], capture_output=True, text=True)
-    info['direct_connection'] = {'result': (direct.stdout + direct.stderr).strip(), 'seconds': round(time.time() - started, 1)}
+    info['direct_connection'] = {'exit': direct.returncode, 'result': (direct.stdout + direct.stderr).strip(), 'seconds': round(time.time() - started, 1)}
     report['vpn_simulation'] = info
     print(json.dumps(info, ensure_ascii=False, indent=2), flush=True)
     return proxy_server
@@ -130,6 +130,20 @@ def doctor_outside_codex(tool, desktop):
     result = subprocess.run([str(tool), 'doctor', '--output-dir', str(desktop)], capture_output=True, text=True,
                             encoding='utf-8', errors='replace', timeout=180)
     return dict(mac.summarize(mac.parse_doctor(result.stdout)), seconds=round(time.time() - started, 1))
+
+
+def validate_x64_report(report):
+    # The two frozen 0.10.x releases both support the system proxy.
+    # Preserve standalone diagnostics for older, intentionally broken builds.
+    vpn = report['vpn_simulation']
+    if (vpn['resolved_after'] != mac.BLACKHOLE or vpn['direct_connection']['exit'] == 0
+            or not vpn['system_proxy_client']['result'].startswith('HTTP ')
+            or 'CONNECT ' + mac.API_HOST not in report['proxy_log']):
+        raise RuntimeError('Missing system proxy or direct-connection negative control')
+    scenarios = report['scenarios']
+    if len(scenarios) != 2 or not all(row.get('tool_ran') and row.get('network_reached')
+                                     and row.get('codex_exit') == 0 for row in scenarios):
+        raise RuntimeError('Both official Codex launches must run the tool and reach the gateway')
 
 
 def main():
@@ -206,6 +220,8 @@ def main():
     for item in results:
         lines.append(f"- {item['scenario']}：工具运行 `{item.get('tool_ran')}`，能写桌面 `{item.get('desktop_writable')}`，"
                      f"联网 `{item.get('network_reached')}`，用时 {item.get('seconds')} 秒，诊断说 `{item.get('network_detail', '')[:200]}`")
+    if os.environ.get('X64_SUITE') == 'media':
+        validate_x64_report(report)
     summary = '\n'.join(lines) + '\n'
     print(summary)
     if os.environ.get('GITHUB_STEP_SUMMARY'):

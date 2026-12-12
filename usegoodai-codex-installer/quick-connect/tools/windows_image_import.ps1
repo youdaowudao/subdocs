@@ -4,6 +4,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $exePath = (Resolve-Path -LiteralPath $Exe).Path
 $work = Join-Path $env:RUNNER_TEMP 'image-import-window'
 $originalProfile = $env:USERPROFILE
+$originalLocal = $env:LOCALAPPDATA
 $profilePath = Join-Path $work '隔离 Codex'
 $homePath = Join-Path $profilePath '.codex'
 New-Item -ItemType Directory -Force $homePath | Out-Null
@@ -30,6 +31,9 @@ function Wait-For([scriptblock]$Condition, [string]$Description, [int]$Seconds =
     if (& $Condition) { return }
     Start-Sleep -Milliseconds 150
   }
+  Capture 'import-timeout'
+  $active = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exePath })
+  Write-Host "Fixture processes=$($active.Count) gatewayExited=$($gateway.HasExited) imageWritten=$(Test-Path -LiteralPath $keyPath) requests=$(Import-Count)"
   throw "测试超时：$Description"
 }
 
@@ -71,10 +75,13 @@ function Verify-Result([int]$Count, [string]$Case) {
 
 try {
   $env:USERPROFILE = $profilePath
+  # Use a fresh WebView profile after the previous upgrade and restart tests.
+  $env:LOCALAPPDATA = Join-Path $work 'AppData'
+  $null = New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA
   $env:CODEX_HOME = $homePath
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
   $mock = Join-Path $PSScriptRoot 'windows_image_import_mock.py'
-  $gateway = Start-Process -FilePath 'python' -ArgumentList @("`"$mock`"", "`"$work`"") -PassThru
+  $gateway = Start-Process -FilePath 'python' -ArgumentList @("`"$mock`"", "`"$work`"") -PassThru -WindowStyle Hidden
   Wait-For { Test-Path -LiteralPath (Join-Path $work 'ready') } '模拟服务启动'
   Start-Process -FilePath $exePath -ArgumentList $link
   Verify-Result 1 '从画图链接冷启动'
@@ -123,6 +130,7 @@ try {
   Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exePath } |
     Stop-Process -Force -ErrorAction SilentlyContinue
   $env:USERPROFILE = $originalProfile
+  $env:LOCALAPPDATA = $originalLocal
   $env:CODEX_HOME = $originalHome
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $originalArguments
 }
