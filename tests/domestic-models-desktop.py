@@ -1,0 +1,233 @@
+"""Run only on a fresh hosted runner. Exercise the shipped import and the real desktop picker."""
+import base64
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import runpy
+import shutil
+import sys
+import time
+import tomllib
+import uuid
+import zipfile
+
+assert os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+win = os.name == 'nt'
+assert win or sys.platform == 'darwin'
+repo = Path(__file__).resolve().parents[1]
+driver = runpy.run_path(str(repo / 'tests/video-media-desktop-v0109.py'))
+support, run, evaluate, cdp = (driver[k] for k in ('support', 'run', 'evaluate', 'cdp'))
+tools = repo / 'usegoodai-codex-installer/quick-connect/tools'
+temp = Path(os.environ['RUNNER_TEMP'])
+report, work = temp / 'domestic-desktop', temp / 'domestic-work'
+report.mkdir(exist_ok=True)
+work.mkdir()
+home = Path.home() / '.codex'
+assert not any((home / name).exists() for name in ('auth.json', 'config.toml', 'sessions'))
+home.mkdir(exist_ok=True)
+bundle = repo / 'docs/public/download/usegoodai-tools.zip'
+target = 'gpt-6.3-astra'
+marker = 'Astra-' + uuid.uuid4().hex[:10]
+state = dict(sha=os.environ['GITHUB_SHA'], system=platform.platform(), cpu=platform.machine(),
+             bundle=support['digest'](bundle), requests=[], marker=marker)
+
+
+def record(stage, **values):
+    state.update(stage=stage, **values)
+    (report / 'report.json').write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+    print(stage, flush=True)
+
+
+def wait(check, timeout=40):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            value = check()
+            if value:
+                return value
+        except (OSError, IndexError, ValueError, StopIteration) as exc:
+            state['last'] = str(exc)[:180]
+        time.sleep(1)
+    raise TimeoutError(state['stage'])
+
+
+def native(mode, name, point=None):
+    args = ['powershell', '-NoProfile', '-File', str(repo / 'tests/windows-codex-input.ps1'),
+            '-Evidence', str(report), '-ExpectedExecutable', str(exe), '-Name', name, '-Mode', mode]
+    if point:
+        width, height = evaluate('JSON.stringify([innerWidth,innerHeight])')
+        args.extend(['-X', str(point['x']/width), '-Y', str(point['y']/height)])
+    if mode == 'text':
+        args.extend(['-TextFile', str(work / 'prompt.txt')])
+    run(args)
+
+
+def capture(name):
+    if win:
+        native('capture', name)
+    else:
+        image = cdp(('Page.captureScreenshot', {'format': 'png'}))[0]
+        (report / (name + '.png')).write_bytes(base64.b64decode(image['data']))
+
+
+def click(point, name):
+    if win:
+        native('click', name, point)
+    else:
+        cdp(*[('Input.dispatchMouseEvent', dict(type=t, x=point['x'], y=point['y'], button='left', clickCount=1))
+              for t in ('mousePressed', 'mouseReleased')])
+    time.sleep(1)
+
+
+def find(pattern, selector='button'):
+    rows = evaluate('''JSON.stringify([...document.querySelectorAll(%s)].filter(e=>{
+        const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        return !e.disabled && r.width && r.height && hit && e.contains(hit)
+    }).map(e=>{const r=e.getBoundingClientRect();return {text:(e.innerText||e.getAttribute("aria-label")||"").trim(),
+        x:r.left+r.width/2,y:r.top+r.height/2,area:r.width*r.height}}))''' % json.dumps(selector))
+    return min((r for r in rows if re.search(pattern, r['text'], re.I)), key=lambda r:r['area'], default=None)
+
+
+class Model(support['StandInModel']):
+    def next_item(self, request):
+        if request.get('model') != target or marker not in json.dumps(request.get('input')):
+            return None
+        state['requests'].append(request['model'])
+        item = super().next_item(request)
+        if item is not None:
+            return item
+        return {'type': 'message', 'role': 'assistant',
+                'content': [{'type': 'output_text', 'text': '已完成 ' + marker}]}
+
+
+def install_and_import():
+    if win:
+        backend, launch, executable = driver['windows_app'](work, report)
+        with zipfile.ZipFile(bundle) as archive:
+            program = Path(archive.extract('Windows-x64/1.UseGoodAI中转快速接入助手.exe', work))
+        assert program.read_bytes() == (bundle.parent/'usegoodai-quick-connect-windows-x64.exe').read_bytes()
+        run(['powershell', '-NoProfile', '-File', str(tools/'windows_models_import.ps1'), '-Exe', str(program)], timeout=300)
+        # Keep the original absolute model_catalog_json written by the GUI fixture.
+        cfg = temp/'models-import-window/用户 目录/config.toml'
+        shutil.copyfile(cfg, home/'config.toml')
+        state['entry'] = 'Windows EXE'
+        return backend, launch, executable
+
+    backend = support['download_official_backend'](work, state)
+    app = next((work/'app').glob('*.app'))
+    dest = Path.home()/'Applications'/app.name
+    dest.parent.mkdir(exist_ok=True)
+    assert not dest.exists()
+    backend = dest / backend.relative_to(app)
+    shutil.move(app, dest)
+    run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(dest)])
+    run(['/usr/bin/ditto', '-x', '-k', str(bundle), str(work/'tools')])
+    tool = work/'tools/Mac-Apple芯片/3.Codex国产模型导入.app'
+    run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(tool)])
+    (home/'config.toml').write_text('model = "gpt-6.1-sol"\n')
+    run(['/usr/bin/open', '-n', str(tool)])
+    time.sleep(15)
+    run(['/usr/sbin/screencapture', '-x', str(report/'import.png')])
+    state['entry'] = 'Mac App (no quarantine)'
+    if not (home/'usegoodai-models.managed.json').exists():
+        state['entry'] = 'Terminal runner fallback; App launch unverified'
+        run(['/bin/bash', str(tool/'Contents/Resources/run.command')], input='\n')
+    def launch():
+        run(['/usr/bin/open', '-n', '-a', str(dest), '--args', '--remote-debugging-address=127.0.0.1',
+             '--remote-debugging-port=9333', '--remote-allow-origins=http://127.0.0.1:9333'])
+    return backend, launch, dest
+
+
+def main():
+    global exe
+    record('install_and_import')
+    backend, launch, exe = install_and_import()
+    cfg = home / 'config.toml'
+    original = cfg.read_text(encoding='utf-8-sig')
+    config = tomllib.loads(original)
+    catalog = Path(config['model_catalog_json'])
+    rows = json.loads(catalog.read_text(encoding='utf-8-sig'))['models']
+    managed = json.loads(catalog.with_name('usegoodai-models.managed.json').read_text(encoding='utf-8-sig'))
+    assert len(managed) == 10 and config['model'] == 'gpt-6.1-sol'
+    assert all(sum(m['slug'] == key for m in rows) == 1 for key in [*managed, target])
+    assert 'persistent' in config['desktop']['enabled-reasoning-efforts']
+    record('import_verified', backend=run([str(backend), '--version']).strip(), managed=managed)
+    model = Model()
+    filename = marker + '.txt'
+    cmd = (f'Set-Content -Encoding ascii {filename} {marker}; (Get-Item {filename}).FullName' if win else
+           f'echo {marker} > {filename} && pwd')
+    model.reset(cmd, 'code')
+    server = support['serve'](model)
+    cfg.write_text('model_provider="fixture"\ncheck_for_update_on_startup=false\n' + original +
+                   '\n[model_providers.fixture]\nname="Fixture"\nwire_api="responses"\nrequires_openai_auth=false\n'
+                   f'base_url="http://127.0.0.1:{server.server_port}/v1"\n', encoding='utf-8')
+    run([str(backend), 'login', '--with-api-key'], input='sk-desktop-fixture-only\n')
+    launch()
+    record('onboarding')
+    intro = (repo/'tests/chinese-onboarding.js').read_text(encoding='utf-8').replace(
+        'What kind of work|', 'What kind of work|Which best describes your work|')
+    if win:
+        intro = intro.replace('let action = null;', 'let action = null, target = null;')
+        intro = re.sub(r'\b(go|skip|input|label|next)\.click\(\)', r'target=\1', intro)
+        intro = intro.replace('text: text.slice(0, 3500), action,', '''text: text.slice(0, 3500), action,
+            point:target?(()=>{const r=(target.labels?.[0]||target).getBoundingClientRect();
+            return r.width&&r.height?{x:r.left+r.width/2,y:r.top+r.height/2}:null})():null,''')
+    def ready():
+        page = evaluate(intro)
+        if win and page.get('point') and not page['done']:
+            click(page['point'], 'onboard-' + str(time.time_ns()))
+        return page['done']
+    wait(ready, 240)
+    record('main_window')
+    capture('main')
+    click(wait(lambda:find(r'6\.1.*sol')), 'picker')
+    items = 'button,[role=option],[role=menuitem],[role=menuitemradio],[role=button],span'
+    astra = r'^.{0,10}6\.3.*astra'
+    if not find(astra, items):
+        click(wait(lambda:find(r'^(?:gpt[- ])?6\.1[- ]sol\s*[›>]?$', items)), 'submenu')
+    record('picker_open')
+    option = wait(lambda:find(astra, items))
+    capture('choices')
+    click(option, 'astra')
+    selected = wait(lambda:find(astra))
+    record('astra_selected', selected=selected['text'])
+    capture('selected')
+    prompt = '测试 ' + marker
+    click(wait(lambda:find('', '[role=textbox][contenteditable=true],textarea')), 'composer')
+    if win:
+        (work/'prompt.txt').write_text(prompt, encoding='utf-8')
+        native('text', 'prompt')
+    else:
+        cdp(('Input.insertText', {'text': prompt}))
+    send = 'button[aria-label="Send"],button[aria-label="发送"]'
+    click(wait(lambda:find('', send)), 'send')
+    record('task_submitted')
+    def complete():
+        if not model.outputs or '已完成 ' + marker not in driver['snapshot']()['text']:
+            return False
+        # Read only the unique file created by this task, using the command's own output.
+        for row in driver['results'](model.outputs[-1]):
+            if row.get('exit_code') == 0 and row.get('output'):
+                path = Path(row['output'].strip())
+                if not win:
+                    path /= filename
+                if path.is_absolute() and path.name == filename and path.read_text().strip() == marker:
+                    return path
+    result = wait(complete, 240)
+    capture('complete')
+    record('passed', result=str(result), tools=model.tools_seen, synthetic_only=True)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as exc:
+        try:
+            state['window'] = driver['snapshot']()['text'][:1500]
+            capture('failure')
+        except Exception:
+            pass
+        record('failed', step=state['stage'], reason=str(exc)[:450])
+        raise
