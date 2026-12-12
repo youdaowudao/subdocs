@@ -46,7 +46,11 @@ public static class StartNative {
 }
 "@
 
-function Step([string]$Text) { Write-Host ""; Write-Host "== $Text" }
+function Step([string]$Text) {
+  Write-Host "== $Text"
+  "$(Get-Date -Format o) $Text" | Add-Content -Encoding UTF8 -LiteralPath (Join-Path (Split-Path -Parent $Report) 'steps.txt')
+  if ($env:X64_REPORT) { $Text | Set-Content -Encoding UTF8 "$env:X64_REPORT/stage.txt" }
+}
 function Problem([string]$Text) { Write-Host "!! $Text"; $script:results.problems += $Text }
 
 function Helper-Processes {
@@ -171,7 +175,7 @@ function Check-Prompt([IntPtr]$Window, [int]$Count, [string]$Label) {
   $bad = [regex]::Matches($text,'APIKey格式错误').Count
   $typed = $text.Contains('72618539')
   Save-Screen $Label $Window
-  Write-Host "$Label prompts=$prompts empty=$empty invalid=$bad typed=$typed"
+  Step "$Label prompts=$prompts empty=$empty invalid=$bad typed=$typed"
   if (!$text.Contains('欢迎使用UseGoodAI') -or $prompts -ne $Count -or
       $empty -ne [int]($Count -ge 2) -or $bad -ne [int]($Count -ge 3) -or
       ($Count -ge 3 -and !$typed)) {
@@ -206,10 +210,11 @@ function Mark-Downloaded([string]$Path) {
 
 try {
   Step "准备：线上版（浏览器下载的文件名）与候选版，都带下载标记"
-  Invoke-WebRequest -Uri $LiveUrl -OutFile $LiveExe -UseBasicParsing
+  Invoke-WebRequest -Uri $LiveUrl -OutFile $LiveExe -UseBasicParsing -TimeoutSec 120
   Copy-Item -LiteralPath $Candidate -Destination $NewExe -Force
   Mark-Downloaded $LiveExe
   Mark-Downloaded $NewExe
+  $results.candidate_sha256 = (Get-FileHash $NewExe).Hash
   $results.live_version = (Get-Item -LiteralPath $LiveExe).VersionInfo.ProductVersion
   $results.candidate_version = (Get-Item -LiteralPath $NewExe).VersionInfo.ProductVersion
   Write-Host "线上版 $($results.live_version)，候选版 $($results.candidate_version)"
@@ -244,6 +249,7 @@ try {
   foreach ($item in @(@{ Name = 'live'; Exe = $LiveExe }, @{ Name = 'candidate'; Exe = $NewExe })) {
     Reset-Data
     $since = Get-Date
+    Step "启动 $($item.Name)"
     Start-Process -FilePath $item.Exe | Out-Null
     $main = Wait-Main 90
     if($main){$visible=Wait-ReadyRecord $item.Exe;Save-Screen "1-defender-$($item.Name)" $visible.Hwnd}else{Save-Screen "1-defender-$($item.Name)"}
@@ -311,6 +317,7 @@ try {
   $scenario = [ordered]@{}
   foreach ($item in @(@{ Name = 'live'; Exe = $LiveExe }, @{ Name = 'candidate'; Exe = $NewExe })) {
     Reset-Data
+    Step "启动 $($item.Name)"
     Start-Process -FilePath $item.Exe | Out-Null
     $main = Wait-Main 90
     if (-not $main) { Problem "$($item.Name)：不响应场景第一次没有打开"; continue }
@@ -337,6 +344,7 @@ try {
     Reset-Data
     New-Item -ItemType Directory -Force -Path (Join-Path $Data "logs") | Out-Null
     & icacls $Data /deny "$($env:USERNAME):(AD)" | Out-Null
+    Step "受限目录启动 $($item.Name)"
     $process = Start-Process -FilePath $item.Exe -PassThru
     $dialog = Wait-Dialog 200
     $main = $null
@@ -357,6 +365,7 @@ try {
       if($okHandle -eq [IntPtr]::Zero){throw 'Fallback dialog has no OK control'}
       $ok=[System.Windows.Automation.AutomationElement]::FromHandle($okHandle)
       $originalConfig = (Config-State) -join ','
+      Step "打开备用命令窗口"
       Click-Visible $ok $dialog.Hwnd
       Start-Sleep -Seconds 8
       $fallback = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $before -notcontains $_.ProcessId -and $_.CommandLine -like '*install/codex.ps1*' })

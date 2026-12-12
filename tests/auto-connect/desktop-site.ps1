@@ -1,6 +1,7 @@
 ﻿param([string]$Exe,[ValidateSet('codex','image')][string]$App,[string]$Label,[string]$EvidenceDir)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/../../usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1" -Evidence $EvidenceDir -Library
+$buttonText=if ($App -eq 'codex') {'一键导入 Codex'} else {'一键导入生图工具'}
 $sent=$false
 $confirmed=$false
 $switched=$false
@@ -67,8 +68,8 @@ try {
     $titles=@($items|ForEach-Object {([string]$_.Current.Name).Trim()})
     $buttons=@($items|Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled})
     if (!$sent) {
-      if ($titles -notcontains 'Test import keys') {continue}
-      $target=@($buttons|Where-Object {([string]$_.Current.Name).Trim() -eq "Import $App"})
+      if ($titles -notcontains 'API 密钥') {continue}
+      $target=@($buttons|Where-Object {([string]$_.Current.Name).Trim() -ceq $buttonText})
       if ($target.Count -ne 1) {continue}
       if ($probeCover) {
         Test-ObscuredButton $target[0] $handle

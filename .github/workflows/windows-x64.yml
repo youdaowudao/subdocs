@@ -42,6 +42,7 @@ jobs:
           PREVIEW_ORIGIN: ${{ inputs.preview }}
         run: |
           set -eu
+          python3 -B tests/windows-x64/test_progress.py
           python3 usegoodai-codex-installer/quick-connect/tools/windows10_chinese_vm.py \
             --version ${{ matrix.version }} --suite "$SUITE" --variant "$VARIANT"
       - uses: actions/upload-artifact@v5

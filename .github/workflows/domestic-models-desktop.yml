@@ -5,6 +5,7 @@ on:
     branches: [actions-test, actions-test-2]
     paths:
       - tests/windows-x64/domestic.ps1
+      - usegoodai-codex-installer/quick-connect/tools/windows_models_import.ps1
       - tests/domestic-models-desktop.py
       - tests/auto-connect/mac-window.swift
       - tests/auto-connect/mac-security.swift

@@ -57,9 +57,14 @@ def prepare(oem, shared, suite, variant):
     paths = ['tests', 'usegoodai-codex-installer/quick-connect', 'usegoodai-codex-installer/install',
              'docs/public/install', 'docs/public/download/'+exe, 'docs/public/download/previous/'+exe,
              'docs/public/download/'+str(Path(exe).with_suffix('.json')), 'docs/quick-start.md', 'docs/restore-codex-config.md']
+    if suite == 'chinese-cases':
+        core = 'usegoodai-codex-installer/codex-zh/windows/Enable-CodexI18nCurrentCache.ps1'
+        paths.append(core)
     if suite == 'domestic':
         paths.append('docs/public/download/usegoodai-tools.zip')
     tracked = subprocess.check_output(['git','ls-files','-z','--',*paths], cwd=REPO).decode().split('\0')
+    if suite == 'chinese-cases' and core not in tracked:
+        raise ValueError('Missing localization script in the Windows payload')
     with zipfile.ZipFile(shared / 'repo.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as dest:
         for name in filter(None, tracked):
             if (REPO / name).is_symlink():

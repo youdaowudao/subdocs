@@ -80,14 +80,22 @@ try {
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
   $launched = Start-Process -FilePath $exePath -PassThru
   $deadline = (Get-Date).AddSeconds(90)
+  # The launcher can briefly own a console before the WebView is ready.
+  # Resolve the interactive window again before taking any action.
+  $window = $null
   do {
     Start-Sleep -Milliseconds 250
     $process = Get-Process -ErrorAction SilentlyContinue |
-      Where-Object { $_.Path -ieq $exePath -and $_.MainWindowHandle -ne [IntPtr]::Zero } |
-      Select-Object -First 1
-  } until ($process -or (Get-Date) -gt $deadline)
-  if (-not $process) { throw '助手窗口没有启动' }
-  $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+      Where-Object { $_.Path -ieq $exePath -and $_.MainWindowHandle -ne [IntPtr]::Zero -and
+          $_.MainWindowTitle -ceq 'UseGoodAI中转快速接入助手' } | Select-Object -First 1
+    if ($process) {
+      try {
+        $candidate = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+        if ($candidate.Current.ClassName -eq 'wailsWindow') { $window = $candidate }
+      } catch [System.Windows.Automation.ElementNotAvailableException] { continue }
+    }
+  } until ($window -or (Get-Date) -gt $deadline)
+  if (!$window) { Capture 'models-start-failed'; throw '助手窗口没有启动' }
   Dismiss-QuickPicker $process.MainWindowHandle 'models'
   Click-Text '国产模型' '返回 Codex 接入'
   Click-Text '导入国产模型' '确认导入（会关闭 Codex）'

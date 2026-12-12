@@ -96,7 +96,13 @@ class SyntheticSite(BaseHTTPRequestHandler):
         if path in ('/website.mjs','/fixture.mjs') and MODE == 'batch':
             return self.send(200, (HERE/path[1:]).read_bytes(), 'text/javascript; charset=utf-8')
         if MODE == 'legacy' and path in ('/keys','/auto-connect.json'):
-            return self.send(200, (HERE/'desktop-keys.html').read_bytes(), 'text/html; charset=utf-8')
+            # Match the guest locale. Edge can cover the button with a
+            # translation prompt on the English Safari fixture.
+            page = (HERE/'desktop-keys.html').read_text(encoding='utf-8')
+            if WIN:
+                page = (page.replace('lang="en"', 'lang="zh-CN"').replace('Test import keys', 'API 密钥')
+                        .replace('Import Codex', '一键导入 Codex').replace('Import Image', '一键导入生图工具'))
+            return self.send(200, page.encode(), 'text/html; charset=utf-8')
         if path in ('/clicked/codex','/clicked/image'):
             return self.send(200,{})
         return self.send(404, {})

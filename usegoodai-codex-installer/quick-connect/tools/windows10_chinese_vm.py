@@ -73,19 +73,92 @@ def main():
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / name, target)
     shutil.copyfile(REPO / 'docs/public/download/usegoodai-quick-connect-windows-x64.exe', oem / 'candidate.exe')
+    run_with_retry(root, version, extra)
+
+
+IDLE_SECONDS = 600
+
+
+class NoProgress(TimeoutError):
+    pass
+
+
+class Progress:
+    """Use actual milestones. Repeated log text or new screenshots do not count."""
+    def __init__(self):
+        self.seen = set()
+        self.last = time.monotonic()
+        self.step = 'Starting the guest'
+
+    def observe(self, report, storage):
+        milestones = []
+        if not (report/'environment.json').is_file():
+            # Windows setup can take longer than ten minutes. During this
+            # phase only, measure new disk allocation in 256 MiB increments.
+            blocks = sum(path.stat().st_blocks for path in storage.iterdir() if path.is_file())
+            if blocks >= 524288:
+                milestones.append(f'Windows installation: {blocks // 524288 * 256} MiB written')
+        else:
+            milestones.append('Interactive Windows session')
+        if (report/'desktop-readiness').is_dir():
+            milestones.append('Desktop readiness completed')
+        try:
+            stage = (report/'stage.txt').read_text(encoding='utf-8-sig').strip()
+            if stage:
+                milestones.append(stage[-200:])
+        except (OSError, UnicodeError):
+            pass
+        try:
+            cases = json.loads((report/'report.json').read_text(encoding='utf-8-sig')).get('cases', [])
+            if cases:
+                milestones.append(f'{len(cases)} UI cases completed')
+        except (OSError, ValueError):
+            pass
+        now = time.monotonic()
+        if now - self.last >= IDLE_SECONDS:
+            raise NoProgress(f'No progress for {IDLE_SECONDS}s. Last step: {self.step}')
+        for step in milestones:
+            if step not in self.seen:
+                self.seen.add(step)
+                self.last, self.step = now, step
+                print(step, flush=True)
+        return IDLE_SECONDS - (now - self.last)
+
+
+def run_with_retry(root, version, extra):
+    report = root/'shared/report'
+    for attempt in (1, 2):
+        try:
+            run_guest(root, version, extra, attempt)
+            return
+        except NoProgress as error:
+            (report/'timeout.txt').write_text(str(error))
+            if attempt == 2:
+                raise
+            print(f'::warning::{error}. Retrying once with a fresh Windows guest.', flush=True)
+            # The previous VM is gone. Keep its evidence separate, never
+            # reuse the disk, completion.json, screenshots or progress.
+            report.rename(root/'failed-first-attempt')
+            report.mkdir()
+            (root/'failed-first-attempt').rename(report/'failed-first-attempt')
+            run(['sudo', 'python3', '-c', 'import shutil,sys; shutil.rmtree(sys.argv[1])', str(root/'storage')], timeout=60)
+
+
+def run_guest(root, version, extra, attempt):
+    report = root/'shared/report'
+    oem = root/'oem'
     storage = root / 'storage'
     storage.mkdir()
     name = 'usegoodai-chinese-win' + version + '-' + os.environ['GITHUB_RUN_ID']
-    started = time.monotonic()
-    (report / 'host.json').write_text(json.dumps({'image': IMAGE, 'hostArch': platform.machine(), **extra, 'commit': os.environ['GITHUB_SHA'], 'minimumFreeBytes': shutil.disk_usage(root).free}, indent=2))
+    (report / 'host.json').write_text(json.dumps({'attempt': attempt, 'image': IMAGE, 'hostArch': platform.machine(), **extra, 'commit': os.environ['GITHUB_SHA'], 'minimumFreeBytes': shutil.disk_usage(root).free}, indent=2))
     try:
         run(['docker', 'run', '-d', '--name', name, '--device=/dev/kvm', '--device=/dev/net/tun',
              '--cap-add=NET_ADMIN', '-p', '127.0.0.1:8006:8006', '-e', f'VERSION={version}e',
              '-e', 'LANGUAGE=Chinese', '-e', 'USERNAME=UseGoodAITest', '-e', 'RAM_SIZE=4G',
              '-e', 'CPU_CORES=2', '-e', 'DISK_SIZE=64G',
              '-v', f'{storage}:/storage', '-v', f'{oem}:/oem', '-v', f'{root / "shared"}:/shared', IMAGE], timeout=600)
-        last_cases = -1
-        while time.monotonic() - started < 2700:
+        progress = Progress()
+        while True:
             completion = report / 'completion.json'
             if completion.exists():
                 result = json.loads(completion.read_text(encoding='utf-8-sig'))
@@ -101,32 +174,18 @@ def main():
                     raise RuntimeError(f'Windows {version} did not pass: ' + json.dumps(result, ensure_ascii=False))
                 print(f'Windows {version} desktop UI integration passed.', flush=True)
                 return
-            stage = report / 'stage.txt'
-            if stage.is_file():
-                print(stage.read_text(encoding='utf-8-sig').strip()[-200:], flush=True)
-            cases = report / 'report.json'
-            if cases.exists():
-                try:
-                    count = len(json.loads(cases.read_text(encoding='utf-8-sig')).get('cases', []))
-                    if count != last_cases:
-                        print(f'Windows {version} completed UI cases: {count}', flush=True)
-                        last_cases = count
-                except (ValueError, OSError):
-                    pass
-            elapsed = int(time.monotonic() - started)
-            print(f'Waiting for Windows {version} desktop integration: {elapsed}s', flush=True)
-            if elapsed > 1500 and not (report / 'environment.json').exists():
-                raise RuntimeError(f'Windows {version} interactive desktop did not become ready; UI remains unverified.')
-            state = run(['docker', 'inspect', '-f', '{{.State.Running}}', name], check=False).stdout.strip()
+            remaining = progress.observe(report, storage)
+            state = run(['docker', 'inspect', '-f', '{{.State.Running}}', name], timeout=10, check=False).stdout.strip()
             if state != 'true':
                 raise RuntimeError(f'Windows {version} VM stopped before producing a test result.')
-            time.sleep(15)
-        raise RuntimeError(f'Windows {version} UI integration exceeded the bounded test duration.')
+            time.sleep(min(10, remaining))
     finally:
-        logs = run(['docker', 'logs', name], check=False)
-        sanitized = re.sub(r'https?://[^\s]+', '[download URL]', logs.stdout + logs.stderr)
-        (report / 'vm.log').write_text(sanitized)
-        run(['docker', 'stop', '-t', '30', name], timeout=60, check=False)
+        try:
+            logs = run(['docker', 'logs', name], timeout=10, check=False)
+            sanitized = re.sub(r'https?://[^\s]+', '[download URL]', logs.stdout + logs.stderr)
+            (report / 'vm.log').write_text(sanitized)
+        finally:
+            run(['docker', 'rm', '-f', name], timeout=30, check=False)
 
 
 if __name__ == '__main__':
