@@ -52,6 +52,12 @@ function Window-Process([string]$ProgramPath) {
     Select-Object -First 1
 }
 
+function Wait-UpdateExit {
+  Wait-For {
+    -not (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -iin @($launcher, $newExe) })
+  } '更新用例的旧启动器和新版助手均已退出'
+}
+
 function Find-Text($Process, [string]$Name) {
   if (-not $Process) { return }
   $window = [System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
@@ -178,9 +184,17 @@ ThreadingHTTPServer(("127.0.0.1", 19473), Handler).serve_forever()
   $activate = { Select-HelperTaskbar $newHandle 'update' }
   Capture-Update (Window-Process $newExe) 'update-complete' '一键接入' $activate
   (Window-Process $newExe).CloseMainWindow() | Out-Null
-  Wait-For { -not (Window-Process $newExe) } '关闭新版窗口'
-  Start-Process -FilePath $launcher
-  Wait-For { Window-Process $newExe } '再次打开原 EXE 仍进入新版'
+  Wait-UpdateExit
+  # The old launcher waits for the new guard, which exits only after the
+  # window is ready. Killing the guard at first HWND can restart the old
+  # fixture and let it receive the next test's single-instance link.
+  $reopen = Start-Process -FilePath $launcher -PassThru
+  Wait-For { $reopen.HasExited -and (Find-Text (Window-Process $newExe) '一键接入') } '从原 EXE 进入新版并等待页面就绪'
+  if (Window-Process $launcher) { throw '重开后又回到了旧助手' }
+  $reopened = Window-Process $newExe
+  Capture-Update $reopened 'update-reopened' '一键接入' { Select-HelperTaskbar $reopened.MainWindowHandle 'reopened' }
+  $reopened.CloseMainWindow() | Out-Null
+  Wait-UpdateExit
   if ((Get-FileHash -LiteralPath $auth).Hash -ne $authHash) { throw '助手更新改写了 Codex 凭据' }
   @{version=$manifest.version; checked_on_start=$true; cold_link_handled=$true; duplicate_check_disabled=$true; latest_notice=$true; manual_manifest_failure=$true; manual_new_version=$true; update_in_title_row=$true; rejects_corruption=$true; opens_new_version=$true; old_launcher_opens_new_version=$true; codex_auth_preserved=$true; sha256=$manifest.sha256} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'report.json') -Encoding UTF8
