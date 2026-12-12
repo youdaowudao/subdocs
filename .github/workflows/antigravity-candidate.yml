@@ -273,8 +273,14 @@ jobs:
       - name: 最新官方 Linux App / CLI 与正式 Shell 普通入口实测
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y xvfb xdotool openbox imagemagick
+          # All four test utilities come from Ubuntu. An unrelated Microsoft
+          # feed on hosted images has returned HTTP 403 before tests start.
+          sources=()
+          if test -s /etc/apt/sources.list.d/ubuntu.sources; then
+            sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          fi
+          sudo apt-get "${sources[@]}" update -qq
+          sudo apt-get "${sources[@]}" install -y xvfb xdotool openbox imagemagick
           mkdir "$RUNNER_TEMP/native-linux" "$RUNNER_TEMP/linux-native-evidence"
           curl -fL --retry 3 -o "$RUNNER_TEMP/native-linux/app.tar.gz" https://storage.googleapis.com/antigravity-public/antigravity-hub/2.37.0-6712985268387840/linux-x64/Antigravity.tar.gz
           printf '%s  %s\n' a415d936e682172e9309bac93617ff5c885803cc8aef187bb82ce27b1e049ab9 "$RUNNER_TEMP/native-linux/app.tar.gz" | sha256sum -c -

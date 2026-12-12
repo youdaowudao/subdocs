@@ -93,8 +93,9 @@ window.createQuickPicker = function createQuickPicker(api, { mac = false, refres
     download.setAttribute('aria-label', '下载' + (row.app === 'image' || row.app === 'models' ? 'Codex' : name));
     download.hidden = !!available;
     download.onclick = () => api.Download(row.app);
-    if (mac && row.canUpdate && !view.website) {
-      download.hidden = false;
+    if (mac && row.canUpdate) {
+      download.classList.add('quick-update');
+      download.hidden = !!view.website && pending();
       download.textContent = '更新';
       download.setAttribute('aria-label', '更新生图工具');
       download.onclick = async () => {
@@ -103,7 +104,7 @@ window.createQuickPicker = function createQuickPicker(api, { mac = false, refres
         submit.textContent = '正在更新…';
         try {
           const version = await api.UpdateImage();
-          download.hidden = true;
+          download.remove();
           setHint('生图工具已更新到 V' + version + '。');
         } catch (error) {
           setHint(typeof error === 'string' ? error : '生图工具更新失败，请重试。');
@@ -167,6 +168,8 @@ window.createQuickPicker = function createQuickPicker(api, { mac = false, refres
       list.querySelector('[data-app="' + row.app + '"] .quick-state').textContent = '';
     }
     copy.hidden = true;
+    const update = find('.quick-update');
+    if (update) update.hidden = false;
     setHint('');
     void api.CancelWebsite();
   }

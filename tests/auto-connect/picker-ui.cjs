@@ -47,6 +47,10 @@ function bridge({mac, ready}) {
     },
     async Website() {
       window.calls.push('website')
+      if (window.offline) {
+        rows = rows.map(row => row.waiting ? {...row, waiting:false, message:'网络异常，无法获取或创建密钥。'} : row)
+        return {rows: structuredClone(rows), website:'keys'}
+      }
       return {rows: structuredClone(rows), website:'keys', note:'请在网站点「一键导入」，或粘贴密钥。'}
     },
     async Cancel() { window.calls.push('cancel') },
@@ -164,6 +168,26 @@ async function main() {
     assert.equal(await manual.locator('.quick-key').evaluateAll(fields => fields.every(input => !input.value)),true)
     assert.deepEqual(await manual.evaluate(() => calls), [['run',['codex'],['codex']]])
     if (fs.existsSync(asset('mac.html'))) {
+      for (const how of ['offline','edit','uncheck']) {
+        const old = await pageFor(true,['codex','antigravity','models','outdated'])
+        await old.evaluate(mode=>{window.needKeys=true;window.offline=mode==='offline'},how)
+        await old.click('#quick-submit')
+        await old.waitForFunction(()=>window.calls.includes('website') && document.querySelector('#quick-picker').getAttribute('aria-busy')==='false')
+        const update='[aria-label="更新生图工具"]'
+        if (how !== 'offline') {
+          assert.equal(await old.locator(update).isVisible(),false)
+          await old.click(how==='edit'?'[aria-label="填写生图工具密钥"]':'[data-app="image"] input[type=checkbox]')
+        }
+        assert.equal(await old.locator(update).isVisible(),true,'update available after '+how)
+        await front(old,update)
+        await old.click(update)
+        assert.match(await old.innerText('#quick-hint'),/更新到 V0\.10\.13/)
+        if (how==='offline') await old.click('[aria-label="填写生图工具密钥"]')
+        assert.equal(await old.locator(update).isVisible(),false)
+        assert.deepEqual(await checked(old),how==='uncheck'?[]:['image'])
+        assert.equal(await old.locator('#quick-total').isVisible(),false)
+        await old.close()
+      }
       for (const hasKey of [false,true]) {
         const old = await pageFor(true, hasKey ? ['image','outdated'] : ['outdated'])
         const before = await checked(old)
