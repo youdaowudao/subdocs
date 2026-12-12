@@ -134,6 +134,21 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 		}
 	}
 	t.Log("Current-user registry readback passed")
+	discover := os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1"
+	if discover {
+		without := a.values(antigravityProfile{Key: fake})
+		delete(without, "AGY_LLM_GATEWAY_MODELS")
+		if err := store.Write(current, without); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.refreshEnvironment(); err != nil {
+			t.Fatal(err)
+		}
+		if check, err := store.Read(); err != nil || check["AGY_LLM_GATEWAY_MODELS"].Present {
+			t.Fatal("optional list present")
+		}
+		t.Log("Discovery experiment: cleared allowlist before opening real clients")
+	}
 	probeAntigravityWindowsShells(t, filepath.Join(dir, "initial"), filepath.Join(evidence, "initial"), cli, s.URL, fake, reply, []string{"powershell", "cmd"})
 	if app != "" {
 		t.Run("desktop", func(t *testing.T) {
@@ -239,6 +254,9 @@ try {
 } catch {$result.error=$_.Exception.GetType().Name}
 $result | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path %s ($Kind+'.json'))
 `, quote(url), quote(key), quote(cli), reply, quote(evidence))
+	if os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1" && key == "sk-fake-explorer-probe" {
+		ps = strings.ReplaceAll(ps, "$env:AGY_LLM_GATEWAY_MODELS -ceq 'gemini-3.8-flash'", "[string]::IsNullOrEmpty($env:AGY_LLM_GATEWAY_MODELS)")
+	}
 	if err := os.WriteFile(script, []byte(ps), 0600); err != nil {
 		t.Fatal(err)
 	}

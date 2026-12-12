@@ -26,7 +26,7 @@ on:
       - '!**/*.ico'
       - '!**/*.avif'
   push:
-    branches: [main, actions-test]
+    branches: [main, actions-test, actions-test-2]
     paths:
       - 'usegoodai-codex-installer/**'
       - 'docs/public/install/**'

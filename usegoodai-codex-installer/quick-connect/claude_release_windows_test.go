@@ -245,6 +245,11 @@ func TestClaudeReleaseActualDesktopProfile(t *testing.T) {
 		t.Fatalf("actual profile was not written to the current user directory: %v", err)
 	}
 	profile["inferenceGatewayBaseUrl"] = mockURL
+	if os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1" {
+		// Stage 0 tests the unmodified client before changing the importer.
+		delete(profile, "inferenceModels")
+		profile["modelDiscoveryEnabled"] = true
+	}
 	data, err = json.MarshalIndent(profile, "", "  ")
 	if err != nil {
 		t.Fatal(err)

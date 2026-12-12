@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [actions-test]
+    branches: [actions-test, actions-test-2]
     paths:
       - 'usegoodai-codex-installer/quick-connect/**'
       - 'usegoodai-codex-installer/desktop/**'
@@ -148,6 +148,7 @@ jobs:
           $env:AGY_TEST_CLI=$cli
           $env:AGY_TEST_EVIDENCE="$env:RUNNER_TEMP/agy-evidence"
           $env:AGY_TEST_INTERACT=(Resolve-Path tools/antigravity_ui_windows.ps1).Path
+          $env:AUTO_CONNECT_DISCOVERY_TEST="1"
           go test -count=1 -timeout=8m -run '^TestAntigravityWindowsNormalEntry$' -v ./connect
           exit $LASTEXITCODE
       - name: 精确交付 EXE 命令与假 Key 失败保护
@@ -226,6 +227,8 @@ jobs:
           cmp "$fixture/Contents/Resources/antigravity.sh" ../install/antigravity.sh
           export AGY_TEST_ASSISTANT="$(find "$fixture/Contents/MacOS" -maxdepth 1 -type f -print -quit)"
           export AGY_MAC_NATIVE_PRODUCT=1 AGY_TEST_APP=/Applications/Antigravity.app AGY_TEST_CLI="$HOME/.local/bin/agy" AGY_TEST_EVIDENCE="$RUNNER_TEMP/agy-evidence"
+          set -o pipefail
+          export AUTO_CONNECT_DISCOVERY_TEST=1
           go test -count=1 -timeout=12m -run '^TestAntigravityMacNativeProduct$' -v ../../tests/antigravity-mac-native-product_test.go | tee "$AGY_TEST_EVIDENCE/product-test.txt"
       - uses: actions/upload-artifact@v5
         if: always()

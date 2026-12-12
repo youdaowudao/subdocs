@@ -272,6 +272,18 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		t.Fatal("candidate modified unrelated initial settings")
 	}
 
+	discover := os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1"
+	if discover {
+		delete(firstReadback, "models")
+		data, err := json.Marshal(firstReadback)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(user, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Log("Discovery experiment: no list or default before opening App and CLI")
+	}
 	apple := func(script string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -436,6 +448,11 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 	waitClients()
 	// The new process must observe a replacement key from the same file,
 	// without environment refresh or a dedicated App launcher.
+	if discover {
+		if err := os.WriteFile(user, originalData, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	writeConfig(rotatedKey)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

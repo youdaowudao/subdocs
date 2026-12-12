@@ -22,6 +22,7 @@ $ast = [Management.Automation.Language.Parser]::ParseInput($coreTest, [ref]$null
 $privacy = $ast.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Complete-PrivacyScreen' }, $false) | Select-Object -First 1
 Invoke-Expression $privacy.Extent.Text
 
+. (Join-Path $PSScriptRoot 'windows_desktop_ready.ps1') -Evidence (Join-Path $work 'foreground') -Library
 function Save-Report { $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $work 'report.json') -Encoding UTF8 }
 function Desktop-Processes {
   if (-not $package) { return }
@@ -66,6 +67,7 @@ function Save-Window($Window, [string]$Label) {
   $shell = New-Object -ComObject WScript.Shell
   [void]$shell.AppActivate($Window.Id)
   Start-Sleep -Seconds 2
+  Assert-VisibleTarget $Window.MainWindowHandle $Label
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $bitmap = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
@@ -173,6 +175,10 @@ try {
     Start-Sleep -Seconds 1
   } while ((Get-Date) -lt $deadline)
   Save-Window $window 'new-chat'
+  if ($env:AUTO_CONNECT_DISCOVERY_TEST -eq '1') {
+    $report.discovery = [bool](Select-String -LiteralPath $gatewayLog -Pattern 'discovery GET /v1/models' -Quiet)
+    if (-not $report.discovery) { throw 'Claude never fetched /v1/models' }
+  }
   if (-not $report.modelRequest) { throw 'A real new conversation with the local gateway could not be verified.' }
 } catch {
   $report.error = $_.Exception.Message

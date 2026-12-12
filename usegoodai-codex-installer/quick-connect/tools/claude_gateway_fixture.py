@@ -2,6 +2,7 @@
 
 import json
 import sys
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -18,6 +19,13 @@ class Gateway(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if os.getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1":
+            if self.path.split("?")[0] != "/v1/models":
+                self.send_error(404)
+                return
+            print("discovery GET /v1/models", flush=True)
+            self.send_json({"data": [{"id":"claude-sonnet-4-6", "display_name":"Claude Sonnet 4.6", "type":"model","created_at":"2026-02-01T00:00:00Z"}],"has_more":False})
+            return
         self.send_json({"data": [{"id": "claude-opus-5-5", "type": "model"}, {"id": "claude-sonnet-5-5", "type": "model"}]})
 
     def do_POST(self):
@@ -27,6 +35,10 @@ class Gateway(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
         print("received local /v1/messages", flush=True)
         if "test-usg-desktop" in json.dumps(body.get("messages", [])):
+            if os.getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1" and body.get("model") != "claude-sonnet-4-6":
+                print("Unexpected model in test conversation",flush=True)
+                self.send_error(400)
+                return
             print("received desktop test conversation", flush=True)
         message = {"id": "msg_local_test", "type": "message", "role": "assistant", "model": body.get("model", "claude-opus-5-5"), "content": [{"type": "text", "text": "Test OK"}], "stop_reason": "end_turn", "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 2}}
         if not body.get("stream"):
