@@ -36,6 +36,9 @@ func (f *fakeImageTool) Update(_ context.Context, home string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	if err := os.WriteFile(imageProgram(dir), []byte("synthetic executable"), 0700); err != nil {
+		return err
+	}
 	manifest := `{"schema_version":1,"managed_by":"usegoodai-imagines-tool","version":"` + f.version + `","files":{}}`
 	return os.WriteFile(filepath.Join(dir, imageManifestName), []byte(manifest), 0o600)
 }
@@ -47,6 +50,9 @@ func (f *fakeImageTool) Install(_ context.Context, home, key string) error {
 	}
 	dir := filepath.Join(home, "tools", imageToolDirectory)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(imageProgram(dir), []byte("synthetic executable"), 0700); err != nil {
 		return err
 	}
 	manifest := `{"schema_version":1,"managed_by":"usegoodai-imagines-tool","version":"` + f.version + `","files":{}}`
@@ -183,6 +189,7 @@ func TestReadImageStatus(t *testing.T) {
 	writeTool := func(t *testing.T, home, manifest, key, source string) {
 		dir := filepath.Join(home, "tools", imageToolDirectory)
 		if manifest != "" {
+			writeFile(t, imageProgram(dir), "fixture")
 			writeFile(t, filepath.Join(dir, imageManifestName), manifest)
 		}
 		if key != "" {
@@ -417,6 +424,7 @@ func TestImageDedicatedKeyOnly(t *testing.T) {
 	auth := filepath.Join(service.CodexHome, "auth.json")
 	writeFile(t, auth, AuthContent(fixtureKey))
 	writeFile(t, manifest, `{"managed_by":"usegoodai-imagines-tool","version":"0.8.4","files":{"tool/key-source":"old","tool/other":"retained"}}`)
+	writeFile(t, imageProgram(dir), "fixture")
 	writeFile(t, source, imageKeyFromAuth)
 	writeFile(t, filepath.Join(dir, "history"), "retained")
 	r := service.InstallImage(context.Background(), "demo-image-new-1234", "")

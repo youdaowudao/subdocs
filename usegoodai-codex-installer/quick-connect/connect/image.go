@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,7 @@ const (
 	ImageReady     = "ready"     // installed with a key
 	ImageNoKey     = "nokey"     // installed, key missing
 	ImageOutdated  = "outdated"  // installed, older than the bundled program
+	ImageRepair    = "repair"    // managed installation missing its executable
 	ImageUnmanaged = "unmanaged" // files present that the tool cannot vouch for
 )
 
@@ -57,6 +59,14 @@ func ImageCodexHome() (string, error) {
 		return filepath.Clean(configured), nil
 	}
 	return CodexHome()
+}
+
+func imageProgram(dir string) string {
+	name := imageToolDirectory
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(dir, name)
 }
 
 // ReadImageStatus inspects the installed image tool under codexHome.
@@ -99,6 +109,8 @@ func ReadImageStatus(codexHome, bundled string) (ImageStatus, string) {
 	}
 
 	switch {
+	case !fileExists(imageProgram(toolDir)):
+		status.State = ImageRepair
 	case key == "":
 		status.State = ImageNoKey
 	case bundled != "" && versionLess(status.Version, bundled):
@@ -217,6 +229,18 @@ func (s *Service) InstallImage(ctx context.Context, raw, name string) Result {
 	switch status.State {
 	case ImageNone:
 		err = s.Image.Install(ctx, s.ImageHome, key)
+	case ImageRepair:
+		if versionLess(s.Image.Version(), status.Version) {
+			return s.result(ToneError, "生图程序缺失，请下载最新助手修复。")
+		}
+		// Repair only missing executables. A normal key change never runs
+		// the installer. The upgrade path preserves history and the old key.
+		if err = s.Image.Update(ctx, s.ImageHome); err == nil {
+			if !fileExists(imageProgram(filepath.Join(s.ImageHome, "tools", imageToolDirectory))) {
+				return s.result(ToneError, "未找到修复后的生图程序。")
+			}
+			err = writeImageKey(s.ImageHome, key, s.Now())
+		}
 	case ImageUnmanaged:
 		return s.result(ToneError, "无法读取生图工具的安装记录。")
 	default:

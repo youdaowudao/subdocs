@@ -20,6 +20,7 @@ type QuickRow struct {
 	Imported  bool   `json:"imported,omitempty"`
 	Waiting   bool   `json:"waiting,omitempty"`
 	Message   string `json:"message,omitempty"`
+	EditKey   bool   `json:"editKey,omitempty"`
 }
 
 type QuickView struct {
@@ -29,11 +30,12 @@ type QuickView struct {
 }
 
 type Credential struct {
-	App    string `json:"app"`
-	Key    string `json:"key,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Notice string `json:"notice,omitempty"`
-	Error  string `json:"error,omitempty"`
+	App     string `json:"app"`
+	Key     string `json:"key,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Notice  string `json:"notice,omitempty"`
+	Error   string `json:"error,omitempty"`
+	checked *KeyCheck
 }
 
 // Mac uses its native configuration file. Windows uses current-user variables.
@@ -119,40 +121,46 @@ func (b *QuickConnect) inspect() ([]QuickRow, map[string]string) {
 	}
 	installed := codeInstalled(s, b.opts.Mac)
 	_, key := readStatus(s.CodexHome)
-	key = fullKey(key)
+	key = s.reusable(key)
 	add(LinkAppCodex, installed, key != "", key)
 	version := ""
 	if s.Image != nil {
 		version = s.Image.Version()
 	}
 	image, ik := ReadImageStatus(s.ImageHome, version)
-	ik = fullKey(ik)
+	ik = s.reusable(ik)
 	if image.Shared {
 		ik = ""
 	}
-	add(LinkAppImage, (installed || image.State != ImageNone) && version != "", ik != "", ik)
+	add(LinkAppImage, (installed || image.State != ImageNone) && version != "", ik != "" && image.State != ImageRepair, ik)
 	if !b.opts.Mac {
 		desktop, dk := readClaudeStatus(s.Claude)
-		dk = fullKey(dk)
+		dk = s.reusable(dk)
 		hasDesktop := desktop.State != ClaudeNotInstalled
 		hasCLI := s.ClaudeCLI.Installed()
-		ck := ""
+		ck, cliReady := "", false
 		if hasCLI {
-			ck = fullKey(s.ClaudeCLI.currentKey())
+			ck, cliReady = s.ClaudeCLI.localConfig()
+			ck = s.reusable(ck)
+		}
+		// When both local clients already target us, use the other key if
+		// the preferred one is explicitly disabled. No remote call at startup.
+		if dk != "" && ck != "" && dk != ck {
+			keys["claude-cli"] = ck
 		}
 		key := dk
 		if key == "" {
 			key = ck
 		}
-		ready := (!hasDesktop || dk != "") && (!hasCLI || ck != "") && (dk == "" || ck == "" || ck == dk)
+		ready := (!hasDesktop || dk != "") && (!hasCLI || (cliReady && ck != "")) && (dk == "" || ck == "" || ck == dk)
 		add(LinkAppClaude, hasDesktop || hasCLI, ready, key)
 	}
 	g := b.opts.Gateway
 	status := g.Status()
-	key = fullKey(g.LocalKey())
+	key = s.reusable(g.LocalKey())
 	add(LinkAppAntigravity, status.AppDetected || status.CLIDetected, status.State == StateUseGoodAI && key != "", key)
 	if b.opts.Mac {
-		add(ToolModels, installed && s.Models != nil && s.Models.Available(), s.ModelsStatus().State == ModelsActive, "")
+		add(ToolModels, installed && s.Models != nil && s.Models.Available(), s.ModelsStatus().State == ModelsActive && fileExists(filepath.Join(s.ModelsHome, modelsCatalogName)), "")
 	}
 	return rows, keys
 }
@@ -184,6 +192,7 @@ func (b *QuickConnect) apply(row *QuickRow, value Credential, retry bool) {
 	ctx := b.opts.Context()
 	app := row.App
 	row.Message = ""
+	row.EditKey = false
 	row.Waiting = false
 	row.Imported = false
 	delete(b.retry, app)
@@ -194,6 +203,10 @@ func (b *QuickConnect) apply(row *QuickRow, value Credential, retry bool) {
 	if app != ToolModels {
 		if k, ok := NormalizeKey(value.Key); !ok {
 			row.Message = MessageBadFormat
+			row.EditKey = true
+			// Remember only that an explicit correction is needed. An empty
+			// retry should not silently replace it with the old local key.
+			b.retry[app] = Credential{App: app}
 			return
 		} else {
 			value.Key = k
@@ -206,7 +219,7 @@ func (b *QuickConnect) apply(row *QuickRow, value Credential, retry bool) {
 	case LinkAppImage:
 		r = s.InstallImage(ctx, value.Key, value.Name)
 	case LinkAppClaude:
-		r = s.connectClaude(ctx, value.Key, value.Name, retry)
+		r = s.connectClaude(ctx, value.Key, value.Name, retry, value.checked)
 	case LinkAppAntigravity:
 		ag := b.opts.Gateway.Connect(ctx, value.Key, value.Name, "")
 		r.Imported, r.Message = ag.Imported, strings.TrimPrefix(ag.Message, "已保存 UseGoodAI 接入配置。")
@@ -234,6 +247,7 @@ func (b *QuickConnect) apply(row *QuickRow, value Credential, retry bool) {
 	} else {
 		row.Selected = true
 		if app != ToolModels {
+			value.checked = nil
 			b.retry[app] = value
 		}
 	}
@@ -257,8 +271,14 @@ func (b *QuickConnect) finishModels() {
 		if r.App == LinkAppCodex && r.Waiting {
 			return
 		}
-		if r.App == ToolModels && r.Waiting {
-			b.apply(r, Credential{}, false)
+		if r.App == ToolModels {
+			if r.Waiting {
+				b.apply(r, Credential{}, false)
+			} else if r.Ready && (b.opts.Service.ModelsStatus().State != ModelsActive || !fileExists(filepath.Join(b.opts.Service.ModelsHome, modelsCatalogName))) {
+				// A late or retried Codex write can detach this catalog.
+				// Never display an old success or reapply an unselected row.
+				r.Ready, r.Imported, r.Message = false, false, ""
+			}
 		}
 	}
 }
@@ -311,6 +331,23 @@ func (b *QuickConnect) run(selected []string, pasted map[string]string, name str
 				continue
 			}
 			credential = Credential{App: r.App, Key: keys[r.App]}
+			if alternate := keys["claude-cli"]; r.App == LinkAppClaude && alternate != "" {
+				// Move the ordinary usage hint before the write in the one
+				// case that could replace a working second credential.
+				svc := b.opts.Service
+				ctx, cancel := context.WithTimeout(b.opts.Context(), infoTimeout)
+				checked := svc.keyInfo(ctx, credential.Key)
+				if svc.reusable(credential.Key) == "" {
+					credential.Key = alternate
+					checked = svc.keyInfo(ctx, alternate)
+				}
+				cancel()
+				if svc.reusable(credential.Key) == "" {
+					r.Waiting = true
+					continue
+				}
+				credential.checked = &checked
+			}
 		}
 		b.apply(r, credential, retry)
 	}

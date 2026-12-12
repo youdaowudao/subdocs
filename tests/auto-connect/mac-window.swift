@@ -3,6 +3,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
 import Vision
 
 let args = CommandLine.arguments
@@ -25,7 +26,44 @@ func screen(_ path: URL, _ rect: CGRect? = nil) throws {
 }
 enum Check: Error { case wrongApp, noWindow, covered, offscreen, capture, wrongText, input, missedBlocker }
 
-func frame() throws -> (CGRect, pid_t) {
+// Some macOS desktop sessions expose an invisible display-sized Dock
+// surface above the app. Verify it by comparing the application's own
+// backing pixels with the same region of the composited display. Never
+// substitute a window-only screenshot for the real screen.
+func compareScreen(_ file:URL, _ windowID:Int) throws {
+    let target = file.deletingLastPathComponent().appendingPathComponent("backing.png")
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
+    task.arguments = ["-x","-o","-l",String(windowID),target.path]
+    try task.run()
+    task.waitUntilExit()
+    guard task.terminationStatus == 0 else { throw Check.capture }
+    func pixels(_ url: URL) throws -> (Int,Int,[UInt8]) {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL,nil),
+              let img = CGImageSourceCreateImageAtIndex(src,0,nil) else {throw Check.capture}
+        let w=img.width, h=img.height
+        var bytes = [UInt8](repeating:0,count:w*h*4)
+        try bytes.withUnsafeMutableBytes { p in
+            guard let context = CGContext(data:p.baseAddress,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {throw Check.capture}
+            context.draw(img,in:CGRect(x:0,y:0,width:w,height:h))
+        }
+        return (w,h,bytes)
+    }
+    let (w,h,view) = try pixels(target)
+    let (x,y,screenPixels) = try pixels(file)
+    guard x==w && y==h else {print("Screen/backing size",x,y,w,h);throw Check.capture}
+    var diff=0
+    for j in 10..<(h-10) {
+        for i in 8..<(w-8) {
+            let k=4*(j*w+i)
+            if (0...2).contains(where:{abs(Int(view[k+$0])-Int(screenPixels[k+$0]))>18}){diff+=1}
+        }
+    }
+    print("Screen/backing differing pixels:",diff,"of",w*h)
+    if diff > w*h/700 {throw Check.covered}
+}
+
+func frame() throws -> (CGRect, pid_t, Int) {
     guard let app = NSWorkspace.shared.frontmostApplication,
           app.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == expected,
           !app.isHidden, !app.isTerminated else { throw Check.wrongApp }
@@ -41,10 +79,13 @@ func frame() throws -> (CGRect, pid_t) {
           (window[kCGWindowLayer as String] as? Int) == 0 {
             guard CGDisplayBounds(CGMainDisplayID()).contains(rect) else { throw Check.offscreen }
             for (r, name) in covers where r.intersects(rect.insetBy(dx: 2, dy: 2)) {
+                print("Overlapping window",name,r,"target",rect)
+                if name == "Dock" && r.contains(rect) { continue }
                 print("Window covered by \(name)")
                 throw Check.covered
             }
-            return (rect, app.processIdentifier)
+            guard let wid=window[kCGWindowNumber as String] as? Int else {throw Check.noWindow}
+            return (rect, app.processIdentifier, wid)
         }
         covers.append((rect,window[kCGWindowOwnerName as String] as? String ?? "?"))
     }
@@ -62,7 +103,7 @@ func read(_ file: URL) throws -> String {
 }
 
 func run() throws {
-    let (box, pid) = try frame()
+    let (box, pid, wid) = try frame()
     if mode == "obstruct" {
         // This non-activating test window leaves the helper in the foreground.
         // The same guard used for the positive cases must reject it.
@@ -79,9 +120,10 @@ func run() throws {
         throw Check.missedBlocker
     }
     try screen(image, box)
+    try compareScreen(image,wid)
     let observed = try read(image)
-    let (after, checkPID) = try frame()
-    guard pid == checkPID && box == after else { throw Check.wrongApp }
+    let (after, checkPID, afterID) = try frame()
+    guard pid == checkPID && box == after && wid==afterID else { throw Check.wrongApp }
     print("foreground pid=\(pid) frame=\(box) text=\(observed)")
     guard observed.range(of:pattern,options:[.regularExpression,.caseInsensitive]) != nil else {throw Check.wrongText}
     if mode == "click" {

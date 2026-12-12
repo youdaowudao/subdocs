@@ -104,6 +104,7 @@ function cardFor() {
       ready: `V${image.version} 已安装`,
       nokey: `V${image.version} 已安装，缺少 Key`,
       outdated: `V${image.version} 已安装，可更新到 V${image.bundled}`,
+      repair: '生图程序缺失，需要修复',
       unmanaged: '有生图文件，但无法确认版本',
     };
     const ok = image.state === 'ready';
@@ -194,6 +195,7 @@ function renderEntries() {
     ready: '已安装',
     outdated: '可更新',
     nokey: '缺少画图密钥',
+    repair: '待修复',
     unmanaged: '版本待确认',
   };
   $('go-image-state').textContent = image.updateAvailable ? '可更新' : imageStates[image.state] || '未安装';
@@ -228,7 +230,7 @@ function savedImageKey() {
 
 function installedImage() {
   const image = state.image;
-  return Boolean(image && image.version && ['ready', 'outdated', 'nokey'].includes(image.state));
+  return Boolean(image && image.version && ['ready', 'outdated', 'nokey', 'repair'].includes(image.state));
 }
 
 function usesImageUpdate() {

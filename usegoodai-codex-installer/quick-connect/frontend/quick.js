@@ -88,7 +88,8 @@ window.createQuickPicker = function createQuickPicker(api, { mac = false, refres
     key.placeholder = '粘贴' + name + '密钥';
     edit.setAttribute('aria-label', '填写' + name + '密钥');
     edit.hidden = row.app === 'models' || !available;
-    edit.setAttribute('aria-expanded', 'false');
+    if (row.editKey) key.hidden = false;
+    edit.setAttribute('aria-expanded', String(!key.hidden));
     download.setAttribute('aria-label', '下载' + (row.app === 'image' || row.app === 'models' ? 'Codex' : name));
     download.hidden = !!available;
     download.onclick = () => api.Download(row.app);

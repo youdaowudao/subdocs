@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -84,6 +85,7 @@ func TestBatchDefaultsAndNoImplicitWrites(t *testing.T) {
 				if state == "shared" {
 					dir := filepath.Join(root, "tools", imageToolDirectory)
 					writeFile(t, filepath.Join(dir, imageManifestName), `{"managed_by":"usegoodai-imagines-tool","version":"0.9.9","files":{}}`)
+					writeFile(t, imageProgram(dir), "fixture")
 					writeFile(t, filepath.Join(dir, imageKeySourceName), imageKeyFromAuth)
 				}
 			}
@@ -256,8 +258,134 @@ func TestMacOrderAndNoClaude(t *testing.T) {
 	if !v.Rows[3].Imported || models.calls != 1 || *stops != 1 {
 		t.Fatal(v)
 	}
-	b.Run([]string{"codex"}, nil)
+	v = b.Run([]string{"codex"}, nil)
+	if v.Rows[3].Ready || v.Rows[3].Imported {
+		t.Error("catalog still reports success after Codex removed the setting")
+	}
 	if models.calls != 1 || s.ModelsStatus().State == ModelsActive {
 		t.Fatal("unselected catalog was re-applied")
+	}
+}
+
+func TestRetryInvalidPasteCannotReuseOldKey(t *testing.T) {
+	b, s, _, stops := fixtureBatch(t)
+	if err := WriteCodexFiles(s.CodexHome, fixtureKey, fixedTime); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, s.CodexHome)
+	for _, pasted := range []map[string]string{{"codex": "****"}, nil, {"codex": ""}} {
+		v := b.Run([]string{"codex"}, pasted)
+		if v.Rows[0].Imported || !v.Rows[0].Selected || v.Rows[0].Message != MessageBadFormat || *stops != 0 || !reflect.DeepEqual(before, snapshot(t, s.CodexHome)) {
+			t.Fatal("bad explicit entry silently used old credential", v)
+		}
+	}
+	if v := b.Run([]string{"codex"}, map[string]string{"codex": fixtureKey + "new"}); !v.Rows[0].Imported || *stops != 1 {
+		t.Fatal(v)
+	}
+}
+
+func TestCLIOverrideReusesCredentialButStillRepairs(t *testing.T) {
+	b, s, _, _ := fixtureBatch(t)
+	cli := s.ClaudeCLI
+	writeFile(t, filepath.Join(cli.Home, ".local/bin/claude.exe"), "test")
+	for _, body := range []string{
+		`{"env":{"ANTHROPIC_BASE_URL":"https://api.usegoodai.com","ANTHROPIC_AUTH_TOKEN":"synthetic_cli_test","ANTHROPIC_MODEL":"other"}}`,
+		`{"model":"fake-provider","env":{"ANTHROPIC_BASE_URL":"https://api.usegoodai.com","ANTHROPIC_AUTH_TOKEN":"synthetic_cli_test"}}`,
+	} {
+		writeFile(t, cli.settingsPath(), body)
+		if c := b.Choices().Rows[2]; !c.Selected || c.Ready {
+			t.Fatal(c)
+		}
+		if c := b.Run([]string{"claude"}, nil).Rows[2]; !c.Imported || c.Waiting || !cli.ConnectedWith("synthetic_cli_test") {
+			t.Fatal(c)
+		}
+		if c := b.Choices().Rows[2]; c.Selected || !c.Ready {
+			t.Fatal(c)
+		}
+	}
+}
+
+func TestExplicitInvalidationOnlyAffectsAutomaticReuse(t *testing.T) {
+	for _, code := range []string{"INVALID_API_KEY", "API_KEY_DISABLED", "API_KEY_EXPIRED", "API_KEY_QUOTA_EXHAUSTED", "ACCESS_DENIED", "INSUFFICIENT_BALANCE"} {
+		t.Run(code, func(t *testing.T) {
+			b, s, _, stops := fixtureBatch(t)
+			server := fakeGateway(t, 403, `{"code":"`+code+`"}`, 200, imageModels)
+			s.BaseURL = server.URL
+			a := b.Run([]string{"codex"}, map[string]string{"codex": fixtureKey}).Rows[0]
+			if !a.Imported || *stops != 1 {
+				t.Fatal("explicit key not written")
+			}
+			rejected := code == "INVALID_API_KEY" || code == "API_KEY_DISABLED" || code == "API_KEY_EXPIRED"
+			if c := b.Choices().Rows[0]; c.Selected != rejected || c.Ready == rejected {
+				t.Error(c)
+			}
+			if c := b.Run([]string{"codex"}, nil).Rows[0]; c.Waiting != rejected || c.Imported == rejected {
+				t.Error(c)
+			}
+			if rejected && *stops != 1 {
+				t.Fatal("stopped client while waiting")
+			}
+		})
+	}
+}
+
+func TestMissingImageProgramRepair(t *testing.T) {
+	b, s, _, _ := fixtureBatch(t)
+	tool := s.Image.(*fakeImageTool)
+	if err := tool.Install(context.Background(), s.ImageHome, fixtureKey); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(s.ImageHome, "tools", imageToolDirectory)
+	name := imageToolDirectory
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	program := filepath.Join(base, name)
+	writeFile(t, filepath.Join(base, "history"), "preserve")
+	_ = os.Remove(program)
+	if c := b.Choices().Rows[1]; c.Ready || !c.Selected {
+		t.Error("missing executable reported ready")
+	}
+	v := b.Run([]string{"image"}, nil)
+	if !v.Rows[1].Imported || !fileExists(program) || readFile(t, filepath.Join(base, "history")) != "preserve" || tool.updates != 1 {
+		t.Fatal("repair incomplete")
+	}
+}
+
+func TestClaudeMergeRejectsOnlyKnownInvalidLocalCredential(t *testing.T) {
+	b, s, _, _ := fixtureBatch(t)
+	fallback := fixtureKey + "-cli"
+	s.Claude = claudeFixture(t)
+	writeFile(t, filepath.Join(s.ClaudeCLI.Home, ".local/bin/claude.exe"), "test")
+	if err := WriteClaudeDesktop(s.Claude, fixtureKey, nil, fixedTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteClaudeCode(s.ClaudeCLI, fallback, fixedTime); err != nil {
+		t.Fatal(err)
+	}
+	var usage atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			w.WriteHeader(503)
+			return
+		}
+		usage.Add(1)
+		if r.Header.Get("Authorization") == "Bearer "+fixtureKey {
+			w.WriteHeader(401)
+			_, _ = w.Write([]byte(`{"code":"API_KEY_DISABLED"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"isValid":true,"remaining":0}`))
+	}))
+	defer server.Close()
+	s.BaseURL = server.URL
+	if row := b.Choices().Rows[2]; !row.Selected || usage.Load() != 0 {
+		t.Fatal(row)
+	}
+	if row := b.Run([]string{"claude"}, nil).Rows[2]; !row.Imported || !strings.Contains(row.Message, "余额不足") {
+		t.Fatal(row)
+	}
+	if _, actual := readClaudeStatus(s.Claude); actual != fallback || !s.ClaudeCLI.ConnectedWith(fallback) || usage.Load() != 2 {
+		t.Fatal("disabled desktop key replaced a usable CLI key or duplicate usage query")
 	}
 }

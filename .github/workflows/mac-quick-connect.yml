@@ -16,6 +16,7 @@ on:
       - usegoodai-codex-installer/quick-connect/connect/**
       - usegoodai-codex-installer/install/codex.sh
       - usegoodai-codex-installer/desktop/**
+      - tests/auto-connect/mac-window.swift
       - .github/workflows/mac-quick-connect.yml
 
 permissions:

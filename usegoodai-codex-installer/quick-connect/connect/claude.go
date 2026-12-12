@@ -456,32 +456,35 @@ func (c ClaudeCode) settingsPath() string {
 
 // ConnectedWith reports whether the CLI already uses UseGoodAI with key.
 func (c ClaudeCode) ConnectedWith(key string) bool {
-	return key != "" && c.currentKey() == key
+	actual, ready := c.localConfig()
+	return ready && key != "" && actual == key
 }
 
-// currentKey reads only a CLI configuration pointing to our own gateway.
-func (c ClaudeCode) currentKey() string {
+// A model override needs repair but does not invalidate a local credential.
+func (c ClaudeCode) localConfig() (string, bool) {
 	if c.Home == "" {
-		return ""
+		return "", false
 	}
 	settings, _, err := readJSONObject(c.settingsPath())
 	if err != nil {
-		return ""
+		return "", false
 	}
 	raw, ok := settings.get("env")
 	if !ok {
-		return ""
+		return "", false
 	}
 	env, err := parseJSONObject(raw)
 	if err != nil || !isUseGoodAI(env.getString("ANTHROPIC_BASE_URL")) {
-		return ""
+		return "", false
 	}
-	for _, k := range claudeCodeModelOverrides {
-		if env.getString(k) != "" {
-			return ""
+	key := env.getString("ANTHROPIC_AUTH_TOKEN")
+	for _, name := range claudeCodeModelOverrides {
+		if env.getString(name) != "" {
+			return key, false
 		}
 	}
-	return env.getString("ANTHROPIC_AUTH_TOKEN")
+	model := settings.getString("model")
+	return key, key != "" && (model == "" || claudeCodeModelKept(model))
 }
 
 // WriteClaudeCode points the CLI at UseGoodAI through the env block of

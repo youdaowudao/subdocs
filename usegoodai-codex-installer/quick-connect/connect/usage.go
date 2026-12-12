@@ -251,7 +251,26 @@ func (s *Service) keyInfo(ctx context.Context, key string) KeyCheck {
 	}
 	ctx, cancel := context.WithTimeout(ctx, infoTimeout)
 	defer cancel()
-	return CheckKey(ctx, s.Client, s.BaseURL, key)
+	result := CheckKey(ctx, s.Client, s.BaseURL, key)
+	switch result.Code {
+	case "INVALID_API_KEY", "API_KEY_DISABLED", "API_KEY_EXPIRED":
+		s.rejected.Store(keyHash(key), true)
+	default:
+		if result.State == KeyUsable || result.State == KeyNoBalance || result.Code == "API_KEY_QUOTA_EXHAUSTED" {
+			s.rejected.Delete(keyHash(key))
+		}
+	}
+	return result
+}
+
+func (s *Service) reusable(key string) string {
+	key = fullKey(key)
+	if key != "" {
+		if _, bad := s.rejected.Load(keyHash(key)); bad {
+			return ""
+		}
+	}
+	return key
 }
 
 func isTimeout(err error) bool {

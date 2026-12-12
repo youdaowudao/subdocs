@@ -82,6 +82,9 @@ type Service struct {
 	StopClaude func() ClaudeStopResult
 
 	mu sync.Mutex
+	// Only positive evidence from an import in this window. Do not persist
+	// credentials or probe remote services when rendering the picker.
+	rejected sync.Map // key digest -> true
 }
 
 // Status reads the current Codex configuration.

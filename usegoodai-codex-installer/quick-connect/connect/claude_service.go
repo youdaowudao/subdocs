@@ -35,7 +35,11 @@ func (s *Service) ClaudeStatus() ClaudeStatus {
 func (s *Service) claudeStatus(d ClaudeDesktop) ClaudeStatus {
 	status, key := readClaudeStatus(d)
 	if s.ClaudeCLI.Installed() {
-		cliKey := fullKey(s.ClaudeCLI.currentKey())
+		cliKey, ready := s.ClaudeCLI.localConfig()
+		if !ready {
+			cliKey = ""
+		}
+		cliKey = fullKey(cliKey)
 		switch {
 		case status.State == ClaudeNotInstalled:
 			status.State = ClaudeNone
@@ -58,10 +62,10 @@ func (s *Service) claudeStatus(d ClaudeDesktop) ClaudeStatus {
 // ConnectClaude configures the two installed clients independently. A
 // missing model list enables Claude's own discovery on the next launch.
 func (s *Service) ConnectClaude(ctx context.Context, raw, name string) Result {
-	return s.connectClaude(ctx, raw, name, false)
+	return s.connectClaude(ctx, raw, name, false, nil)
 }
 
-func (s *Service) connectClaude(ctx context.Context, raw, name string, retry bool) Result {
+func (s *Service) connectClaude(ctx context.Context, raw, name string, retry bool, checked *KeyCheck) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	desktop := s.Claude.resolve()
@@ -142,7 +146,11 @@ func (s *Service) connectClaude(ctx context.Context, raw, name string, retry boo
 		return response(tone, strings.Join(append(failed, done...), ""))
 	}
 	if warning != MessageNoBalance {
-		if msg := s.keyInfo(infoCtx, key).notice(); msg != "" {
+		if checked == nil {
+			lookup := s.keyInfo(infoCtx, key)
+			checked = &lookup
+		}
+		if msg := checked.notice(); msg != "" {
 			warning = msg
 		}
 	}

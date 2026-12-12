@@ -720,7 +720,7 @@ func TestClaudeCLIOnlyAndIndependentRetry(t *testing.T) {
 		t.Fatal(r)
 	}
 	writeFile(t, s.ClaudeCLI.settingsPath(), "{}")
-	if r := s.connectClaude(context.Background(), fixtureKey, "", true); !r.Imported || !s.ClaudeCLI.ConnectedWith(fixtureKey) || *stops != 1 {
+	if r := s.connectClaude(context.Background(), fixtureKey, "", true, nil); !r.Imported || !s.ClaudeCLI.ConnectedWith(fixtureKey) || *stops != 1 {
 		t.Fatal("retry closed desktop again", r)
 	}
 	writeFile(t, s.Claude.metaPath(), "{invalid")
