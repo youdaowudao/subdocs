@@ -647,7 +647,7 @@ mac_preflight() {
 }
 
 # Small multi-file transaction. Staged copies live in a private, short-lived
-# directory. A single private session backup preserves displaced bindings.
+# directory. Session backups stay private and survive a failed clear and retry.
 # Each write uses same-directory rename,
 # compare-before-write, and verified rollback of our own completed changes.
 mac_tx_add() {
@@ -720,8 +720,10 @@ mac_tx_commit() {
     [[ "$(/bin/launchctl getenv "$n" 2>/dev/null)" = "${mac_session_values[i]}" ]] || return 1
   done
   for n in "${mac_session_names[@]}"; do
-    /bin/launchctl unsetenv "$n" || return 1
-    [[ -z "$(/bin/launchctl getenv "$n" 2>/dev/null || true)" ]] || return 1
+    if ! /bin/launchctl unsetenv "$n" || [[ -n "$(/bin/launchctl getenv "$n" 2>/dev/null || true)" ]];then
+      mac_fail '临时网关设置未能全部清除，请重新启动 Mac 后再接入。'
+      return 1
+    fi
   done
   tx_success=1
 }
@@ -884,17 +886,27 @@ mac_native_main() {
     tx_kind[i]=write;tx_target_mode[i]="${tx_mode[i]}"
   done
   if [[ "${#mac_session_names[@]}" -gt 0 ]];then
-    mac_safe_existing "$profile_dir/session.backup" file || return 1
-    # The last private backup must survive even if clearing a later variable fails.
-    for i in "${!mac_session_names[@]}";do
-      printf '%s=%q\n' "${mac_session_names[i]}" "${mac_session_values[i]}"
-    done > "$txn/session" || return 1
-    mac_tx_write "$profile_dir/session.backup" "$txn/session" 600 || return 1
-    if ! /usr/bin/cmp -s "$txn/session" "$profile_dir/session.backup";then return 1;fi
+    # A retry can see only the remaining variables. Never replace the
+    # original complete snapshot, and never pass a value to another process.
+    local session_file
+    session_file="$(mktemp "$profile_dir/session.backup.XXXXXX")" || { mac_fail '无法备份临时网关设置，请检查配置目录权限。';return 1; }
+    if ! (for i in "${!mac_session_names[@]}";do
+      printf '%s=%q\n' "${mac_session_names[i]}" "${mac_session_values[i]}" || exit 1
+    done) > "$txn/session" || ! mac_tx_write "$session_file" "$txn/session" 600 ||
+       ! /usr/bin/cmp -s "$txn/session" "$session_file"; then
+      mac_fail '临时网关设置备份失败，请检查配置目录权限。'
+      return 1
+    fi
   fi
   mac_tx_commit || { mac_fail '接入配置写入失败或被其他程序修改，正在回退。';return 1; }
   if [[ "$mode" = restore ]]; then
-    echo '已恢复接入前设置。请完全退出 App 和整个终端，再从原入口打开。'
+    echo '已恢复接入前的配置文件。请完全退出 App 和整个终端，再从原入口打开。'
+    for p in "$profile_dir"/session.backup "$profile_dir"/session.backup.*;do
+      if [[ "$system" = Darwin && -f "$p" ]];then
+        printf '接入时清除的临时网关变量未恢复。原值保存在 %s 下的 session.backup 文件中。\n' "$profile_dir"
+        break
+      fi
+    done
   else
     echo '已保存 UseGoodAI Antigravity App / CLI 配置。App 和 CLI 共用一次接入。'
     if [[ "$from_bridge" = 1 && -n "$notice_code" ]];then echo "GATEWAY_STATUS=$notice_code";fi

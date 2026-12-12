@@ -175,7 +175,7 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		t.Fatalf("fixture signing: %v %s", e, o)
 	}
 	// Test the real executable's command bridge as well as the direct Shell.
-	invoke := func(bridge bool, k string, action string, want bool, extraEnv ...string) {
+	invoke := func(bridge bool, k string, action string, want bool, extraEnv ...string) string {
 		t.Helper()
 		var cmd *exec.Cmd
 		if bridge {
@@ -189,7 +189,11 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		cmd.Stdin = strings.NewReader(k + "\n")
 		cmd.Env = append(os.Environ(), extraEnv...)
 		out, err := cmd.CombinedOutput()
-		out = []byte(strings.ReplaceAll(strings.ReplaceAll(string(out), key, "[fixture]"), rotatedKey, "[fixture]"))
+		for _, secret := range []string{key, rotatedKey, "synthetic_session_no_use", "synthetic_shell_no_use"} {
+			if strings.Contains(string(out), secret) {
+				t.Fatal("disclosed credential in command output")
+			}
+		}
 		t.Logf("candidate command %s bridge=%v: %s", action, bridge, out)
 		if (err == nil) != want {
 			t.Fatalf("unexpected candidate command result: %v", err)
@@ -202,6 +206,7 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		if k == "sk-synthetic-rejected" && !strings.Contains(string(out), "HTTP 401") {
 			t.Fatal("missing HTTP rejection code")
 		}
+		return string(out)
 	}
 	// An incomplete input cannot be installed. A complete key still installs
 	// when the service rejects it; the refusal must appear as a warning.
@@ -277,7 +282,10 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 	calls := 0
 	writeConfig := func(k string) {
 		if k == "" {
-			invoke(true, "", "restore", true)
+			notice := invoke(true, "", "restore", true)
+			if !strings.Contains(notice, "临时网关变量未恢复") || !strings.Contains(notice, profile) {
+				t.Fatal("restore did not identify the displaced session settings")
+			}
 			return
 		}
 		calls++
@@ -326,6 +334,46 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 	if err := os.WriteFile(rc, []byte(rcFixture), 0600); err != nil {
 		t.Fatal(err)
 	}
+	// Exercise a failure clearing the second session variable independently
+	// of the signed assistant. Only this one command is fault-injected. The
+	// next run must use the unmodified launcher and retain the first snapshot.
+	const sessionKey = "synthetic_session_no_use"
+	if err := exec.Command("launchctl", "setenv", "AGY_LLM_GATEWAY_API_KEY", sessionKey).Run(); err != nil {
+		t.Fatal(err)
+	}
+	defer exec.Command("launchctl", "unsetenv", "AGY_LLM_GATEWAY_API_KEY").Run()
+	fault := strings.Replace(string(scriptBytes), `if ! /bin/launchctl unsetenv "$n" ||`, `if [[ "$n" = AGY_LLM_GATEWAY_API_KEY ]] || ! /bin/launchctl unsetenv "$n" ||`, 1)
+	if fault == string(scriptBytes) {
+		t.Fatal("missing fault-injection site")
+	}
+	originalConfig, _ := os.ReadFile(user)
+	failed := exec.Command("/bin/bash", "-s", "--", "connect")
+	failed.Env = append(os.Environ(), "USEGOODAI_KEY="+key)
+	failed.Stdin = strings.NewReader(fault)
+	output, failure := failed.CombinedOutput()
+	if failure == nil || !strings.Contains(string(output), "请重新启动 Mac") || strings.Contains(string(output), sessionKey) || strings.Contains(string(output), key) {
+		t.Fatal("incomplete environment clear not reported safely")
+	}
+	if got, e := os.ReadFile(user); e != nil || string(got) != string(originalConfig) {
+		t.Fatal("user file not rolled back after interrupted clear")
+	}
+	if got, e := os.ReadFile(rc); e != nil || string(got) != rcFixture {
+		t.Fatal("shell file not rolled back after interrupted clear")
+	}
+	if v, _ := exec.Command("launchctl", "getenv", "AGY_LLM_GATEWAY_URL").Output(); len(strings.TrimSpace(string(v))) != 0 {
+		t.Fatal("expected partial clear")
+	}
+	if v, _ := exec.Command("launchctl", "getenv", "AGY_LLM_GATEWAY_API_KEY").Output(); strings.TrimSpace(string(v)) != sessionKey {
+		t.Fatal("second variable not retained for retry")
+	}
+	snapshots, e := filepath.Glob(filepath.Join(profile, "session.backup.*"))
+	if e != nil || len(snapshots) != 1 {
+		t.Fatal("missing original session backup")
+	}
+	beforeRetry, e := os.ReadFile(snapshots[0])
+	if e != nil || !strings.Contains(string(beforeRetry), sessionKey) || !strings.Contains(string(beforeRetry), gateway.URL+"/environment") {
+		t.Fatal("incomplete original session backup")
+	}
 	discover := os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1"
 	noModels.Store(discover)
 	writeConfig(key)
@@ -333,9 +381,22 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 	if v, _ := exec.Command("launchctl", "getenv", "AGY_LLM_GATEWAY_URL").Output(); len(strings.TrimSpace(string(v))) != 0 {
 		t.Fatal("user graphical override remained")
 	}
-	if stat, e := os.Stat(filepath.Join(profile, "session.backup")); e != nil || stat.Mode().Perm() != 0600 {
-		t.Fatal("displaced session setting not backed up privately")
+	if v, _ := exec.Command("launchctl", "getenv", "AGY_LLM_GATEWAY_API_KEY").Output(); len(strings.TrimSpace(string(v))) != 0 {
+		t.Fatal("stale session key remained")
 	}
+	backups, e := filepath.Glob(filepath.Join(profile, "session.backup.*"))
+	if e != nil || len(backups) != 2 {
+		t.Fatal("retry did not make a separate session snapshot")
+	}
+	for _, p := range backups {
+		if stat, e := os.Stat(p); e != nil || stat.Mode().Perm() != 0600 {
+			t.Fatal("session backup is not private")
+		}
+	}
+	if afterRetry, e := os.ReadFile(snapshots[0]); e != nil || string(afterRetry) != string(beforeRetry) {
+		t.Fatal("retry replaced the original snapshot")
+	}
+	t.Log("PASS interrupted session clear: explicit warning, file rollback, private first snapshot retained and retry successful")
 	if buf, e := os.ReadFile(rc); e != nil || !strings.Contains(string(buf), "# unrelated marker") || strings.Count(string(buf), "# UseGoodAI paused: ") != 2 {
 		t.Fatal("shell override not scoped to gateway settings")
 	}
@@ -599,6 +660,11 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 	// Demonstrate native gateway detachment, not Google sign-in. Preserve
 	// unrelated keys and do not send a real sign-in or a real service request.
 	writeConfig("")
+	for _, n := range []string{"AGY_LLM_GATEWAY_URL", "AGY_LLM_GATEWAY_API_KEY"} {
+		if v, _ := exec.Command("launchctl", "getenv", n).Output(); len(strings.TrimSpace(string(v))) != 0 {
+			t.Fatal("restored transient environment without user action")
+		}
+	}
 	if buf, e := os.ReadFile(rc); e != nil || string(buf) != rcFixture {
 		t.Fatal("initial shell configuration was not restored")
 	}
