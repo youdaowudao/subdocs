@@ -1,9 +1,8 @@
 Antigravity Windows 测试候选
 
-1. 安装官方 Antigravity App 或 CLI。
-2. 双击 1.UseGoodAI中转快速接入助手，切换 Antigravity。
-3. 点「打开中转站 API 密钥页」，选 Gemini 分组的密钥点「一键导入 Antigravity」。网站导入不了时，粘贴密钥后点「一键连接」。
-4. App：彻底退出后重新打开。CLI：关闭并重新打开终端，运行 agy。新建对话发送“测试”。
-5. 恢复官方登录：在助手 Antigravity 页面点恢复，再重新打开 App 或终端。
+1. 安装官方 App 或 CLI，退出 App 和正在运行的 agy。
+2. 双击「1.UseGoodAI中转快速接入助手」。没有弹出小窗时，点首页「一键接入」。
+3. 只勾选「Antigravity」，点这一行右侧的粘贴图标，填入 Gemini 分组密钥，点「接入」。
+4. 看到「导入成功」后，从原入口重新打开 App。用 CLI 时，关闭整个终端再打开，运行 agy。新建对话发送“测试”。
 
-此为测试候选，不是正式发布版。无需管理员权限。
+恢复首次接入前的持久设置时，关闭小窗，切换到 Antigravity，点「恢复接入前设置」。
