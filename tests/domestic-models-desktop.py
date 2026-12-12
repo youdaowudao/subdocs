@@ -92,6 +92,32 @@ def native(mode, name, point=None):
         raise RuntimeError(str(reply))
 
 
+def restore_from_taskbar():
+    # After a second MSIX launch the runner console can cover the entire
+    # title bar. Click the unique visible taskbar entry, then use the usual
+    # foreground and executable checks before interacting with the client.
+    run(['powershell', '-NoProfile', '-Command', r"""
+        . $env:DESKTOP_HELPER -Evidence $env:REPORT -Library
+        $fg = Describe ([DesktopReadyNative]::GetForegroundWindow())
+        if ((Get-Process -Id $fg.pid -ErrorAction SilentlyContinue).Path -eq $env:OFFICIAL_EXE) { return }
+        $tray = $root.FindAll($scope,$all) | Where-Object { $_.Current.ClassName -eq 'Shell_TrayWnd' } | Select-Object -First 1
+        if (!$tray) { return }
+        $entry = @($tray.FindAll($desc,$all) | Where-Object {
+            !$_.Current.IsOffscreen -and $_.Current.Name -match '^(ChatGPT|Codex)\b' -and
+            $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button
+        })
+        if ($entry.Count -ne 1) { return }
+        $r = $entry[0].Current.BoundingRectangle
+        $x = [int]($r.X+$r.Width/2); $y = [int]($r.Y+$r.Height/2)
+        $hit = Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))
+        if ($hit.ToInt64() -eq $tray.Current.NativeWindowHandle) {
+            Capture 'before-taskbar'
+            [DesktopReadyNative]::Click($x,$y)
+        }
+    """], env={**os.environ, 'OFFICIAL_EXE': str(exe), 'REPORT': str(report),
+                'DESKTOP_HELPER': str(tools/'windows_desktop_ready.ps1')})
+
+
 def capture(name):
     if win:
         native('capture', name)
@@ -317,6 +343,8 @@ def main():
     wait(stopped)
     launch()
     wait(ready, 120)
+    if win:
+        restore_from_taskbar()
     click(wait(lambda:find(r'^(New chat|新聊天)')), 'new-chat')
     current = wait(lambda:find(r'6\.[13].*(?:astra|sol)'))
     capture('reopened')
