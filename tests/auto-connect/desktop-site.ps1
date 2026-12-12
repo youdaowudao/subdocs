@@ -11,13 +11,11 @@ function Invoke-BrowserClick($button,[IntPtr]$window) {
     Click-Visible $button $window
     return $true
   } catch {
-    # A WSL update dialog can arrive between capture and the hit test.
-    # Retry only a click explicitly refused before any input was sent.
+    # A newly arriving window can have no title yet. The outer loop
+    # will inspect the current foreground and find the actual button
+    # again. Retry only a refusal made before sending any mouse input.
     if ($_.Exception.Message -ne 'Refusing input: target not the foreground hit window') {throw}
-    $now=Describe (Owner-Root ([DesktopReadyNative]::GetForegroundWindow()))
-    if ($now.name -notin @('wsl','WindowsTerminal','OpenConsole') -or $now.title -notmatch 'wsl\.exe') {throw}
-    Capture "$Label-blocked"
-    $null=Complete-Transient @{foreground=$now}
+    $null=Snapshot "$Label-blocked"
     return $false
   }
 }
@@ -36,14 +34,8 @@ function Test-ObscuredButton($button,[IntPtr]$window) {
   Capture "$Label-covered-control"
   $point=New-Object DesktopReadyNative+Point($x,$y)
   if ((Owner-Root ([DesktopReadyNative]::WindowFromPoint($point))) -ne $cover) {throw 'Negative control failed to cover the browser button'}
-  try {
-    Invoke-BrowserClick $button $window | Out-Null
-  } catch {
-    if ($_.Exception.Message -ne 'Refusing input: target not the foreground hit window') {throw}
-    Write-Host 'PASS visible negative control prevented browser input'
-    return
-  }
-  throw 'Obscured browser control accepted input'
+  if (Invoke-BrowserClick $button $window) {throw 'Obscured browser control accepted input'}
+  Write-Host 'PASS visible negative control prevented browser input'
 }
 try {
   do {
