@@ -14,7 +14,8 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
-NEW_MODELS = {'gpt-6.2-sol', 'gpt-6.2-astra'}
+ASTRA = 'gpt-6.3-astra'
+NEW_MODELS = {'gpt-6.2-sol', 'gpt-6.2-astra', ASTRA}
 DEFAULT = 'gpt-6.1-sol'
 CUSTOM = 'user-custom-kept'
 AUTH = b'{"OPENAI_API_KEY":"sk-legacy-picker-test-fixture"}\n'
@@ -83,9 +84,13 @@ def check_models(codex, home, config, custom, domestic, *, upgraded):
     for slug in [*domestic, CUSTOM]:
         assert counts[slug] == 1, f'Wrong picker count for {slug}: {counts[slug]}'
     for slug in NEW_MODELS:
-        assert counts[slug] == int(upgraded), f'Wrong picker count for {slug}: {counts[slug]}'
+        assert counts[slug] == int(upgraded or slug != ASTRA), f'Wrong picker count for {slug}: {counts[slug]}'
     assert len(models) == len(counts), 'Duplicate entries in the visible picker'
     selected = tomllib.loads((home / 'config.toml').read_text(encoding='utf-8-sig'))
+    assert selected['desktop']['enabled-reasoning-efforts'].count('persistent') == int(upgraded)
+    if upgraded:
+        astra = next(row for row in models if row['id'] == ASTRA)
+        assert 'persistent' in [level['reasoningEffort'] for level in astra['supportedReasoningEfforts']]
     for field in ('model', 'model_provider', 'model_providers', 'approval_policy'):
         assert selected[field] == config[field], f'{field} changed'
     assert (home / 'auth.json').read_bytes() == AUTH, 'Credentials changed'
@@ -143,7 +148,7 @@ def verify(codex, old_scripts, pwsh):
                     check_models(codex, home, config, custom, domestic, upgraded=True)
                     assert [(home / path).read_bytes() for path in files] == previous, 'Repeated import changed files'
                 assert (cache.read_bytes() if cache.exists() else None) == before_cache, 'Cache changed'
-                print(f'{version} {old_script.suffix[1:]} {scenario} PASS {DEFAULT}, custom, 10 domestic, both GPT-6.2',
+                print(f'{version} {old_script.suffix[1:]} {scenario} PASS {DEFAULT}, custom, 10 domestic, both GPT-6.2, GPT-6.3 Astra and persistent',
                       flush=True)
 
 

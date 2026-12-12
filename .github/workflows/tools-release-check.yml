@@ -97,7 +97,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/codex-test-backend"
-          curl -fSL --retry 2 https://github.com/openai/codex/releases/download/rust-v0.170.0/codex-x86_64-unknown-linux-musl.tar.gz -o "$RUNNER_TEMP/codex-test-backend/codex.tar.gz"
+          curl -fSL --retry 2 https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-x86_64-unknown-linux-musl.tar.gz -o "$RUNNER_TEMP/codex-test-backend/codex.tar.gz"
           tar -xzf "$RUNNER_TEMP/codex-test-backend/codex.tar.gz" -C "$RUNNER_TEMP/codex-test-backend"
           echo "TEST_CODEX=$RUNNER_TEMP/codex-test-backend/codex-x86_64-unknown-linux-musl" >> "$GITHUB_ENV"
           echo "TEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
@@ -114,7 +114,7 @@ jobs:
           done
           mkdir -p "$RUNNER_TEMP/previous-models"
           for ext in sh ps1; do
-            curl -fSL --retry 2 "https://raw.githubusercontent.com/youdaowudao/subdocs/b75b86296102cf6930c3900fe0c1154778e5c4a6/usegoodai-codex-installer/codex-domestic-models/install/codex-models.$ext" -o "$RUNNER_TEMP/previous-models/codex-models.$ext"
+            curl -fSL --retry 2 "https://raw.githubusercontent.com/youdaowudao/subdocs/8cf61b50c1517b2fa9b57202157451eda7224aa2/usegoodai-codex-installer/codex-domestic-models/install/codex-models.$ext" -o "$RUNNER_TEMP/previous-models/codex-models.$ext"
           done
           python3 usegoodai-codex-installer/codex-domestic-models/tests/test_legacy_picker.py \
             --codex "$RUNNER_TEMP/codex-0.162.1/codex-x86_64-unknown-linux-musl" \

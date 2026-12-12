@@ -109,6 +109,8 @@ def verify_import(home, backend):
     expected = [model['slug'] for model in json.loads((ROOT / 'src/models.json').read_text())['models']]
     require(sorted(managed) == sorted(expected) and len(managed) == 10, 'Wrong managed models')
     require(len(ids) == len(set(ids)), 'Duplicate model IDs')
+    require(config['desktop']['enabled-reasoning-efforts'].count('persistent') == 1, 'Missing or duplicate Persistent option')
+    require(NEW_MODELS.issubset(ids), 'Missing GPT-6.2 or GPT-6.3 Astra')
     require('gpt-6.1-terra' in ids and all(item in ids for item in managed), 'Missing models')
     native = execute('native-validate-' + home.name, [str(backend), 'debug', 'models'], env=environment(home))
     require(native.returncode == 0, 'Official backend rejected the imported catalog')
@@ -264,7 +266,7 @@ def main():
         visible = [row['id'] for row in picker(backend, home)]
         managed = json.loads((home / 'usegoodai-models.managed.json').read_text())
         require(all(visible.count(slug) == 1 for slug in [*NEW_MODELS, *managed]),
-                'The official App backend picker is missing or duplicating GPT-6.2 or a domestic model')
+                'The official App backend picker is missing or duplicating GPT-6.2, GPT-6.3 Astra or a domestic model')
     check('delivered third app runs the candidate installer', shipped_app)
 
     (REPORT / 'checks.json').write_text(json.dumps(CHECKS, ensure_ascii=False, indent=2))

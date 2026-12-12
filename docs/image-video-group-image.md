@@ -44,7 +44,7 @@ curl -fsSL https://docs.usegoodai.com/install/usegoodai-imagines-tool/install.sh
 <details>
 <summary>不想用 PowerShell？</summary>
 
-直接[下载工具合集 ZIP](/download/usegoodai-tools.zip)，解压后按系统打开。Windows 只有一个 `1.UseGoodAI中转快速接入助手.exe`，生图和国产模型导入都在同一窗口；点下方「生图工具」。Mac 先双击打开一次 `1.UseGoodAI中转快速接入助手.app`，再双击 `2.UseGoodAI生图工具.app`，装好后保持窗口打开，到网站选**专门画图分组**的密钥点「一键导入」，或把 Key 粘贴进窗口。
+直接[下载工具合集 ZIP](/download/usegoodai-tools.zip)，解压后按系统打开。Windows 只有一个 `1.UseGoodAI中转快速接入助手.exe`，在助手下方点**生图工具**，再点**打开中转站 API 密钥页**，选画图分组的密钥点**一键导入**。Mac 先双击打开一次 `1.UseGoodAI中转快速接入助手.app`，再双击 `2.UseGoodAI生图工具.app`，装好后保持窗口打开，到网站选**专门画图分组**的密钥点「一键导入」，或把 Key 粘贴进窗口。
 
 </details>
 

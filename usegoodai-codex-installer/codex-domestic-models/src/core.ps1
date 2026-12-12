@@ -386,7 +386,16 @@ function Merge-ModelCatalog($Existing, $Official, $Domestic, $Managed, $Info) {
   Test-ModelCatalogShape $result
 
   $efforts = @()
-  if ($Info.Values.ContainsKey('desktop.enabled-reasoning-efforts')) { $efforts = Get-TomlStringArray $Info.Values['desktop.enabled-reasoning-efforts'] }
+  if ($Info.Values.ContainsKey('desktop.enabled-reasoning-efforts')) {
+    $efforts = Get-TomlStringArray $Info.Values['desktop.enabled-reasoning-efforts']
+    # Only migrate the previous installer default when adding Astra to a managed catalog.
+    $astra = $byId['gpt-6.3-astra']
+    if ($Managed -and $Existing -and $astra -and $Existing.models.slug -cnotcontains 'gpt-6.3-astra' -and
+        $efforts.Count -eq 7 -and ($efforts -join ',') -ceq 'none,low,medium,high,xhigh,ultra,max' -and
+        $astra.supported_reasoning_levels.effort -ccontains 'persistent') {
+      $efforts += 'persistent'
+    }
+  }
   else { $efforts = @($result.models | Where-Object { $_.slug -match '^gpt-' } | ForEach-Object { $_.supported_reasoning_levels } | ForEach-Object { $_.effort }) }
   $efforts += @($Domestic.models | ForEach-Object { $_.supported_reasoning_levels } | ForEach-Object { $_.effort })
   $effortOrder = @('none','minimal','low','medium','high','xhigh','ultra','max')

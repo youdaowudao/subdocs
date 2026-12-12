@@ -62,33 +62,107 @@ test('an installed newer version is shown as preserved instead of offered a down
   assert.equal(vm.runInContext('imageGuide()', panel.context).includes('不降级'), true)
 })
 
-test('Codex and Claude show the website import guide above the manual fallback', () => {
+test('domestic models show when to import or refresh GPT-6.3 Astra', () => {
+  for (const state of ['none', 'active', 'inactive']) {
+    const panel = imagePanel({ state: 'none' })
+    vm.runInContext(`state.models = {state: '${state}', count: 10}; setTool('models')`, panel.context)
+    assert.match(panel.element('notice-text').textContent, /GPT-6\.3 Astra/)
+    assert.equal(panel.element('connect-label').textContent, state === 'active' ? '重新导入国产模型' : '导入国产模型')
+    assert.equal(panel.element('remove-models').hidden, state === 'none')
+  }
+})
+
+test('the three tabs show the website import guide and fold away the manual form', () => {
   const panel = imagePanel({ state: 'outdated', updateAvailable: true });
   const run = (code) => vm.runInContext(code, panel.context);
-  run("state.models = { state: 'inactive' }; setTool('codex')");
+  run("state.models = { state: 'inactive' }; state.status = { state: 'none', appInstalled: true }; setTool('codex')");
   assert.equal(panel.element('connect-label').textContent, '一键连接');
-  assert.equal(panel.element('check-update').hidden, false);
-  assert.equal(panel.element('version-line').hidden, true);
+  assert.equal(panel.element('page-intro').hidden, false);
+  assert.equal(panel.element('status').hidden, true);
+  assert.equal(panel.element('connect-form').hidden, true);
+  assert.equal(panel.element('manual-entry').hidden, false);
   assert.match(panel.element('page-steps').textContent, /编程分组.*一键导入 Codex/);
   assert.equal(panel.element('go-image-state').textContent, '可更新');
   assert.equal(panel.element('go-models-state').textContent, '需重新导入');
   assert.equal(panel.element('tools').hidden, false);
 
-  run("setTool('claude')");
+  run("state.claude = { state: 'none' }; setTool('claude')");
   assert.equal(panel.element('connect-label').textContent, '一键连接');
-  assert.equal(panel.element('version-line').hidden, false);
+  assert.equal(panel.element('connect-form').hidden, true);
   assert.match(panel.element('page-steps').textContent, /Claude 分组.*一键导入 Claude/);
   assert.equal(panel.element('tools').hidden, true);
 
-  run("setTool('antigravity')");
+  run("state.antigravity = { state: 'none', cliDetected: true }; setTool('antigravity')");
   assert.match(panel.element('page-steps').textContent, /Gemini 分组.*一键导入 Antigravity/);
   assert.equal(panel.element('connect-label').textContent, '一键连接');
-  assert.equal(panel.element('version-line').hidden, false);
+  assert.equal(panel.element('connect-form').hidden, true);
 
   run("setTool('image')");
   assert.equal(panel.element('page-intro').hidden, true);
-  assert.equal(panel.element('check-update').hidden, true);
+  assert.equal(panel.element('manual-entry').hidden, true);
+  assert.equal(panel.element('connect-form').hidden, false);
 })
+
+test('manual connection preserves the empty-key prompt, reads clipboard and collapses on success', async () => {
+  const panel = imagePanel({ state: 'none' });
+  const run = (code) => vm.runInContext(code, panel.context);
+  const app = panel.context.window.go.main.App;
+  const manual = panel.element('manual-entry');
+  let clipboard = 'sk-stale-clipboard-fixture';
+  let reads = 0;
+  app.ClipboardKey = async () => {
+    reads++;
+    return clipboard;
+  };
+  app.Connect = async (key) => {
+    panel.calls.push(key);
+    return key
+      ? { tone: 'success', status: { state: 'usegoodai', name: '编程密钥', key: 'sk-fixture****masked' } }
+      : { tone: 'error', message: '还没有输入密钥。', action: 'open-site' };
+  };
+  run("state.status = { state: 'none', appInstalled: true }; setTool('codex')");
+  await run('fillFromClipboard()');
+  assert.equal(reads, 0);
+  clipboard = '';
+  manual.handlers.click();
+  assert.equal(panel.element('connect-form').hidden, false);
+  run('submit()');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(panel.calls, ['']);
+  assert.equal(panel.element('notice-text').textContent, '还没有输入密钥。');
+  assert.equal(panel.element('connect-form').hidden, false);
+
+  manual.handlers.click();
+  clipboard = 'sk-synthetic-clipboard-key';
+  manual.handlers.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  run('submit()');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(panel.calls, ['', clipboard]);
+  assert.equal(panel.element('status-title').textContent, '已接入 UseGoodAI');
+  assert.equal(panel.element('status-name').textContent, '编程密钥');
+  assert.equal(panel.element('status-key').textContent, 'sk-fixture****masked');
+  assert.equal(panel.element('page-intro').hidden, true);
+  assert.equal(panel.element('connect-form').hidden, true);
+});
+
+test('image setup opens the API keys page and the footer opens the site homepage', () => {
+  const panel = imagePanel({ state: 'none' });
+  const app = panel.context.window.go.main.App;
+  app.OpenAPIKeys = () => panel.calls.push('keys');
+  app.OpenSite = () => panel.calls.push('home');
+  vm.runInContext("setTool('codex'); setTool('image')", panel.context);
+  const notice = panel.element('notice-action');
+  assert.equal(notice.hidden, false);
+  assert.equal(notice.textContent, '打开中转站 API 密钥页');
+  notice.handlers.click();
+  panel.element('open-site').handlers.click();
+
+  vm.runInContext("showNotice('error', '还没有输入密钥。', 'open-site')", panel.context);
+  assert.equal(notice.textContent, '打开中转站网站');
+  notice.handlers.click();
+  assert.deepEqual(panel.calls, ['keys', 'home', 'home']);
+});
 
 test('Antigravity download guidance reflects App detection, not connection status; no model count', async () => {
   const panel = imagePanel({ state: 'none' });
@@ -115,7 +189,7 @@ test('Antigravity download guidance reflects App detection, not connection statu
   await run('refreshAntigravityStatus()');
   assert.equal(panel.element('get-app').hidden, true);
   assert.equal(panel.element('status-key').textContent, 'sk-masked');
-  assert.equal(panel.element('status-title').textContent, '已保存 UseGoodAI 配置');
+  assert.equal(panel.element('status-title').textContent, '已接入 UseGoodAI');
   app.AntigravityStatus = async () => ({ state: 'other', appDetected: true, issue: '检测到其他网关配置' });
   await run('refreshAntigravityStatus()');
   assert.equal(panel.element('status-title').textContent, '需要检查接入配置');
@@ -132,21 +206,19 @@ test('the assistant checks silently and asks before downloading a new Windows ve
   run('updateReady = true')
   banner.hidden = true
   panel.element('notice').hidden = true
-  panel.element('version').textContent = '1.2.9'
+  panel.element('version').textContent = '1.2.10'
   app.CheckAssistantUpdate = async () => { throw new Error('offline') }
   await run('checkAssistantUpdate(bridge())')
   assert.equal(banner.hidden, true)
   assert.equal(panel.element('update-check-notice').hidden, true)
   await run('checkAssistantUpdate(bridge(), true)')
   assert.equal(panel.element('update-check-message').textContent, 'offline')
-  assert.equal(panel.element('check-update-state').textContent, '检查失败')
 
   app.CheckAssistantUpdate = async () => ''
   run("setTool('claude')")
   panel.element('check-update-link').handlers.click()
   await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(panel.element('check-update-state').textContent, '已是最新')
-  assert.match(panel.element('update-check-message').textContent, /最新版 1.2.9/)
+  assert.match(panel.element('update-check-message').textContent, /最新版 1.2.10/)
 
   app.CheckAssistantUpdate = async () => '1.1.23'
   app.DownloadAssistantUpdate = async () => { panel.calls.push('download'); return '校验失败' }
@@ -154,7 +226,6 @@ test('the assistant checks silently and asks before downloading a new Windows ve
   await run('checkAssistantUpdate(bridge())')
   assert.equal(banner.hidden, false)
   assert.match(message.textContent, /1\.1\.23/)
-  assert.equal(panel.element('check-update-state').textContent, '有新版')
   assert.deepEqual(panel.calls, [])
   await button.handlers.click()
   assert.deepEqual(panel.calls, ['download'])
@@ -173,6 +244,7 @@ test('a manual check on Claude reports its failure while a connection is in prog
   panel.context.window.go.main.App.CheckAssistantUpdate = () => new Promise((_, reject) => { failCheck = reject })
   run("updateReady = true; setTool('claude')")
   panel.element('check-update-link').handlers.click()
+  assert.equal(panel.element('update-check-message').textContent, '检查中…')
   run("setBusy(true); showNotice('info', '正在连接…')")
   failCheck('下载站返回 HTTP 503')
   await new Promise((resolve) => setImmediate(resolve))
@@ -183,18 +255,22 @@ test('a manual check on Claude reports its failure while a connection is in prog
 
 test('the Chinese card shows its progress while PowerShell is open', async () => {
   const panel = imagePanel({ state: 'none' })
-  vm.runInContext("setTool('codex')", panel.context)
+  vm.runInContext("state.status = { state: 'usegoodai' }; setTool('codex')", panel.context)
+  panel.element('manual-entry').handlers.click()
+  panel.element('key').value = 'sk-unsubmitted-draft'
   let finishChinese
   panel.context.window.go.main.App.RunChinese = () => new Promise((resolve) => { finishChinese = resolve })
   const button = panel.element('run-chinese')
   const run = button.handlers.click()
   assert.equal(button.disabled, true)
-  assert.equal(panel.element('run-chinese-description').textContent, '正在中文化…')
+  assert.equal(panel.element('run-chinese-state').textContent, '正在中文化…')
   finishChinese({ tone: 'success', message: '中文化完成' })
   await run
   assert.equal(button.disabled, false)
-  assert.equal(panel.element('run-chinese-description').textContent, '没梯子才需要，界面换中文')
+  assert.equal(panel.element('run-chinese-state').textContent, '没梯子才用')
   assert.equal(panel.element('notice-text').textContent, '中文化完成')
+  assert.equal(panel.element('connect-form').hidden, false)
+  assert.equal(panel.element('key').value, 'sk-unsubmitted-draft')
 })
 
 test('startup takes pending website links before enabling or checking for updates', async () => {
@@ -207,7 +283,7 @@ test('startup takes pending website links before enabling or checking for update
   let finishImport
   const app = window.go.main.App
   Object.assign(app, {
-    Info: async () => ({ version: '1.2.9' }),
+    Info: async () => ({ version: '1.2.10' }),
     Status: async () => null,
     ImageStatus: async () => null,
     ModelsStatus: async () => null,
@@ -220,20 +296,20 @@ test('startup takes pending website links before enabling or checking for update
 
   const startup = run('start()')
   await new Promise((resolve) => setImmediate(resolve))
-  panel.element('check-update').handlers.click()
+  panel.element('check-update-link').handlers.click()
   assert.equal(finishCheck, undefined)
   takeLinks(['synthetic-pending-link'])
   await startup
-  assert.equal(panel.element('check-update').disabled, true)
-  assert.equal(panel.element('check-update-state').textContent, '检查中…')
-  finishCheck('1.2.10')
+  assert.equal(panel.element('check-update-link').disabled, true)
+  assert.equal(panel.element('update-check-notice').hidden, true)
+  finishCheck('1.2.11')
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(panel.element('assistant-update-button').disabled, true)
   finishImport({ ok: false, result: { tone: 'error', message: '导入链接无效' } })
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(panel.element('notice-text').textContent, '导入链接无效')
   assert.equal(panel.element('assistant-update-button').disabled, false)
-  assert.equal(panel.element('check-update-state').textContent, '有新版')
+  assert.equal(panel.element('assistant-update-message').textContent, '新版 1.2.11')
 })
 
 test('website image import stays on the image page and merges clicks in progress', async () => {

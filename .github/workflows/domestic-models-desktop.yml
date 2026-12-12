@@ -1,0 +1,54 @@
+name: 国产模型导入后官方 Codex 桌面验收
+on:
+  workflow_dispatch:
+  push:
+    branches: [actions-test]
+    paths:
+      - tests/domestic-models-desktop.py
+      - tests/domestic-terminal-prompt.swift
+      - .github/workflows/domestic-models-desktop.yml
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: windows-11-arm
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - run: python -m pip install cryptography==44.0.0 websocket-client==1.9.0
+      - name: Windows 真实交互桌面就绪检查
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/domestic-desktop/readiness"
+          if (-not $?) { throw 'Runner desktop not ready' }
+      - name: 从合集导入后在官方 App 新建任务，核对本机模拟请求和文件
+        shell: bash
+        run: python -B tests/domestic-models-desktop.py
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: domestic-desktop-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/domestic-desktop/
+            ${{ runner.temp }}/models-import-window/report.json
+            ${{ runner.temp }}/models-import-window/*.png
+          if-no-files-found: error
+          retention-days: 30

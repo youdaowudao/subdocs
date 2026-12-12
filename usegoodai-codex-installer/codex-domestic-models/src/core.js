@@ -268,11 +268,26 @@ var DomesticModels = (function () {
         result = JSON.parse(JSON.stringify(existing || app)); result.models = order.map(function (id) { return byId[id]; });
         result.models.forEach(function (model) { if (/^gpt-/i.test(model.slug)) { gotGPT = true; } });
         if (!gotGPT) { fail('未取得 GPT 完整目录，停止导入。'); }
-        if (own(info.values, 'desktop.enabled-reasoning-efforts')) { levels = stringArray(info.values['desktop.enabled-reasoning-efforts']); }
-        else { result.models.forEach(function (m) { if (/^gpt-/i.test(m.slug)) { m.supported_reasoning_levels.forEach(function (r) { levels.push(r.effort); }); } }); }
+        if (own(info.values, 'desktop.enabled-reasoning-efforts')) {
+            levels = stringArray(info.values['desktop.enabled-reasoning-efforts']);
+            // Only migrate the previous installer default when adding Astra to a managed catalog.
+            var astra = byId['gpt-6.3-astra'];
+            if (managed.length && existing && astra && !existing.models.some(function (m) { return m.slug === astra.slug; }) &&
+                    JSON.stringify(levels) === '["none","low","medium","high","xhigh","ultra","max"]' &&
+                    astra.supported_reasoning_levels.some(function (r) { return r.effort === 'persistent'; })) {
+                levels.push('persistent');
+            }
+        } else {
+            result.models.forEach(function (m) { if (/^gpt-/i.test(m.slug)) { m.supported_reasoning_levels.forEach(function (r) { levels.push(r.effort); }); } });
+        }
         domestic.models.forEach(function (m) { m.supported_reasoning_levels.forEach(function (r) { levels.push(r.effort); }); });
-        var unique = dict(); levels.forEach(function (level) { if (effortOrder.indexOf(level) < 0) { fail('桌面档位存在未知值，停止导入。'); } unique[level] = true; });
-        return {catalog: validateCatalog(result), efforts: effortOrder.filter(function (level) { return own(unique, level); }), managed: domestic.models.map(function (m) { return m.slug; })};
+        var unique = dict(), extra = [];
+        levels.forEach(function (level) {
+            if (!level || own(unique, level)) { return; }
+            unique[level] = true;
+            if (effortOrder.indexOf(level) < 0) { extra.push(level); }
+        });
+        return {catalog: validateCatalog(result), efforts: effortOrder.filter(function (level) { return own(unique, level); }).concat(extra), managed: domestic.models.map(function (m) { return m.slug; })};
     }
     function transaction(io, files, backend, home, original, readSet) {
         var stamp = io.stamp(), stage = io.join(home, '.usegoodai-models-' + stamp), snapshots = [], committed = [], written = [];

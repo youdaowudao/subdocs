@@ -100,7 +100,11 @@ add('invalid_existing', case(existing={'models':[{'slug':'gpt-old'}]}), False)
 add('duplicate_slugs', case(app={'models':[GPT,GPT]}), False)
 add('managed_gpt', case(managed=['gpt-original']), False)
 add('managed_invalid', case(managed=[123]), False)
-add('unknown_effort', case('[desktop]\nenabled-reasoning-efforts=["turbo"]\n'), False)
+add('unknown_effort', case('[desktop]\nenabled-reasoning-efforts=["turbo","persistent","turbo"]\n'))
+OLD_LEVELS = ['none', 'low', 'medium', 'high', 'xhigh', 'ultra', 'max']
+for name, levels in [('standard', OLD_LEVELS), ('custom', ['high']), ('reordered', OLD_LEVELS[::-1])]:
+    add('upgrade_' + name, case('[desktop]\nenabled-reasoning-efforts=' + json.dumps(levels) + '\n',
+                                existing=APP, managed=['deepseek-flash'], official=OFFICIAL))
 add('effort_not_array', case('[desktop]\nenabled-reasoning-efforts="high"\n'), False)
 add('effort_nonstring', case('[desktop]\nenabled-reasoning-efforts=[123]\n'), False)
 add('duplicate_desktop', case('[desktop]\na=1\n[desktop]\nb=2\n'), False)
@@ -162,6 +166,14 @@ class ModelTests(unittest.TestCase):
                             self.assertEqual(result[slug], item)
                     for item in DOMESTIC['models']:
                         self.assertEqual(result[item['slug']], item)
+
+    def test_astra_desktop_efforts(self):
+        results = dict(zip(CASES, self.outputs['mac_core']))
+        for name in ('official_snapshot_supplements_old_backend', 'upgrade_standard'):
+            self.assertEqual(results[name]['efforts'], OLD_LEVELS + ['persistent'])
+        for name in ('upgrade_custom', 'upgrade_reordered'):
+            self.assertNotIn('persistent', results[name]['efforts'])
+        self.assertEqual(results['unknown_effort']['efforts'][-2:], ['turbo', 'persistent'])
 
     def test_deepseek_1017_retired(self):
         self.assertNotIn('deepseek-v4.1-flash-1017', [m['slug'] for m in DOMESTIC['models']])
@@ -966,7 +978,12 @@ class WindowsImportTests(unittest.TestCase):
         cls.cases = {}
         for name, config in {**WIN_CONFIGS, **WIN_BAD}.items():
             cls.cases[name] = {'config': config}
-        cls.cases['cache_newer'] = {'config': b'model = "x"\n', 'cache': windows_cache('0.170.0', [newer, future, {'slug': 'broken'}])}
+        for name, levels in [('standard', OLD_LEVELS), ('custom', ['high']), ('reordered', OLD_LEVELS[::-1])]:
+            cls.cases['upgrade_' + name] = {
+                'config': ('[desktop]\nenabled-reasoning-efforts=' + json.dumps(levels) + '\n').encode(),
+                'catalog': json.dumps(APP), 'managed': '["deepseek-flash"]',
+            }
+        cls.cases['cache_newer'] = {'config': b'model = "x"\n', 'cache': windows_cache(build.OFFICIAL_SNAPSHOT_VERSION, [newer, future, {'slug': 'broken'}])}
         cls.cases['cache_older'] = {'config': b'model = "x"\n', 'cache': windows_cache('0.100.0', [older, only_old])}
         cls.cases['cache_corrupt'] = {'config': b'model = "x"\n', 'cache': '{not json'}
         cls.cases['cache_wrong_shape'] = {'config': b'model = "x"\n', 'cache': '{"models": "nope"}'}
@@ -982,7 +999,7 @@ class WindowsImportTests(unittest.TestCase):
             'config': b'model_catalog_json = "' + str(cls.root / 'existing_catalog_refresh' / 'usegoodai-models.json').encode() + b'"\n',
             'catalog': json.dumps({'models': [stale, custom, gone, retired], 'top': {'keep': True}}),
             'managed': json.dumps(['renamed-domestic']),
-            'cache': windows_cache('0.170.0', [newer, future, retired]),
+            'cache': windows_cache(build.OFFICIAL_SNAPSHOT_VERSION, [newer, future, retired]),
         }
         for name, case in cls.cases.items():
             directory = cls.root / name
@@ -1035,6 +1052,15 @@ class WindowsImportTests(unittest.TestCase):
                 for item in DOMESTIC['models']:
                     for level in item['supported_reasoning_levels']:
                         self.assertIn(level['effort'], efforts)
+
+    def test_astra_desktop_efforts(self):
+        for name in ('cache_corrupt', 'upgrade_standard', 'upgrade_custom', 'upgrade_reordered'):
+            expected = name in ('cache_corrupt', 'upgrade_standard')
+            config = tomllib.loads(self.first_bytes[name][0].decode('utf-8-sig'))
+            levels = config['desktop']['enabled-reasoning-efforts']
+            self.assertEqual(levels.count('persistent'), int(expected), name)
+            if expected:
+                self.assertEqual(levels, OLD_LEVELS + ['persistent'])
 
     def test_custom_effort_and_bom_survive(self):
         after = tomlish((self.root / 'custom_effort_kept' / 'config.toml').read_text())

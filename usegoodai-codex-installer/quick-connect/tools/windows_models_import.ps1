@@ -31,8 +31,8 @@ function Find-Text([string]$Text) {
   $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
     Where-Object { ([string]$_.Current.Name).Trim() -ceq $Text } | Select-Object -First 1
 }
-function Wait-Text([string]$Text) {
-  $deadline = (Get-Date).AddSeconds(25)
+function Wait-Text([string]$Text, [int]$Seconds = 25) {
+  $deadline = (Get-Date).AddSeconds($Seconds)
   do {
     $element = Find-Text $Text
     if ($null -ne $element) { return $element }
@@ -98,7 +98,7 @@ try {
   $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
   if (@($manifest).Count -ne 10) { throw '助手窗口没有完成 10 个国产模型的导入' }
   $catalog = Get-Content -LiteralPath $catalogPath -Raw -Encoding UTF8 | ConvertFrom-Json
-  foreach ($id in @('gpt-6.2-sol','gpt-6.2-astra') + $manifest) {
+  foreach ($id in @('gpt-6.2-sol','gpt-6.2-astra','gpt-6.3-astra') + $manifest) {
     if (@($catalog.models | Where-Object { $_.slug -ceq $id -and $_.visibility -ceq 'list' }).Count -ne 1) {
       throw "导入后缺少或重复 $id"
     }
@@ -112,6 +112,7 @@ try {
     Start-Sleep -Milliseconds 200
   } until ((Get-Date) -gt $deadline)
   $afterConfig = [IO.File]::ReadAllText((Join-Path $homePath 'config.toml'))
+  if (-not $afterConfig.Contains('"persistent"')) { throw '缺少 persistent 桌面档位' }
   if (-not $afterConfig.Contains('model = "gpt-6.1-sol"') -or
       -not $afterConfig.Contains('approval_policy = "never"') -or -not $afterConfig.Contains('usegoodai-models.json')) {
     throw '导入未启用目录，或原设置发生变化'
@@ -120,20 +121,32 @@ try {
       (Test-Path -LiteralPath (Join-Path $homePath 'models_cache.json'))) { throw '原凭据或缓存发生变化' }
   $unpacked = Join-Path $env:LOCALAPPDATA 'UseGoodAI/QuickConnect/models-tool/codex-models.ps1'
   if ((Get-FileHash -LiteralPath $unpacked).Hash -ne (Get-FileHash -LiteralPath $source).Hash) { throw 'EXE 解出的脚本与上层源码不一致' }
-  $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-  try {
-    Assert-VisibleTarget $process.MainWindowHandle 'import-result'
-    $graphics.CopyFromScreen($bounds.Location,[System.Drawing.Point]::Empty,$bounds.Size)
-    $bitmap.Save((Join-Path $work 'import-result.png'))
-  } finally { $graphics.Dispose(); $bitmap.Dispose() }
+  # The files are ready before the import process has finished. Wait for
+  # the Codex tab, then verify the same workflow in the already-imported UI.
+  [void](Wait-Text '一键中文化')
+  Start-Sleep -Milliseconds 500
+  Assert-VisibleTarget $process.MainWindowHandle 'import-result'
+  Capture 'import-result'
+  $firstHash = (Get-FileHash -LiteralPath $catalogPath).Hash
+  Click-Text '国产模型' '重新导入国产模型'
+  [void](Wait-Text '已导入 10 个国产模型')
+  Start-Sleep -Milliseconds 500
+  Assert-VisibleTarget $process.MainWindowHandle 'reimport'
+  Capture 'reimport'
+  Click-Text '重新导入国产模型' '确认导入（会关闭 Codex）'
+  Click-Text '确认导入（会关闭 Codex）'
+  [void](Wait-Text '一键中文化' 90)
+  if ((Get-FileHash -LiteralPath $catalogPath).Hash -cne $firstHash -or
+      [IO.File]::ReadAllText((Join-Path $homePath 'config.toml')) -cne $afterConfig -or
+      [IO.File]::ReadAllText((Join-Path $homePath 'auth.json')) -cne $auth) {
+    throw '重复导入改变了模型目录、配置或凭据'
+  }
   @{
     version = (Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion
     system = [Environment]::OSVersion.VersionString
     embedded_script_sha256 = (Get-FileHash -LiteralPath $unpacked).Hash
     count = @($manifest).Count
-    result = '原生窗口双击确认，执行内置脚本并写入 10 个国产模型和两个 GPT-6.2，原默认模型和 Key 保留'
+    result = '原生窗口首次导入和重新导入，执行内置脚本并写入 10 个国产模型、两个 GPT-6.2、GPT-6.3 Astra 和 persistent，原默认模型和 Key 保留'
   } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'report.json') -Encoding UTF8
 } finally {
   Copy-Item -LiteralPath (Join-Path $homePath 'config.toml') -Destination (Join-Path $work 'observed-config.toml') -Force -ErrorAction SilentlyContinue

@@ -191,7 +191,7 @@ test('tool-set download keeps Windows in one GUI and bundles the current image t
   const macReadme = entries.get('Mac-Apple芯片/使用说明.txt').body.toString('utf8')
   for (const step of ['隐私与安全性', '仍要打开', `1.${product}`, '2.UseGoodAI生图工具', '3.Codex国产模型导入']) assert.ok(macReadme.includes(step), step)
   const windowsReadme = entries.get('Windows-x64/使用说明.txt').body.toString('utf8')
-  for (const step of ['仍要运行', `1.${product}`, '一键导入 Codex', '打开中转站 API 密钥页', '「一键连接」', '「生图工具」', '「国产模型」', '「一键中文化」']) assert.ok(windowsReadme.includes(step), step)
+  for (const step of ['仍要运行', `1.${product}`, '一键导入 Codex', '打开中转站 API 密钥页', '「手动粘贴 Key」', '「一键连接」', '「生图工具」', '「国产模型」', '「一键中文化」']) assert.ok(windowsReadme.includes(step), step)
   assert.ok(![...entries.keys()].some((name) => /SHA256SUMS|来源记录/.test(name)))
 })
 
@@ -215,11 +215,11 @@ test('previous stable tool set and helper stay downloadable beside the current o
   const entries = readZip(data)
   const window = entries.get(`Windows-x64/1.${product}.exe`).body
   assert.deepEqual(window, await readFile(new URL(`docs/public/download/previous/${exeName}`, root)))
-  // Preserve the exact last public 20261205-1957 release for rollback.
+  // Preserve the exact last public 20261208-1902 release for rollback.
   const sha256 = (body) => createHash('sha256').update(body).digest('hex')
-  assert.equal(stamp, '20261205-1957')
-  assert.equal(sha256(data), '8d4efb002da8d0f8cbbacb5ebf934d758c45c22484d95d40588ba20c2cc860ea')
-  assert.equal(sha256(window), '499901513037c6d51590b98b129edadc897602271d84b612495fb68283fa8274')
+  assert.equal(stamp, '20261208-1902')
+  assert.equal(sha256(data), '6104cca72b5b69249d75e3818f04c6657d9bd730c9ce98526d313da050f846b0')
+  assert.equal(sha256(window), 'e3ce3b78e654ef40a66f11fb7f74b0cecaddf03983d552ccafc9bae110bbccf1')
   assert.equal(
     sha256(entries.get('Mac-Apple芯片/2.UseGoodAI生图工具.app/Contents/Resources/tool').body),
     '6a2532dcc5da0651029316dfb1ce0eeabdfadca7b3ac0efec1f35a451b1d820a',
