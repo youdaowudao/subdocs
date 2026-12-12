@@ -2,8 +2,8 @@
 
 set -euo pipefail
 
-release_revision="V0.10.12"
-release_base="https://docs.usegoodai.com/install/usegoodai-imagines-tool/releases/v0.10.12"
+release_revision="V0.10.13"
+release_base="https://docs.usegoodai.com/install/usegoodai-imagines-tool/releases/v0.10.13"
 
 if ! command -v curl >/dev/null 2>&1; then
   echo "安装失败：未找到 curl，无法下载安装程序。" >&2
@@ -19,22 +19,22 @@ fi
 
 case "$system_name/$machine_name/$translated" in
   Darwin/arm64/*|Darwin/x86_64/1)
-    artifact="usegoodai-imagines-tool-v0.10.12-darwin-arm64"
-    expected_sha256="6a2532dcc5da0651029316dfb1ce0eeabdfadca7b3ac0efec1f35a451b1d820a"
+    artifact="usegoodai-imagines-tool-v0.10.13-darwin-arm64"
+    expected_sha256="249f18cd5bf18281bf4038298d8f87b9ac5f9e5c10fc56473ea90448f99321ce"
     expected_binary_format="macho-arm64"
     ;;
   Darwin/x86_64/*)
-    artifact="usegoodai-imagines-tool-v0.10.12-darwin-amd64"
-    expected_sha256="d63029ad16cab60265df238f9b8cdc02a20f2bc4d51c0af55705effc520d38c2"
+    artifact="usegoodai-imagines-tool-v0.10.13-darwin-amd64"
+    expected_sha256="a8379a993e005e2a036a09a512eab990649430ae38eb88b9aa12c4103199ec04"
     expected_binary_format="macho-x86_64"
     ;;
   Linux/x86_64/*|Linux/amd64/*)
-    artifact="usegoodai-imagines-tool-v0.10.12-linux-amd64"
-    expected_sha256="222a85450fec54f61ed0e41c37ae7bc1aaebb74e5316bdb4adcd04853dc16165"
+    artifact="usegoodai-imagines-tool-v0.10.13-linux-amd64"
+    expected_sha256="52a52b339d1063e0fb78cf53f837c081f4c8975e3f61ebb313454f2136c50e5a"
     expected_binary_format="elf-x86_64"
     ;;
   *)
-    echo "安装失败：V0.10.12 仅支持 64 位 x64 Linux、Apple Silicon Mac 或 Intel 64 位 Mac，当前为 $system_name/$machine_name。" >&2
+    echo "安装失败：V0.10.13 仅支持 64 位 x64 Linux、Apple Silicon Mac 或 Intel 64 位 Mac，当前为 $system_name/$machine_name。" >&2
     exit 1
     ;;
 esac
@@ -92,7 +92,7 @@ else
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
-  echo "正在下载中转站生图工具 V0.10.12……"
+  echo "正在下载中转站生图工具 V0.10.13……"
   curl --fail --location --progress-bar --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 \
     "$release_base/$artifact" --output "$binary_path"
 

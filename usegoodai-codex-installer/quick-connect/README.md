@@ -2,11 +2,16 @@
 
 独立开发分支里的 Windows 1.3.0 和 Apple 芯片 Mac 1.2.0 共用批量接入窗口。Windows 保留单项工具页，Mac 将原来三个 App 合并成一个。两端都支持网站单项导入和手动粘贴密钥。正式网站的批量取密钥页由主站项目独立接入，当前仓库提供[交接实现和模拟验收](../../tests/auto-connect/README.md)。
 
+- 两端新装均复用生图工具 0.10.13。已安装且程序完好时，接入只更新专用密钥和必要的来源标记，升级由原入口单独处理。
 - Windows 在首页点「一键接入」。有待接项目时自动显示小窗，主动关闭后同样的待接列表不再反复弹出。开发入口在 `main_windows.go`、`app_windows.go` 和 `frontend/app.js`。
 - Mac 直接打开同一个小窗。入口在 [macapp/](macapp/)，用 Wails 和系统 WebKit 展示界面，接入时无需请求控制终端。
 - 共同代码在 [connect/batch.go](connect/batch.go)、[connect/handoff.go](connect/handoff.go) 和 [frontend/quick.js](frontend/quick.js)。Windows 使用 WebView2，缺少运行时时沿用原有安装提示。
 
 下列版本记录描述各版本当时的行为。本分支的操作规则见[接入流程](#接入流程)。
+
+## Windows 1.2.12（2026-12-12，待发布）
+
+- 内置生图程序和 Skill 更新至 0.10.13，支持 Nano Banana 3 文生图、局部编辑、双参考和透明 PNG。保留 1.2.11 的国产模型更新，助手操作、Key 和升级入口不变。
 
 ## Windows 1.2.11（2026-12-12，待发布）
 

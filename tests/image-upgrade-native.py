@@ -21,7 +21,7 @@ import threading
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "docs/public/install/usegoodai-imagines-tool"
 CURRENT = json.loads((PUBLIC / "latest.json").read_text())['version']
-PREVIOUS = "0.10.11"
+PREVIOUS = "0.10.12"
 SYSTEM = {"Windows": "windows", "Darwin": "darwin", "Linux": "linux"}[platform.system()]
 HOST_ARCH = os.environ.get("PROCESSOR_ARCHITEW6432") or platform.machine()
 # Windows ships an x64 program, including for the Windows 11 ARM test runner.
@@ -41,6 +41,9 @@ def check_skill(home: Path):
         installed = skill / relative
         assert installed.is_file(), relative
         assert b"{{USEGOODAI_IMAGE_TOOL}}" not in installed.read_bytes(), relative
+    assert "Nano Banana 3" in (skill / "SKILL.md").read_text(encoding="utf-8")
+    instructions = (skill / "references/images.md").read_text(encoding="utf-8")
+    assert all(term in instructions for term in ("nano-banana-3", "--background 'transparent'", "不自动生成底图", "上一轮"))
 
 
 def digest(path: Path) -> str:

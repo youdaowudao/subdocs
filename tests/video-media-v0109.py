@@ -140,7 +140,7 @@ def native_setup(previous,tool,home,env,work):
             key.write_text(KEY+"\n",encoding="utf-8");key.chmod(0o600)
         else:assert key.read_text(encoding="utf-8").strip()==KEY
     installed=home/"tools/usegoodai-imagines-tool"/("usegoodai-imagines-tool.exe" if os.name=="nt" else "usegoodai-imagines-tool")
-    assert sha(installed)==sha(tool) and invoke([installed,"version"],env).stdout.strip()=="0.10.12"
+    assert sha(installed)==sha(tool) and invoke([installed,"version"],env).stdout.strip()=="0.10.13"
     skill=(home/"skills/usegoodai-image-video/references/video.md").read_text(encoding="utf-8")
     assert "本机视频完整路径" in skill and "自动重试一次" in skill
     assert all(flag in skill for flag in ("--allow-inline-image","--inline-image-max-bytes","--inline-image-total-max-bytes"))
@@ -150,7 +150,7 @@ def native_setup(previous,tool,home,env,work):
 def main():
     p=argparse.ArgumentParser();p.add_argument("--tool",required=True,type=pathlib.Path);p.add_argument("--previous",required=True,type=pathlib.Path);p.add_argument("--output",required=True,type=pathlib.Path);p.add_argument("--audio",required=True,type=pathlib.Path)
     a=p.parse_args(); a.output.mkdir(parents=True,exist_ok=True)
-    report={"platform":platform.platform(),"machine":platform.machine(),"version":"0.10.12","candidate_sha256":sha(a.tool),"scenarios":{},"production_network_used":False}
+    report={"platform":platform.platform(),"machine":platform.machine(),"version":"0.10.13","candidate_sha256":sha(a.tool),"scenarios":{},"production_network_used":False}
     def save(): (a.output/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     try:
         with tempfile.TemporaryDirectory(dir=a.output) as temp:

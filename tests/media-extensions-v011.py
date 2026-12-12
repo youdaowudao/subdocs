@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Frozen native candidate acceptance using only synthetic responses, no production generation."""
-import base64, hashlib, http.server, json, os, pathlib, runpy, subprocess
+import struct, zlib, base64, hashlib, http.server, json, os, pathlib, runpy, subprocess
 from email import policy
 from email.parser import BytesParser
 
@@ -9,6 +9,23 @@ PNG=F['png']()
 IMAGE_DATA='data:image/png;base64,'+base64.b64encode(PNG).decode()
 OMNI_IDS=('gemini-omni-1.2-flash','gemini-omni-1.2-flash-v2v','omni-fast-v2v')
 TASK='video_'+'d'*32
+
+def transparent_fixture():
+    def chunk(kind, data):
+        return struct.pack('>I',len(data))+kind+data+struct.pack('>I', zlib.crc32(kind+data))
+    return (bytes.fromhex('89504e470d0a1a0a')+chunk(b'IHDR',struct.pack('>2I5B',2,1,8,6,0,0,0))
+            +chunk(b'IDAT',zlib.compress(bytes.fromhex('00ff0000ff00000000')))+chunk(b'IEND',b''))
+
+def banana3_response(h, edit):
+    body=json.loads(h.rfile.read(int(h.headers['Content-Length'])))
+    content=[{'type':'input_text','text':'抠出主体' if edit else '生成杯子'}]
+    fmt={'type':'image','mime_type':'image/png','aspect_ratio':'1:1','image_size':'1K'}
+    if edit:
+        content.append({'type':'input_image','image_url':IMAGE_DATA})
+        fmt['background']='transparent'
+    assert body=={'model':'nano-banana-3','stream':False,'input':[{'role':'user','content':content}],'response_format':fmt}
+    data=base64.b64encode(transparent_fixture() if edit else PNG).decode()
+    response(h,{'object':'response','status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':'![image](data:image/png;base64,'+data+')'}]}]})
 
 def banana_response(h, text, references):
     b=json.loads(h.rfile.read(int(h.headers['Content-Length'])))
@@ -42,6 +59,9 @@ def extensions_native(tool,env,work,ctx,audio,mp4):
                     voice,fmt,mime=expected[1:]; assert self.command=='POST' and self.path=='/v1/audio/speech'
                     assert json.loads(self.rfile.read(int(self.headers['Content-Length'])))=={'model':'muse-tts','input':'合成新音色','voice':voice,'response_format':fmt}
                     response(self,audio.with_suffix('.'+fmt).read_bytes(),mime)
+                elif mode=='banana3':
+                    assert self.command=='POST' and self.path=='/v1/responses'
+                    banana3_response(self,expected[1])
                 elif mode=='banana':
                     assert self.command=='POST' and self.path=='/v1/responses';banana_response(self,'合成香蕉',expected[1])
                 elif mode=='grok':
@@ -90,6 +110,14 @@ def extensions_native(tool,env,work,ctx,audio,mp4):
         banana=['--model','nano-banana-2.1','--prompt','合成香蕉','--resolution','512','--aspect-ratio','9:21','--output-dir',output]
         call('banana_generate',('banana',0),['generate',*banana],PNG,'.png')
         call('banana_edit',('banana',1),['edit',*banana,'--image',ref],PNG,'.png')
+        banana3=['--model','nano-banana-3','--output-dir',output]
+        before=len(state['requests'])
+        rejected=subprocess.run([str(tool),'generate',*map(str,banana3),'--prompt','无原图透明贴纸','--background','transparent'],env=env,capture_output=True,timeout=30)
+        assert rejected.returncode!=0 and '请提供原图' in json.loads(rejected.stderr)['diagnostic']
+        assert len(state['requests'])==before
+        results['banana3_no_source']={'num_requests':0}
+        base=call('banana3_generate',('banana3',False),['generate',*banana3,'--prompt','生成杯子'],PNG,'.png')
+        call('banana3_cutout',('banana3',True),['edit',*banana3,'--image',base['output_file'],'--prompt','抠出主体','--background','transparent'],transparent_fixture(),'.png')
         call('grok_generate',('grok',),['generate','--sync','--model','grok-imagine-image-2.0','--prompt','合成图像','--resolution','4k','--aspect-ratio','3:4','--quality','high','--output-dir',output],PNG,'.png')
         call('grok_edit',('grok_edit',),['edit','--sync','--model','grok-imagine-image-2.0','--prompt','合成编辑','--image',ref,'--image',ref2,'--output-dir',output],PNG,'.png')
         models=call('omni_catalog',('omni_catalog',),['video','models']);assert models['catalog_status']=='available' and {m['id'] for m in models['models']}==set(OMNI_IDS) and all(m['tool_supported'] for m in models['models'])

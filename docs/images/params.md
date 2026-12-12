@@ -1,6 +1,6 @@
 # 生图参数汇总
 
-<!-- 2026-12-03 文档版本 0.1.55；随对应工具版本正式发布。 -->
+<!-- 2026-12-12 文档版本 0.1.56；随对应工具版本正式发布。 -->
 
 自己写脚本或调用接口时查本页。API Key 使用 **专门画图分组** 的 Key，价格看 [模型价格](/models)。
 
@@ -19,6 +19,7 @@
 | `grok-imagine-image-2.0` | `POST /v1/images/generations` | `POST /v1/images/edits` | `size` + `aspect_ratio` |
 | `nano-banana-2` | `POST /v1/responses` | `POST /v1/responses` | `image_size` + `aspect_ratio` |
 | `nano-banana-2.1` | `POST /v1/responses` | `POST /v1/responses` | `image_size` + `aspect_ratio` |
+| `nano-banana-3` | `POST /v1/responses` | `POST /v1/responses` | `image_size` + `aspect_ratio` |
 | `nano-banana-pro` | `POST /v1/responses` | `POST /v1/responses` | `image_size` + `aspect_ratio` |
 
 `/v1/images/edits` 用 `multipart/form-data` 上传：一张图字段名 `image`，多张图用 `image[]`。Nano Banana 把图片放进请求体，见下文。
@@ -146,14 +147,14 @@
 
 使用本站生图工具 V0.10.11 或更新版本时，仍然可以一次要求生成 1 至 9 张图片，工具会逐张提交请求；参考多张图片时直接提供相应文件。
 
-## Nano Banana 2、2.1 和 Nano Banana Pro {#nano-banana-2-和-nano-banana-pro}
+## Nano Banana 2、2.1、3 和 Nano Banana Pro {#nano-banana-2-和-nano-banana-pro}
 
-三个模型都走 `POST /v1/responses`，`nano-banana-2.1` 沿用 Nano Banana 2 的规格，文字、参考图和修改指令都放在 `input[0].content` 里，不能写成顶层 `prompt` 或 `images` 字段。
+四个模型都走 `POST /v1/responses`，`nano-banana-2.1` 沿用 Nano Banana 2 的规格，文字、参考图和修改指令都放在 `input[0].content` 里，不能写成顶层 `prompt` 或 `images` 字段。
 
 | 参数 | 写法 |
 | --- | --- |
-| `response_format.image_size` | Nano Banana 2 和 2.1：`512`、`1K`、`2K`、`4K`；Nano Banana Pro：`1K`、`2K`、`4K` |
-| `response_format.aspect_ratio` | `1:1`、`3:2`、`2:3`、`3:4`、`4:3`、`4:5`、`5:4`、`9:16`、`16:9`、`21:9`、`9:21`、`1:4`、`4:1`、`1:8`、`8:1` |
+| `response_format.image_size` | Nano Banana 2 和 2.1：`512`、`1K`、`2K`、`4K`；Nano Banana Pro：`1K`、`2K`、`4K`。Nano Banana 3 使用 `1K` |
+| `response_format.aspect_ratio` | 3 代用 `1:1`、`16:9`、`9:16`、`3:4`。其余型号可选 `1:1`、`3:2`、`2:3`、`3:4`、`4:3`、`4:5`、`5:4`、`9:16`、`16:9`、`21:9`、`9:21`、`1:4`、`4:1`、`1:8`、`8:1` |
 | `response_format.mime_type` | `image/png` |
 | `stream` | `false` |
 | 多图 | 不支持 `n`，每张图单独发一次请求 |
@@ -191,6 +192,10 @@
   "image_url": "data:image/png;base64,<图片的Base64内容>"
 }
 ```
+
+使用 `nano-banana-3` 时，把上例的 `model` 改为 `nano-banana-3`。工具支持一张或两张输入图。连续修改时传入上一次返回的成图。从已有图片抠出透明 PNG 时在 `response_format` 中加 `"background": "transparent"`，在提示词里写明保留的主体和透明区域。纯文字生图和普通改图省略该字段，按实际文件格式保存，可能收到 JPEG。
+
+3 代的 2K、4K 请求实测未达到目标尺寸，4:3 请求实测返回 16:9。工具暂不提供这些选项，也不支持硬蒙版、分层或 8K 放大。
 
 Nano Banana Pro 实测交付文件都是 `1024x1024`，2K、4K、横图和竖图参数不生效。需要确定尺寸或比例时，不用 Nano Banana Pro。
 
