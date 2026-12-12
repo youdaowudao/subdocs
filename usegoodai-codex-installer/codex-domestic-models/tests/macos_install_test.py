@@ -248,10 +248,10 @@ def main():
 
     def shipped_app():
         archive_path = REPO / 'docs/public/download/usegoodai-tools.zip'
-        prefix = 'Mac-Apple芯片/3.Codex国产模型导入.app/'
+        prefix = 'Mac-Apple芯片/1.UseGoodAI中转快速接入助手.app/'
         app_dir = WORK / 'shipped'
         with zipfile.ZipFile(archive_path) as archive:
-            require(archive.read(prefix + 'Contents/Resources/install.sh') == SCRIPT.read_bytes(), 'Shipped app script is stale')
+            require(archive.read(prefix + 'Contents/Resources/codex-models.sh') == SCRIPT.read_bytes(), 'Shipped app script is stale')
             for info in archive.infolist():
                 if info.filename.startswith(prefix) and not info.is_dir():
                     target = app_dir / info.filename[len('Mac-Apple芯片/'):]
@@ -259,15 +259,16 @@ def main():
                     target.write_bytes(archive.read(info))
                     target.chmod((info.external_attr >> 16) & 0o777)
         home = home_for('shipped-app')
-        runner = app_dir / '3.Codex国产模型导入.app/Contents/Resources/run.command'
-        result = execute('shipped-app-runner', ['/bin/bash', str(runner)], env=environment(home), input='\n')
-        require(result.returncode == 0, 'Shipped app terminal runner failed')
+        runner = app_dir / '1.UseGoodAI中转快速接入助手.app/Contents/Resources/codex-models.sh'
+        result = execute('shipped-app-runner', ['/bin/bash', str(runner), '--codex-home', str(home)],
+                         env=environment(home))
+        require(result.returncode == 0, 'Shipped assistant catalog script failed')
         verify_import(home, backend)
         visible = [row['id'] for row in picker(backend, home)]
         managed = json.loads((home / 'usegoodai-models.managed.json').read_text())
         require(all(visible.count(slug) == 1 for slug in [*NEW_MODELS, *managed]),
                 'The official App backend picker is missing or duplicating GPT-6.2, GPT-6.3 Astra or a domestic model')
-    check('delivered third app runs the candidate installer', shipped_app)
+    check('delivered unified assistant contains the executable candidate installer', shipped_app)
 
     (REPORT / 'checks.json').write_text(json.dumps(CHECKS, ensure_ascii=False, indent=2))
     summary = '### Mac 国产模型导入门禁\n\n' + '\n'.join(

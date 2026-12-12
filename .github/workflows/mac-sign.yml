@@ -1,16 +1,17 @@
 # Mac 工具签名与实际打开：在 Apple 芯片 Mac 上给合集和 Mac 助手 zip 里的每个 App 整体做临时签名，
-# 再按客户方式（浏览器下载、带隔离标记）实际双击，确认不再提示“已损坏”、放行后能运行。
+# 在两个独立图形会话核对隔离标记和实际拦截提示。要求管理员密码时单列未验，不能算已启动。
 # 签好的 zip 作为产物上传，由维护者核对后放进网站下载目录。不使用任何密钥或 Secrets。
 name: Mac 工具签名与打开测试
 
 on:
   workflow_dispatch:
   push:
-    branches: [actions-test]
+    branches: [actions-test, actions-test-2]
     paths:
       - docs/public/download/**
       - usegoodai-codex-installer/desktop/sign_mac.py
       - tests/mac-app-open.py
+      - tests/auto-connect/mac-security.swift
       - .github/workflows/mac-sign.yml
 
 permissions:
@@ -19,27 +20,30 @@ permissions:
 jobs:
   sign:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        archive: [usegoodai-tools.zip, usegoodai-quick-connect-mac-arm64.zip]
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: 整体临时签名
+      - name: 核对下载包已整体签名
+        env:
+          ARCHIVE: ${{ matrix.archive }}
         run: |
           mkdir -p "$RUNNER_TEMP/signed"
-          python3 usegoodai-codex-installer/desktop/sign_mac.py docs/public/download/usegoodai-tools.zip "$RUNNER_TEMP/signed/usegoodai-tools.zip"
-          python3 usegoodai-codex-installer/desktop/sign_mac.py docs/public/download/usegoodai-quick-connect-mac-arm64.zip "$RUNNER_TEMP/signed/usegoodai-quick-connect-mac-arm64.zip"
-          shasum -a 256 "$RUNNER_TEMP"/signed/*.zip
-          for name in usegoodai-tools.zip usegoodai-quick-connect-mac-arm64.zip; do
-            if cmp -s "docs/public/download/$name" "$RUNNER_TEMP/signed/$name"; then echo "$name：仓库里的文件已是签好的版本（与重新签名结果逐字节一致）"; else echo "$name：仓库里的文件与签名结果不同"; fi
-          done
-      - name: 按客户方式实际打开
-        run: python3 tests/mac-app-open.py "$RUNNER_TEMP/signed/usegoodai-tools.zip" "$RUNNER_TEMP/signed/usegoodai-quick-connect-mac-arm64.zip"
+          python3 usegoodai-codex-installer/desktop/sign_mac.py "docs/public/download/$ARCHIVE" "$RUNNER_TEMP/signed/$ARCHIVE"
+          shasum -a 256 "docs/public/download/$ARCHIVE" "$RUNNER_TEMP/signed/$ARCHIVE"
+          cmp "docs/public/download/$ARCHIVE" "$RUNNER_TEMP/signed/$ARCHIVE"
+      - name: 按浏览器下载方式核对系统拦截、仍要打开和实际放行进度
+        run: python3 tests/mac-app-open.py "docs/public/download/${{ matrix.archive }}"
       - name: 保留签好的 zip
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: mac-signed-zips
+          name: mac-signed-${{ matrix.archive }}
           path: ${{ runner.temp }}/signed
           if-no-files-found: error
           retention-days: 30
@@ -47,7 +51,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: mac-app-open
+          name: mac-app-open-${{ matrix.archive }}
           path: ${{ runner.temp }}/mac-app-open/report
           if-no-files-found: error
           retention-days: 30

@@ -1,0 +1,62 @@
+name: 接入助手成品批量接入与旧网站兼容
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [actions-test, actions-test-2]
+    paths:
+      - 'docs/public/download/usegoodai-tools.zip'
+      - 'docs/public/download/usegoodai-quick-connect-*'
+      - '.github/workflows/auto-connect-desktop.yml'
+      - 'tests/auto-connect/desktop*'
+      - 'tests/auto-connect/mac-window.swift'
+
+permissions:
+  contents: read
+
+jobs:
+  picker:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-11-arm]
+        mode: [batch, legacy]
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          architecture: ${{ runner.os == 'Windows' && 'x64' || 'arm64' }}
+      - run: python -m pip install cryptography==44.0.0
+      - name: 验证 Windows 11 桌面真实输入，运行冻结 EXE
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/picker-report/readiness"
+          if (-not $?) {throw 'Desktop readiness failed'}
+          $program = 'docs/public/download/usegoodai-quick-connect-windows-x64.exe'
+          $manifest = Get-Content 'docs/public/download/usegoodai-quick-connect-windows-x64.json' | ConvertFrom-Json
+          if ((Get-FileHash $program).Hash -ne $manifest.sha256) {throw 'EXE digest mismatch'}
+          python -B tests/auto-connect/desktop.py $program '${{ matrix.mode }}'
+          exit $LASTEXITCODE
+      - name: 从签名 ZIP 实际打开助手，核对窗口、导入和配置
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          test "$(uname -m)" = arm64
+          ditto -x -k docs/public/download/usegoodai-quick-connect-mac-arm64.zip "$RUNNER_TEMP/signed"
+          python -B tests/auto-connect/desktop.py "$RUNNER_TEMP/signed/UseGoodAI中转快速接入助手.app" '${{ matrix.mode }}'
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: picker-${{ matrix.os }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/picker-report/
+          if-no-files-found: error
+          retention-days: 21

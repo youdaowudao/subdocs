@@ -91,7 +91,7 @@ test('Windows download is the x64 GUI helper under 25 MiB', async () => {
   assert.ok(data.includes(upstream), 'Windows assistant embeds the exact PowerShell installer')
 })
 
-test('Mac download is the zipped app with the published codex.sh', async () => {
+test('Mac download is the signed Apple Silicon picker with the published scripts', async () => {
   const data = await readFile(new URL(`docs/public/download/${zipName}`, root))
   assert.ok(data.length <= limit, `${data.length} bytes`)
   const entries = readZip(data)
@@ -101,17 +101,12 @@ test('Mac download is the zipped app with the published codex.sh', async () => {
     assert.ok(entry.flags & 0x800, `${name} is stored as UTF-8`)
   }
   const contents = `${prefix}Contents/`
-  const installer = await readFile(new URL('docs/public/install/codex.sh', root))
-  assert.deepEqual(entries.get(`${contents}Resources/install.sh`).body, installer)
-  assert.deepEqual(
-    entries.get(`${contents}Resources/antigravity.sh`).body,
-    await readFile(new URL('docs/public/install/antigravity.sh', root)),
-    'the Mac assistant and the standalone Antigravity command share the exact backend',
-  )
-  assert.match(entries.get(`${contents}Resources/run.command`).body.toString('utf8'), /install\.sh" --from-app\n/)
-  const runner = entries.get(`${contents}Resources/run.command`).body
-  assert.deepEqual(runner, await readFile(new URL('usegoodai-codex-installer/quick-connect/macapp/run.command', root)))
-  assert.match(runner.toString('utf8'), /USEGOODAI_KEY="\$key" \/bin\/bash "\$resource_dir\/install\.sh"\n/)
+  for (const script of ['codex-models.sh', 'antigravity.sh']) {
+    assert.deepEqual(entries.get(`${contents}Resources/${script}`).body,
+      await readFile(new URL(`docs/public/install/${script}`, root)), script)
+  }
+  assert.ok(!entries.has(`${contents}Resources/run.command`), 'no terminal launcher')
+  assert.ok(entries.get(`${contents}_CodeSignature/CodeResources`).body.length > 0, 'bundle signature')
   const plist = entries.get(`${contents}Info.plist`).body.toString('utf8')
   assert.match(plist, /<string>UseGoodAI中转快速接入助手<\/string>/)
   // The website's one import button opens usegoodai:// links on Mac too.
@@ -120,7 +115,7 @@ test('Mac download is the zipped app with the published codex.sh', async () => {
   assert.equal(launcher.body.readUInt32LE(0), 0xfeedfacf)
   assert.equal(launcher.body.readUInt32LE(4), 0x0100000c)
   assert.ok(launcher.body.includes(Buffer.from('usegoodai-quick-connect/macapp')), 'link-aware launcher')
-  for (const name of ['MacOS/launcher', 'Resources/install.sh', 'Resources/run.command']) {
+  for (const name of ['MacOS/launcher', 'Resources/codex-models.sh', 'Resources/antigravity.sh']) {
     assert.equal(entries.get(contents + name).mode & 0o111, 0o111, `${name} is executable`)
   }
 })
@@ -138,7 +133,7 @@ test('Windows update manifest matches the current standalone download', async ()
   assert.deepEqual(manifest, { version, size: program.length, sha256: createHash('sha256').update(program).digest('hex') })
 })
 
-test('tool-set download keeps Windows in one GUI and bundles the current image tool', async () => {
+test('each platform bundles one helper and its current embedded image tool', async () => {
   const rules = await headerRules()
   const headers = rules.get('/download/usegoodai-tools.zip')
   assert.ok(headers.includes('Content-Type: application/zip'))
@@ -162,36 +157,40 @@ test('tool-set download keeps Windows in one GUI and bundles the current image t
     const match = name.match(/^Mac-Apple芯片\/([^/]+\.app)\//)
     return match ? [match[1]] : []
   }))].sort()
-  assert.deepEqual(macApps, [`1.${product}.app`, '2.UseGoodAI生图工具.app', '3.Codex国产模型导入.app'].sort())
-  assert.deepEqual(
-    entries.get(`Mac-Apple芯片/1.${product}.app/Contents/Resources/install.sh`).body,
-    await readFile(new URL('docs/public/install/codex.sh', root)),
-    'the bundled Mac assistant runs the published installer',
-  )
-  assert.deepEqual(
-    entries.get(`Mac-Apple芯片/1.${product}.app/Contents/Resources/antigravity.sh`).body,
-    await readFile(new URL('docs/public/install/antigravity.sh', root)),
-    'the tool set carries the same Antigravity backend as the standalone download',
-  )
+  assert.deepEqual(macApps, [`1.${product}.app`])
+  const separate = readZip(await readFile(new URL(`docs/public/download/${zipName}`, root)))
+  const prefix = `Mac-Apple芯片/1.${product}.app/`
+  const actual = [...entries.keys()].filter(path => path.startsWith(prefix) && !path.endsWith('/'))
+  const expected = [...separate.keys()].filter(path => !path.endsWith('/'))
+  assert.equal(actual.length, expected.length)
+  for (const file of expected) {
+    const name = 'Mac-Apple芯片/1.' + file
+    assert.deepEqual(entries.get(name)?.body, separate.get(file).body, name)
+    assert.equal(entries.get(name)?.mode, separate.get(file).mode, name)
+  }
   const nativeMac = await readFile(new URL(`${release}-darwin-arm64`, root))
-  assert.deepEqual(entries.get('Mac-Apple芯片/2.UseGoodAI生图工具.app/Contents/Resources/tool').body, nativeMac)
+  assert.ok(entries.get(prefix + 'Contents/MacOS/launcher').body.includes(nativeMac), 'Mac launcher embeds the exact image tool')
   const helperSource = await readFile(new URL('usegoodai-codex-installer/quick-connect/connect/product.go', root), 'utf8')
   const helperVersion = helperSource.match(/MacVersion\s+=\s+"([\d.]+)"/)[1]
-  for (const [app, version] of [[`1.${product}.app`, helperVersion], ['2.UseGoodAI生图工具.app', imageVersion]]) {
-    const plist = entries.get(`Mac-Apple芯片/${app}/Contents/Info.plist`).body.toString('utf8')
-    for (const field of ['CFBundleShortVersionString', 'CFBundleVersion']) {
-      assert.match(plist, new RegExp(`<key>${field}</key>\\s*<string>${version.replaceAll('.', '\\.')}<\\/string>`))
-    }
+  const plist = entries.get(prefix + 'Contents/Info.plist').body.toString('utf8')
+  for (const field of ['CFBundleShortVersionString', 'CFBundleVersion']) {
+    assert.match(plist, new RegExp(`<key>${field}</key>\\s*<string>${helperVersion.replaceAll('.', '\\.')}<\\/string>`))
   }
-  for (const app of macApps) {
-    assert.equal(entries.get(`Mac-Apple芯片/${app}/Contents/MacOS/launcher`).mode & 0o111, 0o111)
+  assert.equal(entries.get(prefix + 'Contents/MacOS/launcher').mode & 0o111, 0o111)
+  for (const path of entries.keys()) {
+    assert.ok(path.endsWith('/') || path.startsWith(prefix) || path === 'Mac-Apple芯片/使用说明.txt' || windowsFiles.includes(path), path)
   }
   // Each system folder carries its own short readme; nothing sits outside them.
   assert.equal(entries.has('使用说明.txt'), false)
   const macReadme = entries.get('Mac-Apple芯片/使用说明.txt').body.toString('utf8')
-  for (const step of ['隐私与安全性', '仍要打开', `1.${product}`, '2.UseGoodAI生图工具', '3.Codex国产模型导入']) assert.ok(macReadme.includes(step), step)
   const windowsReadme = entries.get('Windows-x64/使用说明.txt').body.toString('utf8')
-  for (const step of ['仍要运行', `1.${product}`, '一键导入 Codex', '打开中转站 API 密钥页', '「手动粘贴 Key」', '「一键连接」', '「生图工具」', '「国产模型」', '「一键中文化」']) assert.ok(windowsReadme.includes(step), step)
+  for (const readme of [macReadme, windowsReadme]) {
+    for (const text of [`1.${product}`, '接入', '生图工具', '国产模型', '一键导入', '导入成功', '重新打开']) {
+      assert.ok(readme.includes(text), text)
+    }
+  }
+  for (const text of ['仍要打开','隐私与安全性']) assert.ok(macReadme.includes(text))
+  for (const text of ['仍要运行','Claude','一键中文化']) assert.ok(windowsReadme.includes(text))
   assert.ok(![...entries.keys()].some((name) => /SHA256SUMS|来源记录/.test(name)))
 })
 
@@ -230,11 +229,10 @@ test('previous stable tool set and helper stay downloadable beside the current o
 })
 
 
-test('Mac domestic model app and all published scripts match the source release version', async () => {
+test('Mac bundled domestic model installer and its two copies match the source version', async () => {
   const archive = await readFile(new URL('docs/public/download/usegoodai-tools.zip', root))
   const entries = readZip(archive)
-  const prefix = 'Mac-Apple芯片/3.Codex国产模型导入.app/Contents/'
-  const path = prefix + 'Resources/install.sh'
+  const path = `Mac-Apple芯片/1.${product}.app/Contents/Resources/codex-models.sh`
   const version = (await readFile(new URL('usegoodai-codex-installer/codex-domestic-models/VERSION', root), 'utf8')).trim()
   assert.match(version, /^\d+\.\d+\.\d+$/)
   const published = await readFile(new URL('docs/public/install/codex-models.sh', root))
@@ -246,10 +244,5 @@ test('Mac domestic model app and all published scripts match the source release 
     assert.deepEqual(published, await readFile(new URL(script, root)), script)
   }
   assert.ok(published.toString('utf8').startsWith(`#!/bin/sh\n# UseGoodAI codex-models version: ${version}\n`))
-  const plist = entries.get(prefix + 'Info.plist').body.toString('utf8')
-  for (const key of ['CFBundleShortVersionString', 'CFBundleVersion']) {
-    const value = plist.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`))?.[1]
-    assert.equal(value, version, key)
-  }
   assert.equal(entries.get(path).mode & 0o111, 0o111)
 })
