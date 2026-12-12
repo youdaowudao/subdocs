@@ -64,14 +64,19 @@ public static class CiDesktop {
 # ---------- Official Codex ----------
 function Install-Codex {
     if (-not (Get-AppxPackage -Name OpenAI.Codex)) {
-        $msix = Join-Path $temp 'ChatGPT-arm64.msix'
-        & curl.exe -fsSL --retry 2 --connect-timeout 20 --max-time 400 'https://persistent.oaistatic.com/codex-app-prod/ChatGPT-arm64.msix' -o $msix
-        if ($LASTEXITCODE -ne 0) { throw 'OpenAI MSIX download failed.' }
+        $msix = Join-Path $temp 'ChatGPT-x64.msix'
+        foreach ($name in 'ChatGPT-x64.msix','ChatGPT.msix') {
+            & curl.exe -fsSL --retry 2 --connect-timeout 20 --max-time 400 ("https://persistent.oaistatic.com/codex-app-prod/" + $name) -o $msix
+            if ($LASTEXITCODE -eq 0) {break}
+        }
+        if ($LASTEXITCODE -ne 0) {throw 'OpenAI x64 MSIX download failed.'}
         $signature = Get-AuthenticodeSignature -LiteralPath $msix
         $report.download = @{ sha256 = (Get-FileHash $msix).Hash; signature = $signature.Status.ToString(); signer = $signature.SignerCertificate.Subject }
+        if ($signature.Status -ne 'Valid') {throw 'Official Codex package signature invalid'}
         Add-AppxPackage -Path $msix
     }
     $package = Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1
+    if (!$package -or [string]$package.Architecture -ne 'X64') {throw 'Official Windows x64 Codex package required'}
     [xml]$manifest = Get-Content -Raw -LiteralPath (Join-Path $package.InstallLocation 'AppxManifest.xml')
     $app = @($manifest.Package.Applications.Application) | Where-Object Id -EQ 'App' | Select-Object -First 1
     $exe = Join-Path $package.InstallLocation ($app.Executable.Replace('/', '\'))

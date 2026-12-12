@@ -163,6 +163,22 @@ func planFallback(raw string) fallbackPlan {
 	}
 }
 
+// Only an explicit Codex import can prefill the installer. Windows
+// environment names are case-insensitive.
+func (plan fallbackPlan) environment(parent []string) []string {
+	env := make([]string, 0, len(parent)+1)
+	for _, entry := range parent {
+		name, _, _ := strings.Cut(entry, "=")
+		if !strings.EqualFold(name, "USEGOODAI_KEY") {
+			env = append(env, entry)
+		}
+	}
+	if plan.key != "" {
+		env = append(env, "USEGOODAI_KEY="+plan.key)
+	}
+	return env
+}
+
 // fallbackMessage is plain words for the customer; the record keeps the
 // technical details.
 func fallbackMessage(product, recordPath string, plan fallbackPlan) string {

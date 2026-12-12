@@ -22,6 +22,20 @@ func TestFallbackPassesOnlyAnExplicitCodexKey(t *testing.T) {
 	}
 }
 
+func TestFallbackConsoleReceivesOnlyCurrentKey(t *testing.T) {
+	parent := []string{"Path=abc", "UseGoodAI_Key=stale", "USEGOODAI_KEY=stale-too", "OTHER=1"}
+	for _, key := range []string{"", "synthetic-current"} {
+		env := (fallbackPlan{key: key}).environment(parent)
+		want := "Path=abc;OTHER=1"
+		if key != "" {
+			want += ";USEGOODAI_KEY=" + key
+		}
+		if strings.Join(env, ";") != want {
+			t.Fatal("wrong set of environment variables for interactive installer")
+		}
+	}
+}
+
 func TestJudgeInstance(t *testing.T) {
 	for _, item := range []struct {
 		name  string

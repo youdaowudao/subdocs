@@ -16,14 +16,14 @@ try {
     $h = $window.MainWindowHandle
     $tree = [System.Windows.Automation.AutomationElement]::FromHandle($h)
     $nodes = @($tree.FindAll($desc,$all) | Where-Object {!$_.Current.IsOffscreen})
-    $names = @($nodes | ForEach-Object {$_.Current.Name.Trim()})
+    $names = @($nodes | ForEach-Object {([string]$_.Current.Name).Trim()})
     $button = $null
     if ($Stage -eq 'start') {
-      $button = $nodes | Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name.Trim() -ceq '接入'} | Select-Object -First 1
+      $button = $nodes | Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and ([string]$_.Current.Name).Trim() -ceq '接入'} | Select-Object -First 1
       if (!$button -or !$button.Current.IsEnabled) {continue}
       $checks = @($nodes | Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox})
       $chosen = @($checks | Where-Object {$_.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On'})
-      $picked = @($chosen | ForEach-Object { $_.Current.Name.Trim() })
+      $picked = @($chosen | ForEach-Object { ([string]$_.Current.Name).Trim() })
       if ($chosen.Count -ne 2 -or $picked -cnotcontains 'Codex' -or $picked -cnotcontains '生图工具') { $hint = "Expected 2 selected, found $($chosen.Count)"; continue }
     } elseif ($Stage -eq 'legacy') {
       if (!($names -match '还缺.*Codex.*生图工具') -or !($names -contains '复制链接')) {continue}
@@ -47,7 +47,7 @@ try {
       }
     }
     Assert-VisibleTarget $h $Stage $returnToPicker
-    $visible = @($nodes | Where-Object { $_.Current.Name.Trim() -match '^(接入|完成|复制链接|.*导入成功|已导入\s*1\s*项)' })
+    $visible = @($nodes | Where-Object { ([string]$_.Current.Name).Trim() -match '^(接入|完成|复制链接|.*导入成功|已导入\s*1\s*项)' })
     if (!$visible.Count) { throw 'Expected visible picker controls' }
     foreach ($node in $visible) {
       $r=$node.Current.BoundingRectangle
@@ -64,7 +64,7 @@ try {
         Click-Visible $box[0] $h
         if ($toggle.Current.ToggleState -ne 'On') {throw "Failed to select $item"}
       }
-      $button = $nodes | Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name.Trim() -ceq '接入'} | Select-Object -First 1
+      $button = $nodes | Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and ([string]$_.Current.Name).Trim() -ceq '接入'} | Select-Object -First 1
       if (!$button) {throw 'Could not reselect and submit after going offline'}
     }
     Capture $Stage

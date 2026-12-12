@@ -64,7 +64,7 @@ func runGuard() int {
 		case stepGiveUp:
 			reason := outcomeReason(outcome)
 			record.stage("窗口没有打开", reason+"；提示改用命令窗口")
-			offerFallback(record.path, launchLink)
+			offerFallback(record, launchLink)
 			return 1
 		}
 	}
@@ -235,9 +235,9 @@ func showMessage(title, text string, flags uintptr) uintptr {
 
 // offerFallback explains the failure and, on OK, opens the command-window
 // installer (or the tutorial site for a Claude link).
-func offerFallback(recordPath, launchLink string) {
+func offerFallback(record *startRecord, launchLink string) {
 	plan := planFallback(launchLink)
-	message := fallbackMessage(connect.ProductName, recordPath, plan)
+	message := fallbackMessage(connect.ProductName, record.path, plan)
 	if showMessage(connect.ProductName, message, mbOKCancel|mbIconWarning) != idOK {
 		return
 	}
@@ -245,13 +245,9 @@ func offerFallback(recordPath, launchLink string) {
 		_ = exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", docsURL).Start()
 		return
 	}
-	powershell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	command := exec.Command(powershell, "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", fallbackCommand)
-	const createNewConsole = 0x00000010
-	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewConsole}
-	command.Env = os.Environ()
-	if plan.key != "" {
-		command.Env = append(command.Env, "USEGOODAI_KEY="+plan.key)
+	args := []string{"-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", fallbackCommand}
+	if err := connect.StartPowerShellConsole(args, plan.environment(os.Environ())); err != nil {
+		record.stage("启动备用命令窗口失败", err.Error())
+		showMessage(connect.ProductName, "无法打开 PowerShell。请到 docs.usegoodai.com 查看接入教程。", mbOK|mbIconWarning)
 	}
-	_ = command.Start()
 }

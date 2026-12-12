@@ -68,7 +68,7 @@ try {
     $buttons=@($items|Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled})
     if (!$sent) {
       if ($titles -notcontains 'Test import keys') {continue}
-      $target=@($buttons|Where-Object {$_.Current.Name.Trim() -eq "Import $App"})
+      $target=@($buttons|Where-Object {([string]$_.Current.Name).Trim() -eq "Import $App"})
       if ($target.Count -ne 1) {continue}
       if ($probeCover) {
         Test-ObscuredButton $target[0] $handle
@@ -79,7 +79,7 @@ try {
       Capture "$Label-keys"
       $sent=Invoke-BrowserClick $target[0] $handle
     } elseif (!$confirmed -and ($titles -match 'UseGoodAI|usegoodai\.com') -and ($titles -contains 'Cancel' -or $titles -contains '取消')) {
-      $open=@($buttons|Where-Object {$_.Current.Name.Trim() -match '^(Open( |$)|打开)'})
+      $open=@($buttons|Where-Object {([string]$_.Current.Name).Trim() -match '^(Open( |$)|打开)'})
       if ($open.Count -ne 1) {continue}
       Capture "$Label-dialog"
       $confirmed=Invoke-BrowserClick $open[0] $handle

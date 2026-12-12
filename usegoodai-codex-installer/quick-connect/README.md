@@ -1,8 +1,9 @@
 # UseGoodAI中转快速接入助手
 
-独立开发分支里的 Windows 1.3.0 和 Apple 芯片 Mac 1.2.0 共用批量接入窗口。Windows 保留单项工具页，Mac 将原来三个 App 合并成一个。两端都支持网站单项导入和手动粘贴密钥。正式网站的批量取密钥页由主站项目独立接入，当前仓库提供[交接实现和模拟验收](../../tests/auto-connect/README.md)。
+独立开发分支里的 Windows 1.3.1 和 Apple 芯片 Mac 1.2.0 共用批量接入窗口。Windows 保留单项工具页，Mac 将原来三个 App 合并成一个。两端都支持网站单项导入和手动粘贴密钥。正式网站的批量取密钥页由主站项目独立接入，当前仓库提供[交接实现和模拟验收](../../tests/auto-connect/README.md)。
 
 - 两端新装均复用生图工具 0.10.13。已安装且程序完好时，接入只更新专用密钥和必要的来源标记，升级单独处理。Windows 使用生图页的升级按钮，Mac 在检测到旧版时在生图行显示「更新」。
+- Windows 1.3.1 修复了主窗口无法启动时备用命令窗口不停要求输入密钥的问题。命令窗口使用自己的键盘与屏幕，只有本次明确指定的 Codex 链接会预填密钥。
 - Windows 在首页点「一键接入」。有待接项目时自动显示小窗，主动关闭后同样的待接列表不再反复弹出。开发入口在 `main_windows.go`、`app_windows.go` 和 `frontend/app.js`。
 - Mac 直接打开同一个小窗。入口在 [macapp/](macapp/)，用 Wails 和系统 WebKit 展示界面，接入时无需请求控制终端。
 - 共同代码在 [connect/batch.go](connect/batch.go)、[connect/handoff.go](connect/handoff.go) 和 [frontend/quick.js](frontend/quick.js)。Windows 使用 WebView2，缺少运行时时沿用原有安装提示。

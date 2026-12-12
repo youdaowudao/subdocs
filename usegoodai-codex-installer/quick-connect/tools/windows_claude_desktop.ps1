@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Use a disposable Windows desktop runner only.' }
 $os = Get-CimInstance Win32_OperatingSystem
-if ($os.ProductType -ne 1 -or $os.Caption -notmatch 'Windows 11') { throw 'Windows 11 desktop required.' }
+if ($os.ProductType -ne 1 -or $os.Caption -notmatch 'Windows (10|11)\b' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'Windows 10 or 11 x64 desktop required.' }
 $work = Join-Path $env:RUNNER_TEMP 'claude-desktop-test'
 New-Item -ItemType Directory -Force $work | Out-Null
 $report = [ordered]@{ channel = $Channel; os = $os.Caption; build = $os.BuildNumber; architecture = $env:PROCESSOR_ARCHITECTURE; assistantHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $env:QUICK_CONNECT_EXE).Hash; registered = $false; initialWindow = $false; releaseConfig = $false; processClosed = $false; reopened = $false; startupGatewayRequest = $false; modelRequest = $false }
@@ -100,7 +100,7 @@ function Save-Window($Window, [string]$Label) {
   try {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($Window.MainWindowHandle)
     $nodes = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    $names = foreach ($node in $nodes) { $node.Current.Name }
+    $names = foreach ($node in $nodes) { if (!$node.Current.IsOffscreen) { $node.Current.Name } }
     $names | Set-Content -LiteralPath (Join-Path $work ($Label + '-uia.txt')) -Encoding UTF8
   } catch { Write-Host "UI automation inspection unavailable: $($_.Exception.Message)" }
 }
@@ -129,15 +129,16 @@ try {
     $family = 'Claude_pzs8sxrjxfjjc'
     $name = 'Claude'
     $installer = Join-Path $work 'Claude.msix'
-    # Official Claude Desktop enterprise deployment link, ARM64.
-    Write-Host 'Downloading the official ARM64 Claude MSIX.'
-    & curl.exe -fsSL --connect-timeout 20 --max-time 400 'https://claude.ai/api/desktop/win32/arm64/msix/latest/redirect' -o $installer
+    # Official Claude Desktop enterprise deployment link, x64.
+    Write-Host 'Downloading the official x64 Claude MSIX.'
+    & curl.exe -fsSL --retry 2 --connect-timeout 20 --max-time 400 'https://claude.ai/api/desktop/win32/x64/msix/latest/redirect' -o $installer
     if ($LASTEXITCODE -ne 0) { throw "Official Claude MSIX download failed: $LASTEXITCODE" }
     Add-AppxPackage -Path $installer
     Remove-Item -LiteralPath $installer
   }
   $package = Get-AppxPackage -Name $name | Where-Object { $_.PackageFamilyName -eq $family } | Sort-Object Version -Descending | Select-Object -First 1
   if (-not $package) { throw 'Official package was not registered for this user.' }
+  if ([string]$package.Architecture -ne 'X64') {throw 'Expected a native x64 desktop package'}
   $env:CLAUDE_TEST_REGISTERED_FAMILIES = $package.PackageFamilyName
   $report.registered = $true
   Write-Host "Registered package: $($package.PackageFamilyName) $($package.Version)"
@@ -196,12 +197,19 @@ try {
     if ((Test-Path -LiteralPath $gatewayLog) -and (Select-String -LiteralPath $gatewayLog -Pattern 'received desktop test conversation' -Quiet)) { $report.modelRequest = $true; break }
     Start-Sleep -Seconds 1
   } while ((Get-Date) -lt $deadline)
-  Save-Window $window 'new-chat'
+  $deadline = (Get-Date).AddSeconds(25)
+  do {
+    Save-Window $window 'new-chat'
+    $uiText = Get-Content -LiteralPath (Join-Path $work 'new-chat-uia.txt') -Raw -Encoding UTF8
+    $report.visibleReply = [bool]($uiText -match 'Test OK')
+    if ($report.visibleReply) {break}
+    Start-Sleep -Seconds 1
+  } while ((Get-Date) -lt $deadline)
+  if (!$report.visibleReply) {throw 'No visible reply in Claude conversation'}
   if ($env:AUTO_CONNECT_DISCOVERY_TEST -eq '1') {
     $report.discovery = [bool](Select-String -LiteralPath $gatewayLog -Pattern 'discovery GET /v1/models' -Quiet)
     if (-not $report.discovery) { throw 'Claude never fetched /v1/models' }
-    $uiText=Get-Content -LiteralPath (Join-Path $work 'new-chat-uia.txt') -Raw -Encoding UTF8
-    if ($uiText -notmatch 'Sonnet 4\.6' -or $uiText -notmatch 'Test OK') {throw 'Cannot confirm both model selector and reply in the actual conversation'}
+    if ($uiText -notmatch 'Sonnet 4\.6') {throw 'Cannot confirm both model selector and reply in the actual conversation'}
   }
   if (-not $report.modelRequest) { throw 'A real new conversation with the local gateway could not be verified.' }
 } catch {

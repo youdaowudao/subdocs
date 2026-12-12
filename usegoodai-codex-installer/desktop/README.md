@@ -5,7 +5,7 @@
 ## 生成候选成品
 
 1. 在已分配的测试分支运行 `mac-quick-connect.yml`。核对运行的提交和准备打包的源码。Mac 作业执行 `python3 desktop/build.py --mac-only`，再运行 `sign_mac.py` 给整个 App 做临时签名。下载 `usegoodai-quick-connect-mac-arm64` 附件里的 ZIP 和 `mac-signed-picker-evidence` 的窗口证据。
-2. Windows 通过 `quick-connect/build.py` 构建 x64 EXE。`antigravity-candidate.yml` 的两个 Windows 作业都会构建这个助手，可对照哈希。窗口测试在 Windows 11 ARM 上通过系统转译运行。
+2. Windows 通过 `quick-connect/build.py` 构建 x64 EXE。`antigravity-candidate.yml` 的两个 Windows 作业都会构建这个助手，可对照哈希。窗口测试在中文 Windows 10 和 Windows 11 x64 交互桌面分别运行。通过前需核对实际前台、点击、输入、结果和文件。
 3. 需要在一个目录核对两平台结构时，在本目录运行下面两条命令。输入必须是对应源码构建的 Mac 启动器，输出目录 `../dist/desktop/` 会被重建。重新组装的 App 还需要在 Apple 芯片 Mac 上对完整内容签名和验证。
 
 ```bash

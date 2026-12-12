@@ -150,6 +150,41 @@ function Save-Screen([string]$Name,[IntPtr]$Target=[IntPtr]::Zero) {
   } catch { if($Target -ne [IntPtr]::Zero){throw};Write-Host "截图失败：$($_.Exception.Message)" }
 }
 
+# Read the visible terminal's text provider, never a prompt guessed from
+# the process name. The legacy broken console scrolls the same prompt forever.
+function Read-ConsoleText([IntPtr]$Window) {
+  $panel = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
+  $text = ''
+  foreach ($node in (@($panel) + @($panel.FindAll($desc,$all)))) {
+    $pattern = $null
+    if ($node.Current.IsOffscreen -or !$node.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {continue}
+    $value = $pattern.DocumentRange.GetText(-1) -replace '\s+', ''
+    if ($value.Length -gt $text.Length) {$text = $value}
+  }
+  return $text
+}
+function Check-Prompt([IntPtr]$Window, [int]$Count, [string]$Label) {
+  Assert-VisibleTarget $Window $Label
+  $text = Read-ConsoleText $Window
+  $prompts = [regex]::Matches($text,'请粘贴从UseGoodAI中转站复制过来的APIKey').Count
+  $empty = [regex]::Matches($text,'APIKey不能为空').Count
+  $bad = [regex]::Matches($text,'APIKey格式错误').Count
+  $typed = $text.Contains('72618539')
+  Save-Screen $Label $Window
+  Write-Host "$Label prompts=$prompts empty=$empty invalid=$bad typed=$typed"
+  if (!$text.Contains('欢迎使用UseGoodAI') -or $prompts -ne $Count -or
+      $empty -ne [int]($Count -ge 2) -or $bad -ne [int]($Count -ge 3) -or
+      ($Count -ge 3 -and !$typed)) {
+    throw "Interactive PowerShell did not reach the expected prompt for $Label"
+  }
+}
+function Config-State {
+  foreach ($file in 'config.toml','auth.json') {
+    $path = Join-Path $env:USERPROFILE ".codex\$file"
+    if (Test-Path $path) {(Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash} else {'absent'}
+  }
+}
+
 function Security-Events([datetime]$Since) {
   $events = @()
   foreach ($log in @(
@@ -299,7 +334,7 @@ try {
     New-Item -ItemType Directory -Force -Path (Join-Path $Data "logs") | Out-Null
     & icacls $Data /deny "$($env:USERNAME):(AD)" | Out-Null
     $process = Start-Process -FilePath $item.Exe -PassThru
-    $dialog = Wait-Dialog $(if ($item.Name -eq 'live') { 60 } else { 200 })
+    $dialog = Wait-Dialog 200
     $main = $null
     if (-not $dialog) { $main = Wait-Main 1 }
     $process.Refresh()
@@ -317,43 +352,47 @@ try {
       $okHandle=[StartNative]::GetDlgItem($dialog.Hwnd,1)
       if($okHandle -eq [IntPtr]::Zero){throw 'Fallback dialog has no OK control'}
       $ok=[System.Windows.Automation.AutomationElement]::FromHandle($okHandle)
+      $originalConfig = (Config-State) -join ','
       Click-Visible $ok $dialog.Hwnd
       Start-Sleep -Seconds 8
       $fallback = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $before -notcontains $_.ProcessId -and $_.CommandLine -like '*install/codex.ps1*' })
-      $entry.fallback_started = ($fallback.Count -gt 0)
-      $visibleFallback=$false
-      $fallbackIds=@($fallback|ForEach-Object {[int]$_.ProcessId})
-      for($i=0;$i -lt 20;$i++){
-        $state=Snapshot "fallback-search-$i";$fg=$state.foreground
-        if($fg.title -match 'wsl\.exe'){Complete-Transient $state;continue}
-        # The newly started PowerShell may be hosted by Windows Terminal,
-        # and the runner's own console can remain in front after WSL closes.
-        # Identify specific visible candidates by the verified new process or
-        # a PowerShell-labelled terminal, then use normal desktop activation.
-        $targets=@($state.windows|Where-Object {-not $_.cloaked -and $_.title -and ($_.pid -in $fallbackIds -or ($_.name -in @('WindowsTerminal','OpenConsole','conhost') -and $_.title -match 'PowerShell|powershell\.exe')) -and $_.title -notmatch 'wsl\.exe'})
-        foreach($target in $targets){
-          $h=[IntPtr]$target.hwnd
-          try {Activate-VisibleWindow $h} catch {
-            # Normal Windows AppActivate is subject to the OS focus rules;
-            # never treat it as proof unless actual foreground/hit test agrees.
-            $activation=New-Object -ComObject WScript.Shell;[void]$activation.AppActivate([int]$target.pid);Start-Sleep -Milliseconds 400
+      $entry.fallback_started = ($fallback.Count -eq 1)
+      if (!$entry.fallback_started) {throw 'Expected exactly one installer PowerShell after OK'}
+      try {
+        $h = [IntPtr]::Zero
+        for ($i=0; $i -lt 18; $i++) {
+          $fg = Describe ([DesktopReadyNative]::GetForegroundWindow())
+          if ($fg.title -match 'wsl\.exe') {Complete-Transient @{foreground=$fg};continue}
+          # Windows Terminal can own the host window of a console process.
+          if ($fg.pid -eq $fallback[0].ProcessId -or ($fg.name -in 'WindowsTerminal','OpenConsole','conhost' -and $fg.title -match 'PowerShell')) {
+            $front = [IntPtr]$fg.hwnd
+            if ((Read-ConsoleText $front).Contains('请粘贴从UseGoodAI')) {$h=$front;break}
           }
-          if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){continue}
-          Capture 'fallback-check';$ocr=Read-PrivacyScreen (Join-Path $Shots 'fallback-check.png')
-          if($ocr.text -match 'UseGoodAI|Codex|API Key'){Save-Screen '4-fallback-window' $h;$visibleFallback=$true;break}
+          Start-Sleep -Seconds 2
         }
-        if($visibleFallback){break}
-        # The current foreground may itself be the newly opened terminal.
-        if($fg.name -in @('powershell','WindowsTerminal','OpenConsole','conhost') -and $fg.title -notmatch 'wsl\.exe'){
-          Capture 'fallback-check';$ocr=Read-PrivacyScreen (Join-Path $Shots 'fallback-check.png')
-          if($ocr.text -match 'UseGoodAI|Codex|API Key'){Save-Screen '4-fallback-window' ([IntPtr]$fg.hwnd);$visibleFallback=$true;break}
-        }
+        if ($h -eq [IntPtr]::Zero) {throw 'No visible installer prompt in the newly opened terminal'}
+        Check-Prompt $h 1 '4-fallback-window'
+        Start-Sleep -Seconds 10
+        Check-Prompt $h 1 '4-fallback-idle'
+        $entry.fallback_visible=$true
+        # Neither input can pass the installer's local syntax validation.
+        [DesktopReadyNative]::PressKey(13)
+        Start-Sleep -Seconds 1
+        Check-Prompt $h 2 '4-fallback-empty'
+        [DesktopReadyNative]::TypeDigits('72618539')
+        Start-Sleep -Milliseconds 500
+        Assert-VisibleTarget $h '4-fallback-typed'
+        [DesktopReadyNative]::PressKey(13)
         Start-Sleep -Seconds 2
+        Check-Prompt $h 3 '4-fallback-invalid'
+        if (((Config-State) -join ',') -cne $originalConfig) {throw 'Rejected inputs changed Codex files'}
+        $process.Refresh()
+        if (!$process.HasExited) {throw 'The launcher is still waiting for the installer'}
+        $entry.input_verified=$true
+        $entry.launcher_exited=$true
+      } finally {
+        $fallback | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
       }
-      $entry.fallback_visible=$visibleFallback
-      if(-not $visibleFallback){Problem 'Fallback command window exists but visible screenshot was not verified'}
-      $fallback | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-      Write-Host "  点确定后打开命令窗口：$($entry.fallback_started)"
     } elseif ($dialog) {
       [void][StartNative]::PostMessage($dialog.Hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
     }

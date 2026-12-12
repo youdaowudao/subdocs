@@ -4,6 +4,7 @@ on:
   push:
     branches: [actions-test, actions-test-2]
     paths:
+      - tests/windows-x64/domestic.ps1
       - tests/domestic-models-desktop.py
       - tests/auto-connect/mac-window.swift
       - tests/auto-connect/mac-security.swift
@@ -19,8 +20,6 @@ jobs:
         include:
           - os: macos-15
             arch: arm64
-          - os: windows-11-arm
-            arch: x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -35,12 +34,6 @@ jobs:
           python-version: '3.13'
           architecture: ${{ matrix.arch }}
       - run: python -m pip install cryptography==44.0.0 websocket-client==1.9.0
-      - name: Windows 真实交互桌面就绪检查
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/domestic-desktop/readiness"
-          if (-not $?) { throw 'Runner desktop not ready' }
       - name: 从合集导入后在官方 App 新建任务，核对本机模拟请求和文件
         shell: bash
         run: python -B tests/domestic-models-desktop.py
@@ -54,3 +47,8 @@ jobs:
             ${{ runner.temp }}/models-import-window/*.png
           if-no-files-found: error
           retention-days: 30
+
+  windows:
+    uses: ./.github/workflows/windows-x64.yml
+    with:
+      suite: domestic

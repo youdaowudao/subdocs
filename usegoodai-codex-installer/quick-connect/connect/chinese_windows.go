@@ -18,7 +18,7 @@ import (
 
 // A visible console needs its own standard handles. os/exec installs the
 // GUI parent's redirected handles, so use CreateProcess without that flag.
-func runChinesePowerShell(shell string, args, env []string, directory string) (uint32, error) {
+func startConsole(shell string, args, env []string, directory string) (windows.Handle, error) {
 	if shell == "" {
 		shell = filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	}
@@ -38,9 +38,12 @@ func runChinesePowerShell(shell string, args, env []string, directory string) (u
 	if err != nil {
 		return 0, err
 	}
-	cwd, err := windows.UTF16PtrFromString(directory)
-	if err != nil {
-		return 0, err
+	var cwd *uint16
+	if directory != "" {
+		cwd, err = windows.UTF16PtrFromString(directory)
+		if err != nil {
+			return 0, err
+		}
 	}
 	sort.Slice(env, func(i, j int) bool { return strings.ToUpper(env[i]) < strings.ToUpper(env[j]) })
 	block := utf16.Encode([]rune(strings.Join(env, "\x00") + "\x00\x00"))
@@ -50,13 +53,32 @@ func runChinesePowerShell(shell string, args, env []string, directory string) (u
 	if err := windows.CreateProcess(application, command, nil, nil, false, flags, &block[0], cwd, &startup, &process); err != nil {
 		return 0, err
 	}
-	defer windows.CloseHandle(process.Process)
 	windows.CloseHandle(process.Thread)
-	if _, err := windows.WaitForSingleObject(process.Process, windows.INFINITE); err != nil {
+	return process.Process, nil
+}
+
+// StartPowerShellConsole gives an interactive installer its own keyboard and
+// screen. The launcher exits without waiting for the user to close the console.
+func StartPowerShellConsole(args, env []string) error {
+	handle, err := startConsole("", args, env, "")
+	if err != nil {
+		return err
+	}
+	windows.CloseHandle(handle)
+	return nil
+}
+
+func runChinesePowerShell(shell string, args, env []string, directory string) (uint32, error) {
+	handle, err := startConsole(shell, args, env, directory)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(handle)
+	if _, err := windows.WaitForSingleObject(handle, windows.INFINITE); err != nil {
 		return 0, err
 	}
 	var code uint32
-	if err := windows.GetExitCodeProcess(process.Process, &code); err != nil {
+	if err := windows.GetExitCodeProcess(handle, &code); err != nil {
 		return 0, fmt.Errorf("无法读取 PowerShell 结果：%w", err)
 	}
 	return code, nil
