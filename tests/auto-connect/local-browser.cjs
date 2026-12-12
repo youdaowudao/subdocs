@@ -9,7 +9,7 @@ const assert = require('node:assert/strict')
 const { setTimeout: delay } = require('node:timers/promises')
 const directory = process.env.PROBE_EVIDENCE
 const server = http.createServer((req, res) => {
-  const asset = { '/auto-connect': 'auto-connect.html', '/fixture.mjs': 'fixture.mjs', '/website.mjs': 'website.mjs' }[req.url]
+  const asset = { '/auto-connect': 'auto-connect.html', '/fixture.mjs': 'fixture.mjs', '/website.mjs': 'website.mjs' }[req.url.split("?")[0]]
   if (!asset) { res.writeHead(404); res.end(); return }
   res.setHeader('Content-Type', asset.endsWith('html') ? 'text/html; charset=utf-8' : 'text/javascript')
   res.end(fs.readFileSync(path.join(__dirname, asset)))

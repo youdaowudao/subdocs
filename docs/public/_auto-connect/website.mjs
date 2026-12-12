@@ -1,6 +1,6 @@
 // First-party site integration contract. The embedding web app supplies its
 // existing authenticated API client and group mapper. This module has no
-// account, token, storage or endpoint settings of its own.
+// account, token or endpoint settings of its own.
 const utf8 = new TextEncoder()
 const decode = text => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
 const encode = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -12,12 +12,37 @@ export function readRequest(fragment, referrer, now = Date.now()) {
   try {
     const req = JSON.parse(new TextDecoder().decode(decode(fragment.slice(1))))
     if (req.v !== 1 || !Number.isInteger(req.port) || req.port < 1024 || req.port > 65535 ||
+        typeof req.id !== 'string' || typeof req.public !== 'string' ||
         !/^[A-Za-z0-9_-]{43}$/.test(req.id) || !/^[A-Za-z0-9_-]{87}$/.test(req.public) ||
         !Number.isSafeInteger(req.expires) || req.expires <= now || req.expires > now + 31 * 60 * 1000 ||
         !Array.isArray(req.apps) || !req.apps.length || req.apps.length > 4 ||
-        req.apps.some(app => !/^[a-z]{1,32}$/.test(app)) || new Set(req.apps).size !== req.apps.length) return null
+        req.apps.some(app => typeof app !== 'string' || !/^[a-z]{1,32}$/.test(app)) || new Set(req.apps).size !== req.apps.length) return null
+    if (Object.keys(req).some(key => !['v','id','public','port','expires','apps'].includes(key))) return null
     const origin = 'http://127.0.0.1:' + req.port
     return { req, automatic: referrer === origin + '/' }
+  } catch { return null }
+}
+
+// Only the public launch request crosses an ordinary login/registration
+// redirect, in this tab. Never put a credential or account in storage. Login
+// carries only the relative return path /auto-connect.
+const pending = 'usegoodai:auto-connect:pending'
+export function beforeLogin(storage, fragment, referrer) {
+  storage.removeItem(pending)
+  const request = readRequest(fragment, referrer)
+  if (!request) return null
+  storage.setItem(pending, JSON.stringify({ fragment, automatic: request.automatic }))
+  return '/auto-connect'
+}
+
+export function afterLogin(storage) {
+  const saved = storage.getItem(pending)
+  storage.removeItem(pending)
+  try {
+    const data = JSON.parse(saved)
+    const request = readRequest(data?.fragment, '')
+    if (request) request.automatic = data.automatic === true
+    return request
   } catch { return null }
 }
 
@@ -70,10 +95,10 @@ async function resolveKey(api, req, app, group) {
     }
     throw Error('CREATE_FAILED')
   }
-  // Reuse the site's group lock when present, including the second lookup
-  // inside the critical section. IDs are scoped to a single group and purpose.
+  // Reuse the site's group lock. Look up inside the lock so a second
+  // tab sees a key created by the first one.
   const key = api.withGroupLock ? await api.withGroupLock(group.id, findOrCreate) : await findOrCreate()
-  if (!keyFormat.test(key.key || '')) return { app, error: 'NO_KEY' }
+  if (typeof key.key !== 'string' || !keyFormat.test(key.key)) return { app, error: 'NO_KEY' }
   const item = { app, name: String(key.name || group.name).slice(0, 100), key: key.key }
   if (key.status === 'quota_exhausted') item.notice = 'API_KEY_QUOTA_EXHAUSTED'
   else if (api.balance === 0) item.notice = 'INSUFFICIENT_BALANCE'
@@ -87,12 +112,14 @@ export async function collect(request, api, clicked = false) {
   const { req } = request
   if (req.expires <= Date.now()) return null
   await crypto.subtle.importKey('raw', decode(req.public), {name: 'ECDH', namedCurve: 'P-256'}, false, [])
-  const groups = await api.availableGroups()
+  let groups
+  try { groups = await api.availableGroups() }
+  catch { return req.apps.map(app => ({ app, error: 'OFFLINE' })) }
   return Promise.all(req.apps.map(async app => {
     if (!types.has(app)) return { app, error: 'UNSUPPORTED' }
-    const group = groups.find(g => api.importAppForGroup(g) === app)
-    if (!group) return { app, error: 'NO_GROUP' }
     try {
+      const group = groups.find(g => api.importAppForGroup(g) === app)
+      if (!group) return { app, error: 'NO_GROUP' }
       return await resolveKey(api, req, app, group)
     } catch (error) {
       return { app, error: error.message === 'CREATE_FAILED' ? 'CREATE_FAILED' : 'OFFLINE' }

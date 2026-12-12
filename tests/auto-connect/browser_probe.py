@@ -9,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import urllib.request
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -120,9 +121,16 @@ def install_360(evidence):
                 if not attempt(retry, 375) and attempted_resume:
                     installer.unlink(missing_ok=True)
                     attempt(download, 375)
-            if not installer.is_file():
-                output.write("No 360 installer could be downloaded.\n")
-                return None
+            if not installer.is_file() or not installer.stat().st_size:
+                # Schannel can fail when the hosted runner cannot contact
+                # the revocation service. Retry with Python's verified TLS
+                # stack and still require the pinned WinGet SHA-256 below.
+                try:
+                    with urllib.request.urlopen(download[-1], timeout=60) as response, installer.open("wb") as out:
+                        shutil.copyfileobj(response, out)
+                except OSError as error:
+                    output.write(f"Verified HTTPS download failed: {error}\n")
+                    return None
             with installer.open("rb") as file:
                 if hashlib.file_digest(file, "sha256").hexdigest() != SE_SHA256:
                     output.write("The installer did not match the official WinGet manifest SHA-256.\n")
