@@ -1221,6 +1221,14 @@ export const IMAGE_MODELS = [
     spec: '512 / 1K / 2K / 4K',
     groupCnyPerImage: 0.16,
   },
+  {
+    id: 'nano-banana-3',
+    name: 'Nano Banana 3',
+    description: '支持文生图、局部改色改字、双图参考和透明背景抠图',
+    route: '/v1/responses',
+    spec: '1K（1:1、16:9、9:16、3:4）',
+    groupCnyPerImage: 0.195,
+  },
 ]
 
 export function calculateTextPrice(officialPrice, multiplier, currency = 'usd', billingOverrides = {}) {
@@ -1266,7 +1274,7 @@ export function getTextModelsForGroup(groupId) {
 }
 
 export function calculateImagePriceCny(cnyPerImage) {
-  return Number(cnyPerImage.toFixed(2))
+  return cnyPerImage
 }
 
 export function getEquivalentDiscount(multiplier, currency = 'usd') {
@@ -1279,12 +1287,14 @@ export function getSavingsPercent(multiplier, currency = 'usd') {
   return Math.round((1 - normalizedMultiplier) * 100)
 }
 
-// 视频售价保留总表原值的有效小数（如 0.208、2.6325），不四舍五入到两位，避免显示价与实际售价不一致。
-export function formatVideoCny(value) {
+// 生图和视频按人民币固定价展示，保留有效小数（如 0.195、2.6325）。
+export function formatFixedCny(value) {
   const text = value.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
   const decimals = text.split('.')[1] ?? ''
   return `¥${decimals.length < 2 ? value.toFixed(2) : text}`
 }
+
+export { formatFixedCny as formatVideoCny }
 
 // 售价低于官方价时返回「x.x折」；没有官方资料或不低于官方价时返回 null。
 export function getVideoDiscount(cny, officialCny) {

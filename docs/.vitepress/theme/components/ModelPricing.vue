@@ -12,7 +12,7 @@ import {
   calculateImagePriceCny,
   calculateTextPrice,
   formatCny,
-  formatVideoCny,
+  formatFixedCny,
   getTextModelsForGroup,
   getEquivalentDiscount,
   getVideoDiscount,
@@ -111,12 +111,12 @@ const textRows = computed(() => {
 const pricingRuleExample = computed(() => {
   if (isImageCategory.value) {
     const imageModel = IMAGE_MODELS.find((model) => model.id === 'gpt-image-2.6-flare')
-    return `示例：GPT Image 2.6 Flare 当前分组价 ${formatCny(calculateImagePriceCny(imageModel.groupCnyPerImage))} / 张`
+    return `示例：GPT Image 2.6 Flare 当前分组价 ${formatFixedCny(calculateImagePriceCny(imageModel.groupCnyPerImage))} / 张`
   }
 
   if (isVideoCategory.value) {
     const price = VIDEO_MODELS.find((model) => model.id === 'grok-imagine-video-1.5').prices.find((item) => item.label === '720p')
-    return `示例：grok-imagine-video-1.5 720p 生成 5 秒，${formatVideoCny(price.cny)} × 5 = ${formatVideoCny(price.cny * 5)}`
+    return `示例：grok-imagine-video-1.5 720p 生成 5 秒，${formatFixedCny(price.cny)} × 5 = ${formatFixedCny(price.cny * 5)}`
   }
 
   const exampleModel = activeTextModels.value[0]
@@ -479,14 +479,14 @@ const PRICE_FIELDS = [
                         class="image-size-price"
                       >
                         <span class="image-size-label">{{ sizePrice.size }}</span>
-                        <strong class="group-price">{{ formatCny(calculateImagePriceCny(sizePrice.cnyPerImage)) }}</strong>
+                        <strong class="group-price">{{ formatFixedCny(calculateImagePriceCny(sizePrice.cnyPerImage)) }}</strong>
                         <span class="price-unit">/ 张</span>
                       </span>
                     </div>
                     <span class="table-subvalue">按分辨率计费</span>
                   </template>
                   <template v-else>
-                    <strong class="group-price">{{ formatCny(calculateImagePriceCny(model.groupCnyPerImage)) }}</strong>
+                    <strong class="group-price">{{ formatFixedCny(calculateImagePriceCny(model.groupCnyPerImage)) }}</strong>
                     <span class="price-unit">/ 张</span>
                     <span class="table-subvalue">{{ model.priceNote ?? '当前分组默认价' }}</span>
                   </template>
@@ -556,21 +556,21 @@ const PRICE_FIELDS = [
                       <span v-if="price.shared" class="video-price-shared-label">{{ price.label }} 同价</span>
                       <span v-else class="image-size-label">{{ price.label }}</span>
                       <span class="video-price-value">
-                        <strong class="group-price">{{ formatVideoCny(price.cny) }}</strong>
+                        <strong class="group-price">{{ formatFixedCny(price.cny) }}</strong>
                         <span class="price-unit">{{ model.billing === 'item' ? '/ 条' : '/ 秒' }}</span>
                       </span>
                       <template v-if="price.officialCny == null">
                         <span class="video-official video-official--none">暂无官方资料</span>
                       </template>
                       <template v-else-if="getVideoDiscount(price.cny, price.officialCny)">
-                        <del class="video-official">官方{{ price.officialLabel ? ` ${price.officialLabel}` : '' }} {{ formatVideoCny(price.officialCny) }}</del>
+                        <del class="video-official">官方{{ price.officialLabel ? ` ${price.officialLabel}` : '' }} {{ formatFixedCny(price.officialCny) }}</del>
                         <span class="saving-badge">{{ getVideoDiscount(price.cny, price.officialCny) }}</span>
                       </template>
-                      <span v-else class="video-official">官方{{ price.officialLabel ? ` ${price.officialLabel}` : '' }} {{ formatVideoCny(price.officialCny) }}</span>
+                      <span v-else class="video-official">官方{{ price.officialLabel ? ` ${price.officialLabel}` : '' }} {{ formatFixedCny(price.officialCny) }}</span>
                     </div>
                   </div>
                   <span v-if="model.referenceSecondCny" class="video-reference-fee">
-                    带参考视频另加 {{ formatVideoCny(model.referenceSecondCny) }} / 参考计费秒
+                    带参考视频另加 {{ formatFixedCny(model.referenceSecondCny) }} / 参考计费秒
                   </span>
                 </td>
               </tr>

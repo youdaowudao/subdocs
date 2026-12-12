@@ -1068,6 +1068,7 @@ test('keeps the requested drawing prices in RMB without applying USD conversion'
   assert.match(IMAGE_GROUP.description, /人民币/)
   assert.equal(calculateImagePriceCny(0.03), 0.03)
   assert.equal(calculateImagePriceCny(0.05), 0.05)
+  assert.equal(calculateImagePriceCny(0.195), 0.195)
   assert.equal(calculateImagePriceCny(0.2), 0.2)
   const requestedPrices = new Map(
     IMAGE_MODELS.map((model) => [model.id, calculateImagePriceCny(model.groupCnyPerImage)]),
@@ -1138,7 +1139,7 @@ test('places GPT Image 2.6 first with the same prices as GPT Image 2.5', () => {
 
 test('does not expose the inactive Adobe image model', () => {
   assert.ok(!IMAGE_MODELS.some((model) => model.id === 'gpt-image-2-adobe'))
-  assert.equal(IMAGE_MODELS.length, 10)
+  assert.equal(IMAGE_MODELS.length, 11)
 })
 
 test('removes nonexistent GPT Image size aliases and the YS model from the pricing page', () => {
@@ -1164,6 +1165,7 @@ test('publishes the requested Nano Banana models and RMB prices', () => {
       { id: 'nano-banana-pro', groupCnyPerImage: 0.25 },
       { id: 'nano-banana-2', groupCnyPerImage: 0.16 },
       { id: 'nano-banana-2.1', groupCnyPerImage: 0.16 },
+      { id: 'nano-banana-3', groupCnyPerImage: 0.195 },
     ],
   )
 })

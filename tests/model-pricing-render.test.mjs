@@ -680,6 +680,36 @@ test('labels every GPT price cell so phone cards show input, output, cache and t
   }
 })
 
+test('shows the exact Nano Banana 3 per-image price and keeps the previous prices', async () => {
+  const server = await createServer({ configFile: false, plugins: [vue()], server: { middlewareMode: true }, appType: 'custom' })
+  try {
+    const { default: pricing } = await server.ssrLoadModule('/docs/.vitepress/theme/components/ModelPricing.vue')
+    const html = await renderToString(createSSRApp({
+      ...pricing,
+      setup(props, context) {
+        const state = pricing.setup(props, context)
+        state.setCategory('image')
+        return state
+      },
+    }))
+    const rows = [...html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)].map(([row]) => row)
+    for (const [id, price] of [
+      ['nano-banana-3', '¥0.195'],
+      ['nano-banana-2.1', '¥0.16'],
+      ['nano-banana-2', '¥0.16'],
+      ['nano-banana-pro', '¥0.25'],
+      ['grok-imagine-image-2.0', '¥0.10'],
+    ]) {
+      const matches = rows.filter((row) => row.includes(`aria-label="复制 ${id}"`))
+      assert.equal(matches.length, 1, id)
+      assert.ok(matches[0].includes(`<strong class="group-price">${price}</strong>`), id)
+      assert.match(matches[0], /class="price-unit">\/ 张</)
+    }
+  } finally {
+    await server.close()
+  }
+})
+
 test('video category renders sale prices, official discounts and reference limits without leaving the page', async () => {
   const server = await createServer({
     configFile: false,
