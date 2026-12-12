@@ -253,8 +253,11 @@ def main():
     selected = wait(lambda:find(astra))
     record('astra_selected', selected=selected['text'])
     capture('selected')
+    if win:
+        # The effort popover remains over the composer after the model submenu closes.
+        native('escape', 'close-effort')
     prompt = '测试 ' + marker
-    click(wait(lambda:find('', '[role=textbox][contenteditable=true],textarea')), 'composer')
+    click(wait(lambda:find('', '[contenteditable=true],textarea')), 'composer')
     if win:
         (work/'prompt.txt').write_text(prompt, encoding='utf-8')
         native('text', 'prompt')
