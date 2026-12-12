@@ -1,4 +1,4 @@
-# UseGoodAI Claude 接入命令 1.1.16（Windows）。复用接入助手，不打开窗口。
+# UseGoodAI Claude 接入命令 1.2.0（Windows）。复用接入助手，不打开窗口。
 function Start-UseGoodAIClaudeConnect {
   $ErrorActionPreference = "Stop"
   $temporaryDirectory = $null
@@ -11,7 +11,7 @@ function Start-UseGoodAIClaudeConnect {
     Write-Host "UseGoodAI：接入 Claude 桌面版。"
     $apiKey = $env:USEGOODAI_KEY
     Remove-Item -LiteralPath Env:\USEGOODAI_KEY -ErrorAction SilentlyContinue
-    while ([string]::IsNullOrWhiteSpace($apiKey) -or $apiKey.Trim() -cnotmatch '^sk-[A-Za-z0-9_-]+$') {
+    while ([string]::IsNullOrWhiteSpace($apiKey) -or $apiKey.Trim() -cnotmatch '^[A-Za-z0-9_-]{16,}$') {
       if (-not [string]::IsNullOrWhiteSpace($apiKey)) {
         Write-Host "Key 格式不对，请复制完整的 UseGoodAI API Key。"
       }
@@ -95,13 +95,13 @@ function Start-UseGoodAIClaudeConnect {
       $process.Dispose()
     }
     if ($temporaryDirectory -and (Test-Path -LiteralPath $temporaryDirectory)) {
-      for ($attempt = 0; $attempt -lt 5; $attempt++) {
+      for ($attempt = 0; $attempt -lt 21; $attempt++) {
         try {
           Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force -ErrorAction Stop
           break
         } catch {
           if (-not (Test-Path -LiteralPath $temporaryDirectory)) { break }
-          if ($attempt -lt 4) { Start-Sleep -Milliseconds 250 }
+          if ($attempt -lt 20) { Start-Sleep -Milliseconds 250 }
         }
       }
     }

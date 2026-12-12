@@ -51,6 +51,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -count=1 -v -run '^TestClaudeNative' ./connect
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: 用真实点击和键盘输入确认桌面可操作
+        working-directory: usegoodai-codex-installer/quick-connect
+        shell: powershell
+        run: ./tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/claude-desktop-test/readiness"
       - name: 安装官方客户端、接入并重新打开
         working-directory: usegoodai-codex-installer/quick-connect
         shell: powershell
