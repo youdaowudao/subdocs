@@ -290,17 +290,29 @@ def main():
         # The effort popover remains over the composer after the model submenu closes.
         native('escape', 'close-effort')
     prompt = '测试 ' + marker
-    click(wait(lambda:find('', '[contenteditable=true],textarea')), 'composer')
+    send = 'button[aria-label="Send"],button[aria-label="发送"]'
+    editor = '[contenteditable=true],textarea'
+    draft = """JSON.stringify([...document.querySelectorAll('[contenteditable=true],textarea')]
+        .some(e => e.getClientRects().length && (e.value || e.innerText || '').includes(%s)))""" % json.dumps(marker)
     if win:
         (work/'prompt.txt').write_text(prompt, encoding='utf-8')
-        native('text', 'prompt')
+    for attempt in range(3):
+        click(wait(lambda:find('', editor)), f'composer-{attempt}')
+        if win:
+            if not evaluate(draft):
+                native('text', f'prompt-{attempt}')
+            # The WSL first-run console can take focus during Ctrl+V.
+            capture(f'draft-{attempt}')
+        else:
+            cdp(('Input.insertText', {'text': prompt}))
+        time.sleep(1)
+        if evaluate(draft):
+            break
     else:
-        cdp(('Input.insertText', {'text': prompt}))
-    send = 'button[aria-label="Send"],button[aria-label="发送"]'
+        raise RuntimeError('Test marker did not reach the visible composer')
     click(wait(lambda:find('', send)), 'send')
     if win:
-        # A first send can start Windows sandbox setup. Only resubmit an
-        # unsent draft if the fixture has received no request for this task.
+        # Only resubmit a still-visible draft after first-use sandbox setup.
         time.sleep(3)
         def setting_up():
             text = driver['snapshot']()['text']
@@ -309,11 +321,8 @@ def main():
             record('windows_setup')
             wait(lambda:not setting_up(), 240)
             time.sleep(8)
-            unsent = evaluate("""JSON.stringify([...document.querySelectorAll('textarea,[contenteditable=true]')]
-                .some(e => e.getClientRects().length && (e.value || e.innerText || '').includes(%s)))"""
-                % json.dumps(marker))
-            if unsent and not state['requests']:
-                click(wait(lambda:find('', send)), 'send-draft')
+        if not state['requests'] and evaluate(draft):
+            click(wait(lambda:find('', send)), 'send-draft')
     record('task_submitted')
     def complete():
         if not model.outputs or '已完成 ' + marker not in driver['snapshot']()['text']:
