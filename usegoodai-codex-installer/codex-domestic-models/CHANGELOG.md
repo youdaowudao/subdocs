@@ -5,7 +5,7 @@
 - 用官方 Codex 0.177.3 内置目录补入 GPT-6.3 Astra。10 个国产模型、已有 GPT、默认模型、接口与认证保持原有规则。
 - 修复 macOS / Linux 首次导入遇到新推理档位时停止的问题。Windows、macOS、Linux 在旧工具管理的目录首次补入 Astra 时迁移旧版标准档位，保留用户自选列表。
 - Windows 助手 1.2.11 更新国产模型页并内置同一份 PowerShell 脚本，第三个 Mac App 与独立 Shell 脚本同步至 1.0.4。
-- 候选阶段本地界面与发布文件检查通过。新旧 Codex、Apple 芯片签名、Windows 原生验收结果以本轮验收记录为准。
+- 候选阶段本地界面与发布文件检查通过。新旧 Codex、Apple 芯片签名、Windows 原生验收结果以[本轮验收记录](../test-records/20261212-domestic-models-104.md)为准。
 
 ## 1.0.3（2026-11-18）
 
