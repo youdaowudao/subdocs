@@ -15,15 +15,28 @@ $r=New-Object DesktopReadyNative+Rect;[void][DesktopReadyNative]::GetWindowRect(
 $ui=[System.Windows.Automation.AutomationElement]::FromHandle($h)
 function App-Nodes { @($ui.FindAll($desc,$all)) }
 function Manifest([string]$name){App-Nodes|ForEach-Object {Element-Info $_}|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 (Join-Path $Evidence "$name.json")}
+# A runner prompt can appear while inspecting UIA. Recover only a
+# rejected pre-click. Never repeat a click that was already sent.
+function Click-AppControl($control, [string]$label) {
+ try {Click-Visible $control $h}
+ catch {
+  $state=Snapshot "$label-blocked"
+  if($_.Exception.Message -ne 'Refusing input: target not the foreground hit window'){throw}
+  Assert-Session $state
+  Assert-VisibleTarget $h "$label-retry"
+  try {Click-Visible $control $h}
+  catch {Snapshot "$label-still-blocked" | Out-Null;throw}
+ }
+}
 Manifest 'controls-before'
 $new=App-Nodes|Where-Object {$_.Current.Name -match '^New Conversation$' -and -not $_.Current.IsOffscreen -and $_.Current.IsEnabled}|Select-Object -First 1
-if($new){Click-Visible $new $h;Start-Sleep -Seconds 2}
+if($new){Click-AppControl $new "new-conversation";Start-Sleep -Seconds 2}
 # Find the actual visible composer rather than assuming a blind screen point.
 $composer=App-Nodes|Where-Object {$_.Current.IsEnabled -and -not $_.Current.IsOffscreen -and ($_.Current.Name -like '*Ask anything*' -or ($_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $_.Current.BoundingRectangle.Y -gt ($r.Top+($r.Bottom-$r.Top)*0.5)))}|Select-Object -First 1
 if($composer){
  $initial=$composer.Current.BoundingRectangle
  $cx=[int]($initial.X+$initial.Width/2); $cy=[int]($initial.Y+$initial.Height/2)
- Click-Visible $composer $h
+ Click-AppControl $composer "composer"
 }else{
  Capture 'composer-screen';$screen=Read-PrivacyScreen (Join-Path $Evidence 'composer-screen.png');$screen.text|Set-Content -Encoding UTF8 (Join-Path $Evidence 'composer-screen.txt')
  if($screen.text -notmatch 'Ask anything'){throw 'Actual conversation input not visible (may be login or welcome screen)'}
