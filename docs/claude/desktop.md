@@ -4,13 +4,13 @@ sidebarTitle: Claude Desktop
 
 # Claude Desktop 接入
 
-Claude Desktop 是 Anthropic 的桌面应用，包含 Chat、Cowork 和 Code 等功能。Windows 用 UseGoodAI 接入助手一键连接；Mac 在 CC Switch 里手动添加一次（后台的 **导入到 CCS** 不能直接导入 Desktop）；两样都不用时，在应用内配置 Gateway。
+Claude Desktop 是 Anthropic 的桌面应用，包含 Chat、Cowork 和 Code 等功能。Windows 用 UseGoodAI 接入助手一键连接。Mac 在 CC Switch 里手动添加一次，后台的 **导入到 CCS** 无法直接导入 Claude Desktop。本文也保留了应用内配置 Gateway 的步骤。
 
-接入后，Claude 的模型请求走 UseGoodAI；本文会修改本机的 `claude_desktop_config.json` 和第三方接入配置。
+接入后，Claude 的模型请求走 UseGoodAI。助手会修改本机的 `claude_desktop_config.json` 和第三方接入配置。
 
 <a id="claude-desktop-helper"></a>
 
-## Windows 推荐：用接入助手一键连接
+## Windows 用接入助手一键连接
 
 适用于从 [Claude 下载页](https://claude.com/download) 或 Microsoft Store 安装的 Claude Desktop。电脑上装了 Claude Code CLI 时，助手会用同一把密钥一起接入。
 

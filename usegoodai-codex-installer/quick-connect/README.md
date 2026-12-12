@@ -1,11 +1,12 @@
 # UseGoodAI中转快速接入助手
 
-编号工具 1，把 Codex 切到 UseGoodAI；Windows 版还能把 Claude 桌面版（Claude App）切到 UseGoodAI。两个系统都接收网站「一键导入」生成的同一种 `usegoodai://` 链接：
+独立开发分支里的 Windows 1.3.0 和 Apple 芯片 Mac 1.2.0 共用批量接入窗口。Windows 保留单项工具页，Mac 将原来三个 App 合并成一个。两端都支持网站单项导入和手动粘贴密钥。正式网站的批量取密钥页由主站项目独立接入，当前仓库提供[交接实现和模拟验收](../../tests/auto-connect/README.md)。
 
-- **Windows**：单个 `.exe`，双击打开窗口，再点网站的导入链接。导入不了时点「手动粘贴 Key」。源码在本目录根部。
-- **Mac**：终端 `.app`，没有窗口。双击时从剪贴板读密钥；点导入链接时把链接里的密钥交给终端里的 `install/codex.sh`。启动器源码在 [macapp/](macapp/)，见下文「Mac 版」。
+- Windows 在首页点「一键接入」。有待接项目时自动显示小窗，主动关闭后同样的待接列表不再反复弹出。开发入口在 `main_windows.go`、`app_windows.go` 和 `frontend/app.js`。
+- Mac 直接打开同一个小窗。入口在 [macapp/](macapp/)，用 Wails 和系统 WebKit 展示界面，接入时无需请求控制终端。
+- 共同代码在 [connect/batch.go](connect/batch.go)、[connect/handoff.go](connect/handoff.go) 和 [frontend/quick.js](frontend/quick.js)。Windows 使用 WebView2，缺少运行时时沿用原有安装提示。
 
-技术选型：Go 1.25 + Wails v2（WebView2）。不需要管理员权限；系统缺少 WebView2 时弹出中文提示并打开微软下载页。
+下列版本记录描述各版本当时的行为。本分支的操作规则见[接入流程](#接入流程)。
 
 ## Windows 1.2.11（2026-12-12，待发布）
 
@@ -148,45 +149,43 @@
    - 最后是「页面就绪」或「已记住」：窗口已正常打开。
 2. Windows 自己的记录：「Windows 安全中心 → 应用和浏览器控制 → 智能应用控制」是否开启，以及「保护历史记录」有无拦截；「事件查看器 → Windows 日志 → 应用程序」里对应时间的错误（事件 1000 写着出错模块）。
 
-## 行为
+## 接入流程
 
-- **导入链接**：每次启动在 `HKCU\Software\Classes\usegoodai` 注册协议，命令为 `"<exe 路径>" "%1"`。单实例：助手已打开时，新链接转给原窗口并置前；未打开时随链接启动并处理。
-- **连接流程**（粘贴和链接共用）：去空格、校验格式（`sk-` 开头，只含字母、数字、`-`、`_`）→ `GET https://api.usegoodai.com/v1/usage`（Bearer，10 秒）→ 写入 `%USERPROFILE%\.codex\config.toml` 和 `auth.json` → 关闭当前用户的 codex、chatgpt 进程 → 窗口内提示结果。密钥无效、停用、过期或额度用完，以及检查不了时都不写入。检查不了分三种提示：10 秒内没有回应（含连上后答复卡住）是“网络超时”，解析不了域名、连接被拒或 TLS 失败是“连不上”，其它 HTTP 状态、重定向或返回不是约定的 JSON 是“服务器暂时出错”并带状态码。
-- 在 Codex 页签展开「手动粘贴 Key」，**输入框为空**时点「一键连接」：提示去网站「API 密钥」页点「一键导入」或复制密钥粘贴，并给出「打开中转站网站」按钮；已连接时提示开头是“当前已连接”。
-- **密钥名称**：导入链接带 `name` 时，连接成功后记在 `%APPDATA%\UseGoodAI\QuickConnect\key-names.json`（只存密钥的 SHA-256 和名称，最多 20 条，不存密钥），状态卡把名称显示在遮挡后的密钥左侧；之后粘贴同一个密钥也显示。`/v1/usage` 不返回密钥名称和分组，手动粘贴的新密钥没有名称；分组要显示时由网站写进 `name`。
-- **恢复官方登录**按钮悬停或获得焦点时显示「改回 OpenAI 官方账号登录」。
-- **写入内容**与 `install/codex.ps1` 逐字节一致：`.bak.yyyyMMddHHmmss` 备份，UTF-8 无 BOM，先写临时文件再替换，失败时按备份回滚。
-- **恢复官方登录**按 `install/codex-restore.ps1` 的规则清理配置并清空 `auth.json`。
-- 密钥只在输入框完整显示，其它位置显示前 12 位 + `****` + 后 8 位，不写日志。
+1. 打开小窗只读本机默认配置。能接入就预勾，已读到生效的 UseGoodAI 配置和完整密钥才取消预勾。未安装的外部客户端保留下载入口。生图工具随助手提供，首次接 Codex 或只缺生图时都预勾生图。
+2. 点「接入」后按选择处理。指定密钥优先，其次使用该项目已有的 UseGoodAI 密钥。仅对仍缺密钥的项目打开一次网站。在小窗里按行粘贴也可完成。当前窗口收到重复网站链接时，读回同一份配置就不再重复关程序和写文件。其他行继续等待。
+3. 有完整密钥就写入。余额不足、额度用完、IP 受限、断网和服务异常只显示原因。明确指定已停用、已过期或已删除的密钥也按指定写入，当前进程记住已明确拒绝的密钥摘要，后续自动复用跳过它。手动粘贴与网站指定的密钥接受 16 到 128 位英文字母、数字、下划线和连字符。空、掩码和格式有误的输入不覆盖原配置。
+4. 每项写完读回，原处显示成功、部分完成或失败。重试保留已完成的项，不自动重开客户端。国产模型与 Codex 同时勾选时等 Codex 成功后再写模型目录。
+
+### Codex
+
+- 只改默认的 `~/.codex/config.toml` 和 `auth.json`。沿用备份、临时文件替换及失败回退。关闭客户端后写入，核对实际模型供应商、地址和密钥。重新接入会移除 `model_catalog_json`，需要国产模型时可再次导入。
+- Windows 启动会注册 `HKCU\Software\Classes\usegoodai`，已开的实例接收新链接。网站有提供名称时，状态卡按密钥摘要在 `%APPDATA%\UseGoodAI\QuickConnect\key-names.json` 查找名称，最多 20 条。密钥在状态卡中遮挡，不写日志。
+- Windows 手动输入留在 Codex 页。「恢复官方登录」按原有规则清理配置和 `auth.json`。
 
 ## Claude 桌面版（Windows）
 
-切到「Claude」页签后，点「打开中转站 API 密钥页」到网站导入。粘贴 Key 时先点「手动粘贴 Key」，再点「一键连接」。1.2.3 检测官网 MSIX `Claude_pzs8sxrjxfjjc` 和微软商店 MSIX `AnthropicPBC.Claude_fnn82j28hfe8t`，旧的 `%LOCALAPPDATA%\AnthropicClaude` 安装不处理。
+小窗合并处理 Claude 桌面版和 Claude Code。单项入口在「Claude」页的「网站密钥页 ↗」和「手动粘贴 Key」。两个客户端装了哪个就接哪个。都安装时写同一把密钥，独立核对配置。一个失败就显示原因，已完成的另一个在读回一致时保留。
 
-- **检测**：Windows 原生 API 查询当前用户已注册的两个官方包家族。未安装时显示下载入口；查询失败或同时检测到两个包且无法确定目标时显示检测失败，不写任何配置。未启动过的已注册应用也能定位；配置目录残留不代表已安装。
-- **连接流程**：`/v1/usage` 检查密钥（同 Codex）→ `GET /v1/models` → 只留官方格式的 Fable、Opus、Sonnet、Haiku 模型（`^claude-(fable|opus|sonnet|haiku)-主版本(-次版本)?(-8位日期)?$`，同一版本有不带日期的就去掉带日期的；`claude-opus-5.5`、大小写不对、`[1m]`、`-thinking`、带前缀的一律丢弃，不改写），顺序 Fable、Opus、Sonnet、Haiku，同系列新版本在前，第一条是 Claude 的默认模型。一个都没有就提示换分组，不写入。
-- **写入**（全部成功或全部不改，配置文件和 `_meta.json` 先做 `.bak.时间` 备份，其它字段和顺序保留）：
-  - `deploymentMode: "3p"` 写进三份 `claude_desktop_config.json`：`%LOCALAPPDATA%\Claude-3p\`、`%LOCALAPPDATA%\Claude\`、`Packages\<实际注册的包家族>\LocalCache\Roaming\Claude\`。两种真实客户端均已在 Windows 11 ARM 重开并通过写入的配置向本地模拟网关发出启动请求；未单独确认三份模式配置的读取优先级。
-  - `%LOCALAPPDATA%\Claude-3p\configLibrary\00000000-0000-4000-8000-00000000600d.json`：网关地址、Bearer、密钥、`modelDiscoveryEnabled: false`、`inferenceModels`。
-  - `_meta.json`：登记 `UseGoodAI` 条目，`appliedId` 指向它；CC Switch 等其它条目保留不动。
-- **关闭 Claude**：只结束同一登录会话中既有官方桌面版包身份、又从对应 WindowsApps 安装目录运行的 `claude.exe`，不会把独立 CLI 当成桌面版。
-- **Claude Code CLI**：只查 `%USERPROFILE%\.local\bin\claude.exe` 和 `%APPDATA%\npm\claude.cmd`。找到且还没用这个密钥时，桌面版连接成功后自动写 `~/.claude/settings.json` 的 `env`（`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`，并去掉 `ANTHROPIC_API_KEY` 和模型覆盖变量），其它设置保留；没找到不提示。
-- **恢复官方登录**：UseGoodAI 是当前生效的配置时，三份配置改回 `1p`；生效的是别家（如 CC Switch）时不动模式。然后从 `_meta.json` 去掉 UseGoodAI 条目（`appliedId` 交给下一条，没有就删除），删除含密钥的 UseGoodAI 配置文件，关闭 Claude。Claude Code CLI 指向 UseGoodAI 时，同时去掉 `env` 里的 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN`（先备份），指向别家的不动。
+- 桌面版沿用官网包 `Claude_pzs8sxrjxfjjc` 和商店包 `AnthropicPBC.Claude_fnn82j28hfe8t` 的安装检测。仅关闭当前登录会话中的官方桌面进程。
+- 用 `GET /v1/models` 获取 Claude 模型。可用列表按 Fable、Opus、Sonnet、Haiku 排序，保留官方格式的 ID。列表为空时清除旧的 `inferenceModels`，开启 `modelDiscoveryEnabled`，让桌面版重开后自行发现模型。接口已经返回明确限制时直接保留原因，不再查询余额。
+- 在 `%LOCALAPPDATA%` 下面的 `Claude-3p`、`Claude` 和实际包的 `LocalCache\Roaming\Claude` 配置中写入 `deploymentMode`。在 `Claude-3p\configLibrary` 维护 UseGoodAI 网关条目、密钥和 `_meta.json` 指针，保留无关条目。每份文件都要能读回。
+- CLI 检测 `%USERPROFILE%\.local\bin\claude.exe` 和 `%APPDATA%\npm\claude.cmd`。修改 `~/.claude/settings.json` 的 `env`，写入 `ANTHROPIC_BASE_URL` 与 `ANTHROPIC_AUTH_TOKEN`，清理会覆盖接入的密钥和模型设置。恢复时保留用户的无关配置。
 
-Codex 页没检测到 ChatGPT/Codex（没有 `Packages\OpenAI.*`，也没有 `.codex` 文件夹）时，同样显示下载按钮，官网下载打开 `https://chatgpt.com/download/`。QQ 卡片写明群文件有两个软件的安装包，点「群文件下载」会高亮 QQ 卡片并提示进群下载。
+## Antigravity
+
+Windows 通过当前用户网关变量接入，Mac 的 App 和 CLI 共用 `~/.gemini/config/config.json`。模型查询失败仍写网关，移除旧列表。Mac 在旧助手的 App 和终端配置中查找可迁移的本地密钥。旧配置只能用于本次写入，不能代替原生文件读回。
+
+恢复目标以首次接入前保存的配置为准。Mac 会暂时停用启动文件里可识别的网关赋值，恢复时还原原文。受管理的配置或无法安全修改的文件会给出原因。登录会话的临时变量逐次另存到权限为 600 的文件，清除失败会回退持久配置并提示重启。恢复只恢复持久设置，窗口或终端会说明临时变量备份位置。
 
 ## 三个工具共用一个面板（Windows）
 
 窗口默认打开 Codex。QQ 区上方有生图工具、国产模型和一键中文化三个入口。「检查更新」在页脚。进入生图工具或国产模型后，点「返回 Codex 接入」回到首页。未保存画图密钥时，生图页顶部的「打开中转站 API 密钥页」直接打开密钥页。
 
-网站导入链接：停在生图工具时交给生图工具，其余情况切回 Codex 照常接入。生图状态只在窗口里，窗口关掉后再点链接仍按 Codex 处理，所以提示条要求导入完成前不关窗口。
-
 ### 生图工具
 
-- **检测**：先用 `/v1/usage` 确认密钥可用，再查 `GET /v1/models`。列表里没有任何 `gpt-image` 开头的模型，判定为选错分组、不安装；有就安装。编程分组也带画图模型、画图分组也有其他画图模型，所以不按分组区分，能画就算对；接入 Codex 也不按模型拦截。
-- **安装**：助手内附生图工具已发布的程序（见 [imagetool/README.md](imagetool/README.md)），运行前核对 SHA-256，解到 `%LOCALAPPDATA%\UseGoodAI\QuickConnect\image-tool\`，以 `CODEX_HOME=<目录> install` 运行、密钥从标准输入传入，与客户在终端里输入完全相同；不弹控制台窗口，不碰 Codex 配置、不关闭 Codex。失败时显示生图程序的「安装失败：」原因（密钥会被遮挡）。
-- **状态**：读 `<CODEX_HOME 或 ~/.codex>\tools\usegoodai-imagines-tool\` 的 `install-manifest.json`、`api-key`、`key-source`。
-- **升级**：状态按已安装版本与内置版本比较，缺 Key 时也显示旧版本和升级按钮。输入框留空直接升级程序，保留原 Key，不联网检查凭据；粘贴新 Key 才验证并替换。较新的安装保留、不降级。维护时改 `build.py` 的 `IMAGE_TOOL_RELEASE` 再打包。
+首次安装复用[内置程序](imagetool/README.md)，校验哈希并从标准输入传入密钥。后续接入只更新默认 `.codex/tools/usegoodai-imagines-tool/` 中的专用 `api-key` 和必要的来源标记与清单校验值，不迁移历史。原来共用编程密钥的需要改为独立画图密钥。程序丢失时先修复，无法识别安装记录时报告失败。程序存在且能读到刚写入的专用密钥才算完成。
+
+Windows 生图工具页保留独立升级入口。输入框留空时保留旧密钥，较新的版本不降级。内置版本由 `build.py` 的 `IMAGE_TOOL_RELEASE` 选择。
 
 ### 国产模型导入
 
@@ -195,59 +194,23 @@ Codex 页没检测到 ChatGPT/Codex（没有 `Packages\OpenAI.*`，也没有 `.c
 - **状态**：数 `usegoodai-models.managed.json` 里非 `gpt-` 的条目，再看 `config.toml` 的 `model_catalog_json` 是否指向 `usegoodai-models.json`。重新连接 Codex 会重写 `config.toml`（只保留 `[windows]` 沙箱设置），导入的模型随之失效，状态显示「需重新导入」。
 - **升级**：国产模型脚本只在 `codex-domestic-models/` 维护，按那边流程同步到 `install/` 和发布目录后重新运行 `build.py`；打包时核对内附脚本与发布副本除 BOM 外逐字节一致。
 
-Mac 版助手通过终端接入 Codex，生图和国产模型各用独立的 `.app`。
-
 ## 网站一键导入
 
-```text
-usegoodai://import?v=2&app=image&key=<URL 编码>&name=<URL 编码，可选>
-usegoodai://import?v=2&app=codex&key=<URL 编码>&name=<URL 编码，可选>
-usegoodai://import?v=1&app=claude&key=<URL 编码>&name=<URL 编码，可选>
-```
+旧协议仍只接受 `v`、`app`、`key`、可选的 `name`，不允许额外参数、重复参数或传入网关地址。`v=2` 明确指定 `codex`、`image`、`claude` 或 `antigravity`。旧的 `v=1&app=codex` 需要区分画图和编程。`v=1&app=claude` 保持兼容。Mac 不接收 Claude 配置。
 
-新版助手从 Windows 1.1.19、Mac 1.1.15 起支持明确的画图和编程目标。Windows 的画图链接会进入生图工具页，显示导入结果和当前状态，连点时合并排队中或正在处理的相同链接。Mac 将画图链接交给独立的「2.UseGoodAI生图工具」。如果接收窗口尚未打开，会尝试打开同目录中的第二个 App。仅下载助手时，请从合集打开生图 App 后再点导入。
-
-旧网站的 `v=1&app=codex` 同时用于画图和编程。Windows 收到时若已在生图页，按生图处理，其余情况先选目标。Mac 在生图窗口等待密钥时直接交接，否则先选目标。取消时不写入密钥。
-
-网站改动在 Sub2API 完成。修改 `frontend/src/features/brand/config.ts` 的 `ImportApp`、`importAppForGroup`、`canQuickImport` 和 `buildQuickConnectLink`。以正式环境配置的专用画图分组 ID 判定画图用途，编程分组走 Codex，Anthropic 继续走 Claude。允许生图的编程分组仍走 Codex。沿用已有的分组 ID 和 API，正式切换链接前要核对并配置实际分组 ID。
-
-「API 密钥」页和首页「快速开始」共用以上规则，保留原有分组可见性约束并让已配置的画图分组可导入。`CodexImportButton.vue` 的两种按钮和首页提示跟随目标显示。首页自动创建编程测试 Key 时，只选规则判为 Codex 的分组。用 `URLSearchParams` 编码每个参数，`name` 可省略。链接允许路径末尾多一个斜杠，重复参数、地址参数和未知参数会被拒绝。
-
-先发布新版助手，再切网站链接。旧助手会提示下载新版，Claude 沿用已有链接。上线前用两个入口分别验证单击、快速连点、完成后再点，检查生图工具的 Key 已更新且 Codex 的 `auth.json` 字节一致。
+助手缺密钥才短时查询 `/auto-connect.json`。只有正确的 JSON 版本标记才使用批量页。没有标记时打开 `/keys`，用户在网站选对应项。网站交回一项只处理这一项，额外指定另一软件也不会清空仍在等的行。网站不可达时保留本机已完成的结果与未接项，支持粘贴或从已打开的网页接收密钥。[网站与客户端交接](../../tests/auto-connect/README.md)列出字段、验证范围和上站前待办。
 
 ## Mac 版
 
-`.app` 结构：`Contents/MacOS/launcher`（[macapp/](macapp/)，Go + Cocoa）、`Contents/Resources/run.command`（[macapp/run.command](macapp/run.command)）、`Contents/Resources/install.sh`（即 `../install/codex.sh`）。`Info.plist` 用 `CFBundleURLTypes` 登记 `usegoodai` 链接，第一次双击或放进「应用程序」后系统即可把链接交给它。
+`Contents/MacOS/launcher` 直接展示窗口并接收 `usegoodai://`。窗口就绪前的链接先排队。`Contents/Resources` 放 `antigravity.sh` 和 `codex-models.sh`，由助手在后台运行。Codex 和生图走共享 Go 写入器。点击「完成」刷新小窗，点系统关闭按钮退出。
 
-- **双击**：行为不变，终端运行 `install.sh --from-app`，读剪贴板里的 `sk-` 密钥。
-- **导入链接**：启动器用 `ParseImportLink` 检查链接，不合格时弹出与 Windows 相同的提示，不打开终端。合格时在 `~/Library/Caches/com.usegoodai.codex-config/` 下建只有本人可读的命名管道，打开终端运行 `run.command --link <管道路径>`，再把密钥写进管道。`run.command` 读出后以 `USEGOODAI_KEY` 环境变量运行 `install.sh`（不带 `--from-app`，不读剪贴板）。密钥不进命令行参数、终端命令历史和日志，终端只显示 `name` 和遮挡后的密钥。之后的密钥检查、写入配置、关闭 Codex、提示结果都沿用 `codex.sh`。
-- **助手已打开 / 未打开**：未打开时系统随链接启动它；还开着时链接直接交给正在运行的启动器。启动器处理完自动退出。
-- **只允许一个终端窗口配置**：`run.command` 运行 `install.sh` 期间持有锁 `run.lock`（目录内记录进程号），脚本结束、窗口关闭都会释放，窗口异常消失留下的锁会被下一次自动清理。持锁期间再点导入链接或双击，启动器把终端调到前面并提示「另一个快速接入助手窗口正在配置 Codex……」，不交出新密钥；即使绕过启动器直接运行第二个 `run.command`，它也会拒绝。结束后停在「按回车结束」的窗口不占锁。
-- 启动器等终端取密钥最多 5 分钟（含第一次「允许控制终端」的授权），超时删除管道；终端晚开时提示「没有收到网页传来的密钥」。
+## 构建和测试
 
-Mac 启动器用到 Apple 的系统接口，Linux 上编译不了，由仓库根目录的 `.github/workflows/mac-quick-connect.yml` 在 GitHub 的 Apple 芯片 macOS 机器上测试和打包，触发方法见 [../desktop/README.md](../desktop/README.md)。
-
-## 构建
-
-由 `../desktop/build.py` 统一调用，生成编号成品和网站下载文件（Mac 启动器的来源见 [../desktop/README.md](../desktop/README.md)）：
+按[打包说明](../desktop/README.md)组装。同一候选的版本号见 `connect/product.go`，Mac 另与 `../desktop/build.py` 校验一致。实际下载的程序与签名 ZIP 要单独验收。
 
 ```bash
-cd ../desktop && python3 build.py --mac-launcher <Actions 产物里的 Contents/MacOS/launcher>
+go test -count=1 ./connect ./macapp .
+go vet ./connect ./macapp .
 ```
 
-只构建 exe：`python3 build.py [输出路径]`。Go 模块、缓存和临时文件都放在本目录 `.work/`（不进 Git）；`rsrc_windows_amd64.syso`（图标、清单、文件属性）每次构建重新生成。
-
-版本号在 `connect/product.go`：Windows 用 `Version`，同时写入 exe 文件属性和窗口底部；Mac 用 `MacVersion`，`../desktop/build.py` 的 Mac 版本号必须与它一致。只改一个系统时保留另一系统的原版本和成品。每次给用户的新版本都要加版本号，Bundle 标识沿用 `com.usegoodai.codex-config`，让 Mac 的终端控制权限延续。
-
-## 测试
-
-```bash
-W=$PWD/.work
-env GOPATH=$W/go-path GOCACHE=$W/go-cache TMPDIR=$W/tmp GOTOOLCHAIN=local GOFLAGS=-modcacherw go test ./...
-```
-
-覆盖链接解析、密钥遮挡、`/v1/usage` 各种返回（本地假服务器）、写入结果与 `codex.ps1` 一致、备份命名与回滚、恢复结果与 `codex-restore.ps1` 一致、状态读取、关闭进程的选择、协议注册命令，以及构建后 exe 的架构、大小、图标和文件属性。与 PowerShell 脚本的对照测试需要 `../codex-domestic-models/.dev-tools/pwsh/pwsh`，没有时跳过。
-
-`macapp/` 的测试（Linux 和 Actions 的 Mac 机器都运行，用上面同一条命令）用真实的 `run.command` 和记录参数的假 `install.sh`：逐条读取 `test-link.html` 里的每一种链接（带和不带 `name`），检查合格链接的密钥只以 `USEGOODAI_KEY` 到达 `install.sh`、不出现在终端命令行、进程参数和终端输出里、不读剪贴板，不合格链接给出与 Windows 相同的提示且不开终端；还覆盖双击仍带 `--from-app`、退出码提示、已有窗口在配置时链接和双击都被拒绝、两次快速点击、绕过启动器的第二个窗口、遗留锁的清理、终端没取密钥时的超时和终端打不开的提示。`macapp/smoke_test.sh` 只在 Mac 上运行：确认系统把 `usegoodai://` 交给打出的 `.app`，并实际打开几种链接，检查弹出的提示和启动器自动退出。
-
-`test-link.html` 是本地测试页：填入密钥，生成正常、多斜杠、缺密钥、版本过高、其它工具、带地址参数等链接，在装好助手的 Windows 或 Mac 上点击测试。它不发布到文档站。
+单元测试使用本地模拟服务和临时目录，不依赖真实账号。`test-link.html` 只用合成密钥试验单项链接。桌面验收还要核对真实前台、按钮、原生协议回调和实际文件，详见[验收入口](../../tests/auto-connect/README.md)。
