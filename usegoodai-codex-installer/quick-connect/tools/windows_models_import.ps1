@@ -98,7 +98,7 @@ try {
   $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
   if (@($manifest).Count -ne 10) { throw '助手窗口没有完成 10 个国产模型的导入' }
   $catalog = Get-Content -LiteralPath $catalogPath -Raw -Encoding UTF8 | ConvertFrom-Json
-  foreach ($id in @('gpt-6.2-sol','gpt-6.2-astra') + $manifest) {
+  foreach ($id in @('gpt-6.2-sol','gpt-6.2-astra','gpt-6.3-astra') + $manifest) {
     if (@($catalog.models | Where-Object { $_.slug -ceq $id -and $_.visibility -ceq 'list' }).Count -ne 1) {
       throw "导入后缺少或重复 $id"
     }
@@ -112,6 +112,7 @@ try {
     Start-Sleep -Milliseconds 200
   } until ((Get-Date) -gt $deadline)
   $afterConfig = [IO.File]::ReadAllText((Join-Path $homePath 'config.toml'))
+  if (-not $afterConfig.Contains('"persistent"')) { throw '缺少 persistent 桌面档位' }
   if (-not $afterConfig.Contains('model = "gpt-6.1-sol"') -or
       -not $afterConfig.Contains('approval_policy = "never"') -or -not $afterConfig.Contains('usegoodai-models.json')) {
     throw '导入未启用目录，或原设置发生变化'
@@ -133,7 +134,7 @@ try {
     system = [Environment]::OSVersion.VersionString
     embedded_script_sha256 = (Get-FileHash -LiteralPath $unpacked).Hash
     count = @($manifest).Count
-    result = '原生窗口双击确认，执行内置脚本并写入 10 个国产模型和两个 GPT-6.2，原默认模型和 Key 保留'
+    result = '原生窗口双击确认，执行内置脚本并写入 10 个国产模型、两个 GPT-6.2、GPT-6.3 Astra 和 persistent，原默认模型和 Key 保留'
   } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'report.json') -Encoding UTF8
 } finally {
   Copy-Item -LiteralPath (Join-Path $homePath 'config.toml') -Destination (Join-Path $work 'observed-config.toml') -Force -ErrorAction SilentlyContinue

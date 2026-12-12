@@ -115,7 +115,7 @@ then
   if [ "$model_action" = uninstall ]; then
     say '重新打开 Codex，新建任务后选择模型。'
   else
-    say '重新打开 Codex，新建任务后选择模型；API Key 分组由你在中转站切换。'
+    say '重新打开 Codex，新建任务，选择 GPT-6.3 Astra 或当前分组的国产模型。'
   fi
 else
   if [ "$model_action" = uninstall ]; then say '卸载未完成，软件未关闭。' >&2; else say '导入未完成，软件未关闭。' >&2; fi

@@ -5,13 +5,22 @@ sidebarTitle: 导入国产模型
 
 # 给 Codex 导入国产模型
 
-这个脚本把 10 个国产模型加入 Codex 的模型选择器，适合已经接入 UseGoodAI、想在 GPT 和国产模型之间切换的用户。脚本往本机 `.codex/config.toml` 和模型列表里添加国产模型，原有 GPT 模型、接口和 Key 保留。
+国产模型导入工具让已接入 UseGoodAI 的用户在 Codex 里切换 GPT 和 10 个国产模型。工具会更新本机 `.codex/config.toml` 和模型列表，加入 `gpt-6.3-astra`，保留原来的默认模型、接口和 Key。
 
 ## 1. 一键导入
 
 导入成功后会自动关闭 ChatGPT 和 Codex，运行前先结束正在进行的任务。
 
-Windows 按 `Win + X`，点击 **终端** 或 **Windows PowerShell**；Mac 和 Linux 打开 **终端**。粘贴对应命令运行：
+下载并解压[中转站快速导入工具](/download/usegoodai-tools.zip)。
+
+- **Windows** 打开 `Windows-x64` 里的接入助手，点 **国产模型 → 导入国产模型**，再点 **确认导入**。已导入过的用户点 **重新导入国产模型**。
+- **Apple 芯片 Mac** 打开 `Mac-Apple芯片` 里的 `3.Codex国产模型导入`。首次打开遇到拦截，在「系统设置 → 隐私与安全性」点「仍要打开」。
+
+<details>
+<summary>Linux 或使用终端导入</summary>
+
+Windows 打开 PowerShell，Mac 和 Linux 打开终端，运行对应命令。Linux 需要 Node.js 16 或更高版本。
+
 
 ::: code-group
 
@@ -24,13 +33,6 @@ curl -fsSL https://docs.usegoodai.com/install/codex-models.sh | sh
 ```
 
 :::
-
-Linux 需要已安装 Node.js 16 以上。
-
-<details>
-<summary>不想用 PowerShell？</summary>
-
-加入 <span style="color: #d93025;"><strong>QQ 群：1020015031</strong></span>，在群文件下载 `中转站快速导入工具.zip`，解压后双击 `3.Codex国产模型导入`（Windows 在 `Windows-x64` 文件夹，Mac 在 `Mac-Apple芯片` 文件夹）。
 
 </details>
 
@@ -50,15 +52,13 @@ Linux 需要已安装 Node.js 16 以上。
 
 表中是当前导入工具内已经提供、且主站已开放的模型。主站新开放的模型可在 [Qwen Code](/domestic/qwen-code) 按完整 ID 手工添加。
 
-切到国产分组后，这个 Key 暂时不能用 GPT 模型；要用 GPT 时把分组切回来。想同时用多个国产分组、不来回切，用 [Qwen Code](/domestic/qwen-code)。
+使用 GPT-6.3 Astra 时，把 Key 切回支持该模型的编程分组，在 Codex 中选 `gpt-6.3-astra`。想同时用多个国产分组、不来回切，用 [Qwen Code](/domestic/qwen-code)。
 
 重新打开 Codex，新建任务，在模型选择器里选同一分组的模型，发送 `测试`。能正常回复就导入完成。
 
 ## 更新或卸载
 
-更新模型列表：重新运行第 1 步的命令。双击版从群文件下载最新安装包重新运行。
-
-本次已加入 `gpt-6.1-terra`。模型列表保存在本机；后续官方新增 GPT 时，使用更新后的脚本或最新双击版重新导入。
+升级 Codex 后仍看不到 GPT-6.3 Astra 时，用第 1 步的最新版工具重新导入。原来的本地列表会保留到重新导入时。
 
 卸载只移除本工具导入的国产模型，GPT 和其它配置保留。卸载后会自动关闭 ChatGPT 和 Codex，重新打开、新建任务即可。
 

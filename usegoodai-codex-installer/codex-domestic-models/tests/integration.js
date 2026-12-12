@@ -60,7 +60,7 @@ function setup(name) {
     const home=path.join(work,name+'-'+require('crypto').randomUUID()); fs.mkdirSync(home);
     const exported=JSON.parse(host(home).exportCatalog(backend,true));
     const selected=exported.models.find(m=>m.slug.startsWith('gpt-')).slug;
-    const config=`# preserve comments\nmodel = ${JSON.stringify(selected)}\nreview_model = ${JSON.stringify(selected)}\nmodel_provider = "relay"\nmodel_reasoning_effort = "high"\n[model_providers.relay]\nname = "relay"\nbase_url = "https://example.invalid/v1"\nwire_api = "responses"\nrequires_openai_auth = false\n[desktop]\ntheme = "dark"\n`;
+    const config=`# preserve comments\nmodel = ${JSON.stringify(selected)}\nreview_model = ${JSON.stringify(selected)}\nmodel_provider = "relay"\nmodel_reasoning_effort = "high"\n[model_providers.relay]\nname = "relay"\nbase_url = "http://127.0.0.1:9/v1"\nwire_api = "responses"\nrequires_openai_auth = false\n[desktop]\ntheme = "dark"\n`;
     fs.writeFileSync(path.join(home,'config.toml'),config);
     fs.writeFileSync(path.join(home,'auth.json'),'sentinel-do-not-read');
     return {home,config,exported};

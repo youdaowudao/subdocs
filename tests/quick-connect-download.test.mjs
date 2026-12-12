@@ -215,11 +215,11 @@ test('previous stable tool set and helper stay downloadable beside the current o
   const entries = readZip(data)
   const window = entries.get(`Windows-x64/1.${product}.exe`).body
   assert.deepEqual(window, await readFile(new URL(`docs/public/download/previous/${exeName}`, root)))
-  // Preserve the exact last public 20261207-1750 release for rollback.
+  // Preserve the exact last public 20261208-1902 release for rollback.
   const sha256 = (body) => createHash('sha256').update(body).digest('hex')
-  assert.equal(stamp, '20261207-1750')
-  assert.equal(sha256(data), 'eabb3b947a1b02878acea6c9402e5fb7b3fe084ab78e8309ee5d64529acc3178')
-  assert.equal(sha256(window), 'ccc7aacb84ce3c36847b57e476c343db91d8af504e4a7bffc3743a288d185c06')
+  assert.equal(stamp, '20261208-1902')
+  assert.equal(sha256(data), '6104cca72b5b69249d75e3818f04c6657d9bd730c9ce98526d313da050f846b0')
+  assert.equal(sha256(window), 'e3ce3b78e654ef40a66f11fb7f74b0cecaddf03983d552ccafc9bae110bbccf1')
   assert.equal(
     sha256(entries.get('Mac-Apple芯片/2.UseGoodAI生图工具.app/Contents/Resources/tool').body),
     '6a2532dcc5da0651029316dfb1ce0eeabdfadca7b3ac0efec1f35a451b1d820a',

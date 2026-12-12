@@ -47,7 +47,7 @@ const TOOLS = {
   models: {
     label: '国产模型',
     button: '导入国产模型',
-    guide: '导入后 Codex 会自动关闭。重新打开后新建任务，在模型菜单选用。原有接口、GPT 和 Key 保留。',
+    guide: '将 GPT-6.3 Astra 和 10 个国产模型加入菜单。保留原有接口和 Key，导入后会关闭 Codex。',
   },
 };
 const CODEX_TITLES = {
@@ -253,6 +253,9 @@ function imageGuide() {
 }
 
 function guideFor(name) {
+  if (name === 'models' && state.models?.state === 'active') {
+    return '菜单里没有 GPT-6.3 Astra？重新导入即可更新。保留原有接口和 Key，导入后会关闭 Codex。';
+  }
   return name === 'image' ? imageGuide() : TOOLS[name].guide;
 }
 

@@ -62,6 +62,16 @@ test('an installed newer version is shown as preserved instead of offered a down
   assert.equal(vm.runInContext('imageGuide()', panel.context).includes('不降级'), true)
 })
 
+test('domestic models show when to import or refresh GPT-6.3 Astra', () => {
+  for (const state of ['none', 'active', 'inactive']) {
+    const panel = imagePanel({ state: 'none' })
+    vm.runInContext(`state.models = {state: '${state}', count: 10}; setTool('models')`, panel.context)
+    assert.match(panel.element('notice-text').textContent, /GPT-6\.3 Astra/)
+    assert.equal(panel.element('connect-label').textContent, state === 'active' ? '重新导入国产模型' : '导入国产模型')
+    assert.equal(panel.element('remove-models').hidden, state === 'none')
+  }
+})
+
 test('the three tabs show the website import guide and fold away the manual form', () => {
   const panel = imagePanel({ state: 'outdated', updateAvailable: true });
   const run = (code) => vm.runInContext(code, panel.context);
