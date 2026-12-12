@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-if($env:AGY_TEST_PROMPT -notmatch '^test-[0-9]+$' -or $env:AGY_TEST_REPLY -notmatch '^UseGoodAI reply [0-9]+$'){throw 'Missing unique synthetic App test markers'}
+if($env:AGY_TEST_PROMPT -notmatch '^test-[0-9]+$' -or $env:AGY_TEST_REPLY -notmatch '^Response [2-9]{8}$'){throw 'Missing unique synthetic App test markers'}
 . "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $env:AGY_TEST_EVIDENCE -Library
 $window=$null
 for($i=0;$i -lt 60;$i++){
@@ -64,7 +64,12 @@ for($i=0;$i -lt 35;$i++){
   } catch {}
  }
  if($replySeen){break}
- if($i % 5 -eq 4){Capture 'reply-check';$ocr=Read-PrivacyScreen (Join-Path $Evidence 'reply-check.png');if($ocr.text -like ('*'+$env:AGY_TEST_REPLY+'*')){$replySeen=$true;break}}
+ if($i % 5 -eq 4){
+  Capture 'reply-check'
+  $ocr=Read-PrivacyScreen (Join-Path $Evidence 'reply-check.png')
+  $ocr.text | Set-Content -Encoding UTF8 (Join-Path $Evidence 'reply-check.txt')
+  if(($ocr.text -replace '\s','').Contains(($env:AGY_TEST_REPLY -replace '\s',''))){$replySeen=$true;break}
+ }
 }
 Manifest 'controls-after'
 for($i=0;$i -lt 4;$i++){

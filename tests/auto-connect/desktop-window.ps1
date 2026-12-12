@@ -31,13 +31,19 @@ try {
     } elseif ($Stage -eq 'finish') {
       if (!($names -match '导入成功') -or !($names -contains '完成') -or !($names -match '余额不足') -or !($names -match 'IP')) {continue}
     } else {throw "Unknown stage $Stage"}
-    $fg=Describe ([DesktopReadyNative]::GetForegroundWindow())
-    if ($fg.name -in @('msedge','chrome') -and $fg.hwnd -ne $h.ToInt64()) {
-      Capture "$Stage-browser"
-      [System.Windows.Forms.SendKeys]::SendWait('%{TAB}')
-      Start-Sleep -Milliseconds 800
+    # A first WSL dialog can interrupt Alt+Tab after opening the site.
+    # Re-evaluate focus after each transient, never accept hidden controls.
+    $returnToPicker = {
+      if ((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h) {return}
+      Select-HelperTaskbar $h $Stage
+      $front = Describe ([DesktopReadyNative]::GetForegroundWindow())
+      if ($front.name -in @('msedge','chrome') -and $front.hwnd -ne $h.ToInt64()) {
+        Capture "$Stage-browser"
+        [System.Windows.Forms.SendKeys]::SendWait('%{TAB}')
+        Start-Sleep -Milliseconds 800
+      }
     }
-    Assert-VisibleTarget $h $Stage
+    Assert-VisibleTarget $h $Stage $returnToPicker
     $visible = @($nodes | Where-Object { $_.Current.Name.Trim() -match '^(接入|完成|复制链接|.*导入成功|已导入\s*1\s*项)' })
     if (!$visible.Count) { throw 'Expected visible picker controls' }
     foreach ($node in $visible) {

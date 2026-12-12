@@ -157,26 +157,7 @@ ThreadingHTTPServer(("127.0.0.1", 19473), Handler).serve_forever()
   if (Window-Process $launcher) { throw '旧窗口在更新后仍然存在' }
   Wait-For { Find-Text (Window-Process $newExe) '一键接入' } '新版助手接入入口可见'
   $newHandle = (Window-Process $newExe).MainWindowHandle
-  # After an update the runner console can be over the entire title bar.
-  # Click the one visible taskbar entry, then verify the real window again.
-  $activate = {
-    if ((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $newHandle) {return}
-    $tray = $root.FindAll($scope,$all) | Where-Object { $_.Current.ClassName -eq 'Shell_TrayWnd' } | Select-Object -First 1
-    if (!$tray) {return}
-    $entries = @($tray.FindAll($desc,$all) | Where-Object {
-      $_.Current.Name -match 'UseGoodAI' -and !$_.Current.IsOffscreen -and $_.Current.IsEnabled -and
-      $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button
-    })
-    if ($entries.Count -ne 1) {return}
-    $r = $entries[0].Current.BoundingRectangle
-    $x = [int]($r.X+$r.Width/2); $y = [int]($r.Y+$r.Height/2)
-    $hit = Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))
-    if ($hit -eq [IntPtr]$tray.Current.NativeWindowHandle) {
-      Capture 'update-before-taskbar'
-      [DesktopReadyNative]::Click($x,$y)
-      Start-Sleep -Milliseconds 700
-    }
-  }
+  $activate = { Select-HelperTaskbar $newHandle 'update' }
   Assert-VisibleTarget $newHandle 'update-complete' $activate
   Capture 'update-complete'
   (Window-Process $newExe).CloseMainWindow() | Out-Null

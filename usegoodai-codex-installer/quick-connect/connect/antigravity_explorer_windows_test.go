@@ -181,8 +181,11 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 			for pass := 1; pass <= 2; pass++ {
 				// App launch, with no process-level environment injection. The test
 				// does not count a process or an inaccessible GUI window as success.
-				marker := fmt.Sprintf("%08d", time.Now().UnixNano()%100000000)
-				prompt, appReply := "test-"+marker, "UseGoodAI reply "+marker
+				// Use distinct request and response markers. The Windows OCR
+				// fallback confuses capital I with l and 0 with O on dark mode.
+				nonce := time.Now().UnixNano()
+				prompt := fmt.Sprintf("test-%08d", nonce%100000000)
+				appReply := "Response " + strings.Map(func(r rune) rune { return r + 2 }, fmt.Sprintf("%08o", nonce&0xffffff))
 				mu.Lock()
 				expectedPrompt, expectedReply, matchedPrompt = prompt, appReply, false
 				mu.Unlock()

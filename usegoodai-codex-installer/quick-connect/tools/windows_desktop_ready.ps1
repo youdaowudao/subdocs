@@ -236,6 +236,27 @@ function Complete-Transient($s) {
     $s=Snapshot "03-transient-$i"
   }
 }
+# The browser or the hosted runner's console may hide the entire helper.
+# Find one visible taskbar button and use an ordinary hit-tested click.
+# The caller must still re-check foreground ownership and controls.
+function Select-HelperTaskbar([IntPtr]$handle,[string]$label) {
+  if ((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $handle) {return}
+  $tray = $root.FindAll($scope,$all) | Where-Object { $_.Current.ClassName -eq 'Shell_TrayWnd' } | Select-Object -First 1
+  if (!$tray) {return}
+  $entries = @($tray.FindAll($desc,$all) | Where-Object {
+    $_.Current.Name -match 'UseGoodAI' -and !$_.Current.IsOffscreen -and $_.Current.IsEnabled -and
+    $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button
+  })
+  if ($entries.Count -ne 1) {return}
+  $r = $entries[0].Current.BoundingRectangle
+  $x = [int]($r.X+$r.Width/2); $y = [int]($r.Y+$r.Height/2)
+  $hit = Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))
+  if ($hit -eq [IntPtr]$tray.Current.NativeWindowHandle) {
+    Capture "$label-before-taskbar"
+    [DesktopReadyNative]::Click($x,$y)
+    Start-Sleep -Milliseconds 700
+  }
+}
 # Normal click on a visible titlebar activates an ordinary app, without forcing
 # foreground ownership or changing OS focus policy.
 function Activate-VisibleWindow([IntPtr]$h) {
