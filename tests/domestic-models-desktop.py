@@ -100,7 +100,13 @@ class Model(support['StandInModel']):
         state['requests'].append(request['model'])
         item = super().next_item(request)
         if item is not None:
+            # Windows may declare exec inside an explicit tool namespace.
+            for group in request.get('tools') or []:
+                if group.get('name') and any(t.get('name') == item['name'] for t in group.get('tools') or []):
+                    item['namespace'] = group['name']
+                    break
             return item
+        state['fixture_output'] = self.outputs[-1][-800:]
         return {'type': 'message', 'role': 'assistant',
                 'content': [{'type': 'output_text', 'text': '已完成 ' + marker}]}
 
@@ -168,7 +174,7 @@ def main():
     record('import_verified', backend=run([str(backend), '--version']).strip(), managed=managed)
     model = Model()
     filename = marker + '.txt'
-    cmd = (f'Set-Content -Encoding ascii {filename} {marker}; (Get-Item {filename}).FullName' if win else
+    cmd = (f'cmd.exe /d /c "echo {marker}>{filename} & cd"' if win else
            f'echo {marker} > {filename} && pwd')
     model.reset(cmd, 'code')
     server = support['serve'](model)
@@ -235,13 +241,15 @@ def main():
     def complete():
         if not model.outputs or '已完成 ' + marker not in driver['snapshot']()['text']:
             return False
-        # Read only the unique file created by this task, using the command's own output.
+        # Check the real job file, independent of shell output framing.
         for row in driver['results'](model.outputs[-1]):
             if row.get('exit_code') == 0 and row.get('output'):
-                path = Path(row['output'].strip())
-                if not win:
-                    path /= filename
-                if path.is_absolute() and path.name == filename and path.read_text().strip() == marker:
+                path = Path(row['output'].strip().splitlines()[-1]) / filename
+                if path.is_absolute() and path.is_file() and path.read_text().strip() == marker:
+                    return path
+        if win:
+            for path in (Path.home()/'Documents').rglob(filename):
+                if path.read_text().strip() == marker:
                     return path
     result = wait(complete, 240)
     capture('complete')
