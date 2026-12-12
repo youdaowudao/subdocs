@@ -201,9 +201,6 @@ func WriteClaudeDesktop(d ClaudeDesktop, key string, models []string, now time.T
 	if d.installation.family == "" {
 		return errors.New("没有安装 Claude 桌面版")
 	}
-	if len(models) == 0 {
-		return errors.New("没有可写入的 Claude 模型")
-	}
 	var changes []fileChange
 	for _, path := range d.configPaths() {
 		config, _, err := readJSONObject(path)
@@ -238,12 +235,16 @@ func WriteClaudeDesktop(d ClaudeDesktop, key string, models []string, now time.T
 		{"inferenceGatewayBaseUrl", BaseURL},
 		{"inferenceGatewayAuthScheme", "bearer"},
 		{"inferenceGatewayApiKey", key},
-		{"modelDiscoveryEnabled", false},
-		{"inferenceModels", models},
+		{"modelDiscoveryEnabled", len(models) == 0},
 	} {
 		if err := profile.set(field.key, field.value); err != nil {
 			return err
 		}
+	}
+	if len(models) == 0 {
+		profile.remove("inferenceModels")
+	} else if err := profile.set("inferenceModels", models); err != nil {
+		return err
 	}
 	profileData, err := profile.encode()
 	if err != nil {
@@ -455,16 +456,32 @@ func (c ClaudeCode) settingsPath() string {
 
 // ConnectedWith reports whether the CLI already uses UseGoodAI with key.
 func (c ClaudeCode) ConnectedWith(key string) bool {
+	return key != "" && c.currentKey() == key
+}
+
+// currentKey reads only a CLI configuration pointing to our own gateway.
+func (c ClaudeCode) currentKey() string {
+	if c.Home == "" {
+		return ""
+	}
 	settings, _, err := readJSONObject(c.settingsPath())
 	if err != nil {
-		return false
+		return ""
 	}
 	raw, ok := settings.get("env")
 	if !ok {
-		return false
+		return ""
 	}
 	env, err := parseJSONObject(raw)
-	return err == nil && isUseGoodAI(env.getString("ANTHROPIC_BASE_URL")) && env.getString("ANTHROPIC_AUTH_TOKEN") == key
+	if err != nil || !isUseGoodAI(env.getString("ANTHROPIC_BASE_URL")) {
+		return ""
+	}
+	for _, k := range claudeCodeModelOverrides {
+		if env.getString(k) != "" {
+			return ""
+		}
+	}
+	return env.getString("ANTHROPIC_AUTH_TOKEN")
 }
 
 // WriteClaudeCode points the CLI at UseGoodAI through the env block of

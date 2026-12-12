@@ -5,9 +5,9 @@ import (
 	"strings"
 )
 
-// UseGoodAI keys are "sk-" followed by the characters the site allows in
-// generated and custom keys.
-var keyPattern = regexp.MustCompile(`^sk-[A-Za-z0-9_-]+$`)
+// The site accepts generated keys and custom keys of at least 16 ASCII
+// characters. Only use this rule for an explicit import or a known source.
+var keyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,}$`)
 
 // NormalizeKey trims surrounding whitespace and reports whether the result is
 // a well-formed UseGoodAI key.

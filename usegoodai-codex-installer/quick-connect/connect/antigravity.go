@@ -58,7 +58,7 @@ func AntigravityModels(ids []string) []string {
 }
 
 func ListAntigravityModels(ctx context.Context, client *http.Client, base, key string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, usageTimeout)
+	ctx, cancel := context.WithTimeout(ctx, infoTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/v1beta/models", nil)
 	if err != nil {
@@ -69,13 +69,16 @@ func ListAntigravityModels(ctx context.Context, client *http.Client, base, key s
 	req.Header.Set("User-Agent", "UseGoodAI-Quick-Connect/"+Version)
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, errors.New("无法连接 UseGoodAI 查询 Gemini 模型，请检查网络后重试")
+		return nil, errors.New("网络异常，暂未取得 Gemini 模型列表")
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
+		if msg := refusalNotice(refusalCode(res.Body)); msg != "" {
+			return nil, errors.New(strings.TrimRight(msg, "。"))
+		}
 		switch res.StatusCode {
 		case 401, 403:
-			return nil, fmt.Errorf("密钥或分组未获授权（HTTP %d），请检查 Gemini 分组密钥及余额", res.StatusCode)
+			return nil, fmt.Errorf("暂未取得 Gemini 模型列表（HTTP %d）", res.StatusCode)
 		case 429:
 			return nil, errors.New("模型查询暂时受限，请稍后重试")
 		}
@@ -162,6 +165,7 @@ type AntigravityStatus struct {
 	Issue       string `json:"issue,omitempty"`
 }
 type AntigravityResult struct {
+	Imported    bool              `json:"imported,omitempty"`
 	Tone        string            `json:"tone"`
 	Message     string            `json:"message"`
 	Antigravity AntigravityStatus `json:"antigravity"`
@@ -202,7 +206,7 @@ func (a *Antigravity) read() (antigravityProfile, error) {
 	if err = json.Unmarshal(data, &p); err != nil {
 		return p, errors.New("原有 Antigravity 接入配置损坏")
 	}
-	if k, ok := NormalizeKey(p.Key); !ok || k != p.Key || len(AntigravityModels(p.Models)) != len(p.Models) || len(p.Models) == 0 {
+	if k, ok := NormalizeKey(p.Key); !ok || k != p.Key || len(AntigravityModels(p.Models)) != len(p.Models) {
 		return p, errors.New("原有 Antigravity 接入配置无效")
 	}
 	return p, nil
@@ -210,6 +214,9 @@ func (a *Antigravity) read() (antigravityProfile, error) {
 func (a *Antigravity) values(p antigravityProfile) map[string]antigravityEnvValue {
 	out := map[string]antigravityEnvValue{}
 	for i, v := range []string{a.BaseURL, p.Key, "genai", strings.Join(p.Models, ",")} {
+		if v == "" {
+			continue
+		}
 		out[antigravityVariables[i]] = antigravityEnvValue{Value: v, Type: 1, Present: true}
 	}
 	return out
@@ -287,31 +294,52 @@ func (a *Antigravity) Status() (status AntigravityStatus) {
 	if issue := a.compatibilityIssue(); issue != "" {
 		return AntigravityStatus{State: StateOther, Issue: issue}
 	}
-	if err != nil {
-		if os.IsNotExist(err) {
-			return AntigravityStatus{State: StateNone}
-		}
-		return AntigravityStatus{State: StateOther}
-	}
 	if a.Store != nil {
-		if !a.validApplied(p) {
-			return AntigravityStatus{State: StateOther, Issue: "本地接入记录与网关配置不一致，请检查原有配置。"}
-		}
-		current, err := a.Store.Read()
-		if err != nil {
+		current, readErr := a.Store.Read()
+		if readErr != nil {
 			return AntigravityStatus{State: StateOther}
 		}
-		if antigravityCredentialsChanged(p, current) {
-			return AntigravityStatus{State: StateOther, Issue: antigravityCredentialConflict}
-		}
-		for _, name := range antigravityVariables {
-			if current[name] != p.Applied[name] {
-				return AntigravityStatus{State: StateOther}
+		key := a.gatewayKey(current)
+		if key == "" {
+			if err == nil && antigravityCredentialsChanged(p, current) {
+				return AntigravityStatus{State: StateOther, Issue: antigravityCredentialConflict}
 			}
+			return AntigravityStatus{State: StateNone}
 		}
+		name := ""
+		if err == nil && p.Key == key {
+			name = displayName(p.Name)
+		}
+		models := AntigravityModels(strings.Split(current[antigravityVariables[3]].Value, ","))
+		return AntigravityStatus{State: StateUseGoodAI, Key: MaskKey(key), Name: name, Models: len(models)}
+	}
+	if err != nil {
+		return AntigravityStatus{State: StateNone}
 	}
 	return AntigravityStatus{State: StateUseGoodAI, Key: MaskKey(p.Key), Name: displayName(p.Name), Models: len(p.Models)}
 }
+
+func (a *Antigravity) gatewayKey(current map[string]antigravityEnvValue) string {
+	if strings.TrimRight(current[antigravityVariables[0]].Value, "/") != a.BaseURL || current[antigravityVariables[2]].Value != "genai" {
+		return ""
+	}
+	if k, ok := NormalizeKey(current[antigravityVariables[1]].Value); ok {
+		return k
+	}
+	return ""
+}
+
+func (a *Antigravity) localKey() string {
+	if a.Store != nil {
+		if values, err := a.Store.Read(); err == nil {
+			return a.gatewayKey(values)
+		}
+	} else if p, err := a.read(); err == nil {
+		return p.Key
+	}
+	return ""
+}
+
 func (a *Antigravity) result(tone, message string) AntigravityResult {
 	return AntigravityResult{Tone: tone, Message: message, Antigravity: a.Status()}
 }
@@ -333,17 +361,10 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 		return a.result(ToneError, issue+" 配置没有改动。")
 	}
 	old, err := a.read()
-	hadProfile := err == nil
-	if err != nil && !os.IsNotExist(err) {
-		return a.result(ToneError, "原有接入配置无法读取，请先检查配置文件。配置没有改动。")
-	}
-	if hadProfile && a.Store != nil && !a.validApplied(old) {
-		return a.result(ToneError, "本地接入记录与网关配置不一致。配置没有改动。")
-	}
-	models, err := ListAntigravityModels(ctx, a.Client, a.BaseURL, key)
 	if err != nil {
-		return a.result(ToneError, err.Error()+"。Antigravity 配置没有改动。")
+		old = antigravityProfile{}
 	}
+	models, lookupErr := ListAntigravityModels(ctx, a.Client, a.BaseURL, key)
 	if appPath == "" && old.AppPath != "" {
 		// A previously selected location may have moved. Try the ordinary
 		// locations again rather than requiring the user to reset the profile.
@@ -370,15 +391,19 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 		if err != nil {
 			return a.result(ToneError, "无法读取当前用户环境变量。配置没有改动。")
 		}
-		if hadProfile && antigravityCredentialsChanged(old, current) {
-			return a.result(ToneError, antigravityCredentialConflict)
-		}
 		p.Previous = map[string]antigravityEnvValue{}
 		p.Applied = a.values(p)
+		// Restore credentials as a unit. Never carry our own key over to
+		// another gateway if only the address was edited between imports.
+		ours := strings.TrimRight(current[antigravityVariables[0]].Value, "/") == a.BaseURL
 		for _, n := range antigravityVariables {
-			p.Previous[n] = current[n]
-			if old.Applied != nil && current[n] == old.Applied[n] {
+			switch {
+			case ours && a.validApplied(old):
 				p.Previous[n] = old.Previous[n]
+			case ours: // No trustworthy record of the previous provider.
+			case n == antigravityVariables[1] && old.Key != "" && current[n].Value == old.Key:
+			default:
+				p.Previous[n] = current[n]
 			}
 		}
 		if err = a.Store.Write(current, p.Applied); err != nil {
@@ -400,22 +425,25 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 		}
 		return a.result(ToneError, "无法保存 Antigravity 接入配置，请重试。")
 	}
-	// A model directory is not a live verification of the upstream models.
 	result := a.result(ToneSuccess, "已保存 UseGoodAI 接入配置。")
-	if a.Store != nil {
-		if err := a.refreshEnvironment(); err != nil {
-			result.Tone = ToneWarning
-			result.Message += "未能确认 Windows 已刷新用户环境。请注销 Windows 账户后重新登录，再从原来的软件入口打开并测试。"
-			return result
-		}
+	if result.Antigravity.State != StateUseGoodAI || a.localKey() != key {
+		return a.result(ToneError, "Antigravity 配置读回不一致，请重新接入。")
+	}
+	result.Imported = true
+	if lookupErr != nil {
+		result.Tone = ToneWarning
+		result.Message += strings.TrimRight(lookupErr.Error(), "。") + "。"
+	}
+	if a.Store != nil && a.refreshEnvironment() != nil {
+		result.Tone = ToneWarning
+		result.Message += "Windows 未确认刷新，请注销后重新登录。"
+	} else {
 		if result.Antigravity.AppDetected || !result.Antigravity.CLIDetected {
-			result.Message += "App 请彻底退出后从开始菜单或桌面重新打开，新建对话发送“测试”。"
+			result.Message += "请重新打开 Antigravity。"
 		}
 		if result.Antigravity.CLIDetected {
-			result.Message += "CLI 请关闭整个终端程序（包括 Windows Terminal），从开始菜单重新打开，运行 agy。"
+			result.Message += "请重开整个终端再运行 agy。"
 		}
-	} else {
-		result.Message += "请先彻底退出 Antigravity，再通过助手的打开入口启动。"
 	}
 	return result
 }
@@ -513,7 +541,9 @@ func (a *Antigravity) Open(appPath string) AntigravityResult {
 		}
 	}
 	for _, name := range antigravityVariables {
-		launchEnv = append(launchEnv, name+"="+values[name].Value)
+		if values[name].Present {
+			launchEnv = append(launchEnv, name+"="+values[name].Value)
+		}
 	}
 	launch := a.launch
 	if launch == nil {

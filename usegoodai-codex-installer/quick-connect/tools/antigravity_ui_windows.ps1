@@ -38,18 +38,19 @@ if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'App
 $replySeen=$false
 for($i=0;$i -lt 35;$i++){
  Start-Sleep -Seconds 1
- if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'App lost foreground while awaiting reply'}
+ if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){Assert-VisibleTarget $h 'reply-wait'}
  foreach($node in (App-Nodes)){
   try {
    if(-not $node.Current.IsOffscreen -and $node.Current.Name -like ('*'+$env:AGY_TEST_REPLY+'*')){$replySeen=$true;break}
-   $value=$null;if($node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$value) -and $value.Current.Value -like ('*'+$env:AGY_TEST_REPLY+'*')){$replySeen=$true;break}
+   $value=$null;if(-not $node.Current.IsOffscreen -and $node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$value) -and $value.Current.Value -like ('*'+$env:AGY_TEST_REPLY+'*')){$replySeen=$true;break}
   } catch {}
  }
  if($replySeen){break}
  if($i % 5 -eq 4){Capture 'reply-check';$ocr=Read-PrivacyScreen (Join-Path $Evidence 'reply-check.png');if($ocr.text -like ('*'+$env:AGY_TEST_REPLY+'*')){$replySeen=$true;break}}
 }
+Assert-VisibleTarget $h 'reply-visible'
 Manifest 'controls-after';$s=Snapshot 'app-reply'
-if($s.foreground.pid -ne $window.Id -or -not $replySeen){throw 'Response marker not proven in actual foreground App window'}
+if($s.foreground.pid -ne $window.Id -or $s.center.pid -ne $window.Id -or -not $replySeen){throw 'Response marker not proven in actual foreground App window'}
 @{foreground=$true;prompt=$env:AGY_TEST_PROMPT;reply=$env:AGY_TEST_REPLY;actualVisibleReply=$true;accessibleFocus=$focusProven}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'app-proof.json')
 [System.Windows.Forms.SendKeys]::SendWait('%{F4}')
 $until=(Get-Date).AddSeconds(30)

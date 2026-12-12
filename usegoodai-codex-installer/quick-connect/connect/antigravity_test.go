@@ -72,7 +72,7 @@ func TestAntigravityWindowsRefreshSeparatesPersistence(t *testing.T) {
 			t.Error("notification occurred before the profile and registry were committed")
 		}
 	}
-	r := a.Connect(context.Background(), "sk-fake-refresh", "", "")
+	r := a.Connect(context.Background(), "sk-fake-refresh-fixture", "", "")
 	if r.Tone != ToneWarning || r.Antigravity.State != StateUseGoodAI || !strings.Contains(r.Message, "注销") || store.refreshes != 1 || *requests != 1 {
 		t.Fatalf("persistence and notification were conflated: %+v", r)
 	}
@@ -93,12 +93,12 @@ func TestAntigravityWindowsRefreshSeparatesPersistence(t *testing.T) {
 func TestAntigravityWindowsExternalPolicyBlocksConnect(t *testing.T) {
 	a, store, requests := antigravityTestGateway(t)
 	store.issue = errors.New("检测到 Antigravity 系统管理员配置")
-	r := a.Connect(context.Background(), "sk-fake-policy", "", "")
+	r := a.Connect(context.Background(), "sk-fake-policy-fixture", "", "")
 	if r.Tone != ToneError || r.Antigravity.State != StateOther || r.Antigravity.Issue == "" || *requests != 0 || len(store.values) != 0 || store.refreshes != 0 {
 		t.Fatalf("external policy was ignored: %+v", r)
 	}
 	store.issue = nil
-	if r := a.Connect(context.Background(), "sk-fake-policy", "", ""); r.Tone != ToneSuccess {
+	if r := a.Connect(context.Background(), "sk-fake-policy-fixture", "", ""); r.Tone != ToneSuccess {
 		t.Fatal(r.Message)
 	}
 	// Restore our own values even if a group policy was installed later.
@@ -110,27 +110,58 @@ func TestAntigravityWindowsExternalPolicyBlocksConnect(t *testing.T) {
 
 func TestAntigravityWindowsExternalCredentialConflict(t *testing.T) {
 	a, store, _ := antigravityTestGateway(t)
-	if r := a.Connect(context.Background(), "sk-fake-first", "", ""); r.Tone != ToneSuccess {
+	if r := a.Connect(context.Background(), "sk-fake-first-fixture", "", ""); r.Tone != ToneSuccess {
 		t.Fatal(r.Message)
 	}
 	before, _ := os.ReadFile(a.profilePath())
 	store.values["AGY_LLM_GATEWAY_URL"] = antigravityEnvValue{Value: "https://other.example", Type: 1, Present: true}
 	current, _ := store.Read()
-	for _, action := range []func() AntigravityResult{
-		func() AntigravityResult { return a.Connect(context.Background(), "sk-fake-second", "", "") },
-		a.Restore,
-	} {
-		r := action()
-		after, _ := os.ReadFile(a.profilePath())
-		if r.Tone != ToneError || r.Antigravity.Issue == "" || !reflect.DeepEqual(store.values, current) || string(after) != string(before) {
-			t.Fatalf("external address/credential edit was overwritten: %+v", r)
+	r := a.Restore()
+	after, _ := os.ReadFile(a.profilePath())
+	if r.Tone != ToneError || r.Antigravity.Issue == "" || !reflect.DeepEqual(store.values, current) || string(after) != string(before) {
+		t.Fatal("restore overwrote later changes", r)
+	}
+	if r := a.Connect(context.Background(), "sk-fake-second-key", "", ""); !r.Imported || store.values[antigravityVariables[0]].Value != a.BaseURL {
+		t.Fatal("explicit import refused", r)
+	}
+	if r := a.Restore(); r.Tone != ToneSuccess || store.values[antigravityVariables[0]].Value != "https://other.example" || store.values[antigravityVariables[1]].Present {
+		t.Fatal("restore mixed gateway credentials", r)
+	}
+}
+
+func TestAntigravityNoListAndBrokenRecord(t *testing.T) {
+	for _, tc := range []struct {
+		code       int
+		body, note string
+	}{{401, `{"code":"INVALID_API_KEY"}`, "已删除"}, {403, `{"code":"ACCESS_DENIED"}`, "IP"}, {403, `{"code":"INSUFFICIENT_BALANCE"}`, "余额不足"}, {429, `{"code":"API_KEY_QUOTA_EXHAUSTED"}`, "额度已用完"}, {502, `{}`, "502"}} {
+		a, store, _ := antigravityTestGateway(t)
+		server, _ := fakeUsage(t, tc.code, tc.body)
+		a.BaseURL = server.URL
+		store.values[antigravityVariables[3]] = antigravityEnvValue{Present: true, Type: 1, Value: "stale"}
+		writeFile(t, a.profilePath(), "{broken")
+		r := a.Connect(context.Background(), fixtureKey, "", "")
+		if !r.Imported || r.Tone != ToneWarning || !strings.Contains(r.Message, tc.note) || store.values[antigravityVariables[3]].Present || a.localKey() != fixtureKey {
+			t.Fatal("lookup blocked write", r)
+		}
+		if e := os.Remove(a.profilePath()); e != nil {
+			t.Fatal(e)
+		}
+		if a.Status().State != StateUseGoodAI {
+			t.Fatal("lost state without helper history")
+		}
+		server.Close()
+		if r := a.Connect(context.Background(), fixtureKey+"x", "", ""); !r.Imported || !strings.Contains(r.Message, "网络异常") {
+			t.Fatal(r)
+		}
+		if r := a.Restore(); r.Tone != ToneSuccess || len(store.values) != 0 {
+			t.Fatal("restored our own gateway", r)
 		}
 	}
 }
 
 func TestAntigravityWindowsRestoreAfterExternalFullReset(t *testing.T) {
 	a, store, _ := antigravityTestGateway(t)
-	if r := a.Connect(context.Background(), "sk-fake-reset", "", ""); r.Tone != ToneSuccess {
+	if r := a.Connect(context.Background(), "sk-fake-reset-fixture", "", ""); r.Tone != ToneSuccess {
 		t.Fatal(r.Message)
 	}
 	for _, name := range antigravityVariables {
@@ -193,7 +224,7 @@ func TestAntigravityWindowsRollbackDoesNotOverwriteExternalChange(t *testing.T) 
 func TestAntigravityWindowsOpenUsesNativeLauncher(t *testing.T) {
 	a, store, _ := antigravityTestGateway(t)
 	app, _ := fixtureAntigravityApp(t, t.TempDir())
-	if r := a.Connect(context.Background(), "sk-fake-open", "", app); r.Tone != ToneSuccess {
+	if r := a.Connect(context.Background(), "sk-fake-open-fixture", "", app); r.Tone != ToneSuccess {
 		t.Fatal(r.Message)
 	}
 	store.refreshErr = errors.New("notification timeout")
@@ -261,7 +292,7 @@ func TestAntigravityConnectAndRestore(t *testing.T) {
 	if _, err := os.Stat(a.profilePath()); !os.IsNotExist(err) {
 		t.Fatal("invalid key changed profile")
 	}
-	if r := a.Connect(ctx, "sk-ag-first", "测试", ""); r.Tone != ToneSuccess || r.Antigravity.Models != 2 || r.Antigravity.Name != "测试" || strings.Contains(r.Message, "sk-ag-first") {
+	if r := a.Connect(ctx, "sk-ag-first-fixture", "测试", ""); r.Tone != ToneSuccess || r.Antigravity.Models != 2 || r.Antigravity.Name != "测试" || strings.Contains(r.Message, "sk-ag-first-fixture") {
 		t.Fatalf("bad result %+v", r)
 	} else if strings.Contains(r.Message, "个 Gemini 模型") || !strings.Contains(r.Message, "已保存 UseGoodAI 接入配置") {
 		t.Fatalf("model directory must not be presented as verified model count: %q", r.Message)
@@ -269,12 +300,12 @@ func TestAntigravityConnectAndRestore(t *testing.T) {
 	if store.values["AGY_LLM_GATEWAY_MODELS"].Value != "gemini-3.8-flash,gemini-4-hydrogen" || store.values["AGY_LLM_GATEWAY_WIRE_PROTOCOL"].Value != "genai" {
 		t.Fatal("wrong native config")
 	}
-	if r := a.Connect(ctx, "sk-ag-second", "second", ""); r.Tone != ToneSuccess {
+	if r := a.Connect(ctx, "sk-ag-second-fixture", "second", ""); r.Tone != ToneSuccess {
 		t.Fatal(r.Message)
 	}
 	old, _ := os.ReadFile(a.profilePath())
 	store.fail = true
-	if r := a.Connect(ctx, "sk-ag-third", "", ""); r.Tone != ToneError {
+	if r := a.Connect(ctx, "sk-ag-third-fixture", "", ""); r.Tone != ToneError {
 		t.Fatal("failed write accepted")
 	}
 	now, _ := os.ReadFile(a.profilePath())
@@ -295,7 +326,7 @@ func TestAntigravityConnectAndRestore(t *testing.T) {
 	if _, ok := store.values["AGY_LLM_GATEWAY_API_KEY"]; ok {
 		t.Fatal("assistant key retained")
 	}
-	if requests != 4 {
+	if requests != 3 {
 		t.Fatalf("queries %d", requests)
 	}
 }
@@ -305,11 +336,11 @@ func TestAntigravityNativeModelsFiltering(t *testing.T) {
 		t.Fatal(got)
 	}
 	for _, raw := range []string{"v=1&app=antigravity", "v=2&app=antigravity&base_url=http://evil.example"} {
-		if _, e := ParseImportLink("usegoodai://import?" + raw + "&key=sk-unit-test"); e == LinkOK {
+		if _, e := ParseImportLink("usegoodai://import?" + raw + "&key=sk-unit-test-fixture"); e == LinkOK {
 			t.Fatal("accepted invalid link")
 		}
 	}
-	link, e := ParseImportLink("usegoodai://import?v=2&app=antigravity&key=sk-unit-test&name=test")
+	link, e := ParseImportLink("usegoodai://import?v=2&app=antigravity&key=sk-unit-test-fixture&name=test")
 	if e != LinkOK || link.App != LinkAppAntigravity || link.NeedsTarget {
 		t.Fatal(link, e)
 	}
@@ -321,11 +352,11 @@ func TestAntigravityProfileWithoutStore(t *testing.T) {
 	defer s.Close()
 	a := &Antigravity{Dir: t.TempDir(), BaseURL: s.URL, Client: s.Client(), Now: time.Now}
 	app, _ := fixtureAntigravityApp(t, t.TempDir())
-	if r := a.Connect(context.Background(), "sk-local-test", "", app); r.Tone != ToneSuccess || !r.Antigravity.AppDetected {
+	if r := a.Connect(context.Background(), "sk-local-test-fixture", "", app); r.Tone != ToneSuccess || !r.Antigravity.AppDetected {
 		t.Fatal(r.Message)
 	}
 	p, e := a.read()
-	if e != nil || p.Key != "sk-local-test" || p.Models[0] != "gemini-3.8-flash" {
+	if e != nil || p.Key != "sk-local-test-fixture" || p.Models[0] != "gemini-3.8-flash" {
 		t.Fatal("profile error")
 	}
 	if r := a.Restore(); r.Tone != ToneSuccess || r.Antigravity.State != StateNone {

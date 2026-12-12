@@ -23,15 +23,15 @@ const (
 const (
 	MessageEmptyKey          = "还没有输入密钥。到 UseGoodAI 网站的「API 密钥」页选一个密钥，点「一键导入」；或复制密钥粘贴到上面，再点「一键连接」。"
 	MessageEmptyKeyConnected = "当前已连接。要换密钥：到 UseGoodAI 网站的「API 密钥」页选一个密钥，点「一键导入」；或复制密钥粘贴到上面，再点「一键连接」。"
-	MessageBadFormat         = "这不是 UseGoodAI 的密钥：应以 sk- 开头，只含字母、数字、- 和 _。请回网站重新复制完整的密钥。"
-	MessageRejected          = "密钥无效，请回网站重新复制完整的密钥。Codex 配置没有改动。"
-	MessageDisabled          = "这个密钥已停用、过期或额度用完，请在网站换一个可用的密钥。Codex 配置没有改动。"
-	MessageTimeout           = "网络超时：UseGoodAI 服务器 10 秒内没有回应。Codex 配置没有改动。网络慢或开了代理时，稍后再点一次。"
-	MessageOffline           = "连不上 UseGoodAI 服务器：网络不通，或被代理、防火墙拦截。Codex 配置没有改动。检查网络后再点一次。"
-	MessageServerError       = "UseGoodAI 服务器暂时出错（%s），无法确认密钥。Codex 配置没有改动。稍后再点一次，仍不行请进 QQ 群联系客服。"
+	MessageBadFormat         = "请粘贴完整密钥，至少 16 位，只含英文字母、数字、- 和 _。"
+	MessageRejected          = "服务器拒绝了这把密钥，暂时无法使用。"
+	MessageDisabled          = "密钥已停用。"
+	MessageTimeout           = "网络超时，未查到余额。"
+	MessageOffline           = "网络异常，未查到余额。"
+	MessageServerError       = "服务器异常（%s），未查到余额。"
 	MessageLinkIncomplete    = "导入链接不完整，请回网站重新点「一键导入」。"
 	MessageLinkUnsupported   = "当前助手不支持这个导入，请下载新版助手。"
-	MessageNoBalance         = "已连接，但余额为 $0。充值后即可使用；新人进群领 2 元。"
+	MessageNoBalance         = "余额不足。"
 	MessageCloseFailed       = "配置已写好，但没能自动关闭 Codex，请手动退出后重新打开。"
 	MessageNotClosed         = "没能自动关闭 Codex，请手动退出后重新打开。"
 	MessageClosed            = "Codex 已关闭，重新打开即可。"
@@ -44,13 +44,14 @@ const ActionOpenSite = "open-site"
 
 // Result is what one action shows: the bar and the refreshed Codex card.
 type Result struct {
-	Tone    string       `json:"tone"`
-	Message string       `json:"message"`
-	Status  Status       `json:"status"`
-	Image   ImageStatus  `json:"image"`
-	Models  ModelsStatus `json:"models"`
-	Claude  ClaudeStatus `json:"claude"`
-	Action  string       `json:"action,omitempty"`
+	Imported bool         `json:"imported,omitempty"`
+	Tone     string       `json:"tone"`
+	Message  string       `json:"message"`
+	Status   Status       `json:"status"`
+	Image    ImageStatus  `json:"image"`
+	Models   ModelsStatus `json:"models"`
+	Claude   ClaudeStatus `json:"claude"`
+	Action   string       `json:"action,omitempty"`
 }
 
 // Service runs one action at a time; a link that arrives during a
@@ -93,9 +94,7 @@ func (s *Service) Status() Status {
 	return status
 }
 
-// Connect checks the key, closes Codex and writes the Codex files. Nothing is
-// written unless the server confirms the key. name comes from an import link
-// and is remembered for the Codex card; a pasted key passes "".
+// Connect writes a complete key locally, then reports any known usage limit.
 func (s *Service) Connect(ctx context.Context, raw, name string) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -112,21 +111,6 @@ func (s *Service) Connect(ctx context.Context, raw, name string) Result {
 		}
 		return s.result(ToneError, MessageBadFormat)
 	}
-	check := CheckKey(ctx, s.Client, s.BaseURL, key)
-	switch check.State {
-	case KeyRejected:
-		return s.result(ToneError, MessageRejected)
-	case KeyDisabled:
-		return s.result(ToneError, MessageDisabled)
-	case KeyTimeout:
-		return s.result(ToneError, MessageTimeout)
-	case KeyOffline:
-		return s.result(ToneError, MessageOffline)
-	case KeyServerError:
-		return s.result(ToneError, fmt.Sprintf(MessageServerError, serverProblem(check.StatusCode)))
-	case KeyClockWrong, KeyUntrusted:
-		return s.result(ToneError, certificateMessage(check.State, s.Now(), "Codex 配置没有改动。"))
-	}
 	if s.CodexHome == "" {
 		return s.result(ToneError, writeFailed(errors.New("找不到当前用户的文件夹")))
 	}
@@ -140,28 +124,27 @@ func (s *Service) Connect(ctx context.Context, raw, name string) Result {
 		_ = rememberName(s.NamesFile, key, name)
 	}
 
-	if check.State == KeyNoBalance {
-		message := MessageNoBalance
-		if stopped.Left {
-			message += MessageNotClosed
-		} else if stopped.Closed() {
-			message += MessageClosed
-		}
-		return s.result(ToneWarning, message)
+	check := s.keyInfo(ctx, key)
+	message := check.notice()
+	tone := ToneSuccess
+	if message != "" {
+		tone = ToneWarning
+	} else if check.HasRemaining {
+		message = "余额 " + FormatUSD(check.Remaining) + "。"
 	}
 	if stopped.Left {
-		return s.result(ToneWarning, MessageCloseFailed)
+		tone = ToneWarning
+		message += MessageNotClosed
+	} else if stopped.Closed() {
+		message += MessageClosed
 	}
-	message := "已连接 UseGoodAI ✓"
-	if check.HasRemaining {
-		message += " 余额 " + FormatUSD(check.Remaining)
-	}
-	if stopped.Closed() {
-		message += "。Codex 已关闭，重新打开即可，新建任务，发送“测试”。"
-	} else {
-		message += "。打开 Codex，新建任务，发送“测试”。"
-	}
-	return s.result(ToneSuccess, message)
+	return s.imported(tone, message)
+}
+
+func (s *Service) imported(tone, message string) Result {
+	r := s.result(tone, message)
+	r.Imported = true
+	return r
 }
 
 // LinkResult is a parsed link, or the message to show when it is rejected.

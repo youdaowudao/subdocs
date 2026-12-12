@@ -72,7 +72,6 @@ func runWindow(eventName string) {
 	allowAnyForegroundWindow()
 
 	codexHome, _ := connect.CodexHome()
-	imageHome, _ := connect.ImageCodexHome()
 	service := &connect.Service{
 		CodexHome:   codexHome,
 		BaseURL:     serviceBaseURL,
@@ -80,13 +79,13 @@ func runWindow(eventName string) {
 		Now:         time.Now,
 		StopClients: connect.StopClients,
 		NamesFile:   connect.NamesFile(),
-		ImageHome:   imageHome,
+		ImageHome:   codexHome,
 	}
 	// A nil *BundledImageTool must not become a non-nil interface.
 	if tool := bundledImageTool(filepath.Join(webviewDataPath(), "image-tool")); tool != nil {
 		service.Image = tool
 	}
-	service.ModelsHome = imageHome // the script also follows CODEX_HOME
+	service.ModelsHome = codexHome
 	if script := bundledModelsScript(filepath.Join(webviewDataPath(), "models-tool")); script != nil {
 		service.Models = script
 	}

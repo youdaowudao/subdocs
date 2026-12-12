@@ -31,7 +31,7 @@ import (
 // its HTTPS traffic goes to a local CONNECT proxy and a temporary test CA in
 // this disposable runner's LocalMachine root store. Cleanup removes that CA.
 // No real key, model request, account or upstream service is involved.
-func claudeReleaseProxy(t *testing.T) string {
+func claudeReleaseProxy(t *testing.T, noBalance bool) string {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -95,6 +95,11 @@ func claudeReleaseProxy(t *testing.T) string {
 		case "/v1/usage":
 			_, _ = io.WriteString(w, `{"isValid":true,"remaining":3}`)
 		case "/v1/models":
+			if noBalance {
+				w.WriteHeader(403)
+				_, _ = io.WriteString(w, `{"code":"INSUFFICIENT_BALANCE"}`)
+				return
+			}
 			_, _ = io.WriteString(w, `{"data":[{"id":"claude-opus-5-5"},{"id":"claude-sonnet-5-5"}]}`)
 		default:
 			w.WriteHeader(404)
@@ -141,7 +146,7 @@ func TestClaudeReleaseWritesBothConfigurations(t *testing.T) {
 		t.Fatal("positive release test requires exactly one Claude installation channel")
 	}
 	family := families[0]
-	proxy := claudeReleaseProxy(t)
+	proxy := claudeReleaseProxy(t, false)
 	for _, cli := range []bool{false, true} {
 		t.Run(fmt.Sprintf("CLI=%t", cli), func(t *testing.T) {
 			directory := filepath.Join(t.TempDir(), "中文 用户 空格")
@@ -220,7 +225,8 @@ func TestClaudeReleaseActualDesktopProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy := claudeReleaseProxy(t)
+	discover := os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1"
+	proxy := claudeReleaseProxy(t, discover)
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	child := exec.CommandContext(ctx, program, "--claude-connect")
@@ -228,12 +234,18 @@ func TestClaudeReleaseActualDesktopProfile(t *testing.T) {
 	child.Env = append(os.Environ(), "USERPROFILE="+t.TempDir(), "APPDATA="+t.TempDir(), "HTTPS_PROXY="+proxy, "NO_PROXY=127.0.0.1,localhost")
 	child.Stdin = strings.NewReader(`{"key":"sk-native-claude-command-fixture"}`)
 	output, err := child.CombinedOutput()
-	if err != nil {
-		t.Fatalf("release command: %v: %s", err, output)
+	want := "success"
+	if discover {
+		want = "warning"
+		if e, ok := err.(*exec.ExitError); !ok || e.ExitCode() != 2 {
+			t.Fatalf("expected a local import with a balance warning, exit %v", err)
+		}
+	} else if err != nil {
+		t.Fatal(err)
 	}
 	var reply struct{ Version, Tone, Message string }
-	if err := json.Unmarshal(output, &reply); err != nil || reply.Version != connect.Version || reply.Tone != "success" {
-		t.Fatalf("reply %v: %s", err, output)
+	if json.Unmarshal(output, &reply) != nil || reply.Version != connect.Version || reply.Tone != want || (discover && !strings.Contains(reply.Message, "余额不足")) {
+		t.Fatal("missing candidate status or reason")
 	}
 	profilePath := filepath.Join(local, "Claude-3p", "configLibrary", connect.ClaudeProfileID+".json")
 	data, err := os.ReadFile(profilePath)
@@ -245,10 +257,14 @@ func TestClaudeReleaseActualDesktopProfile(t *testing.T) {
 		t.Fatalf("actual profile was not written to the current user directory: %v", err)
 	}
 	profile["inferenceGatewayBaseUrl"] = mockURL
-	if os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1" {
-		// Stage 0 tests the unmodified client before changing the importer.
-		delete(profile, "inferenceModels")
-		profile["modelDiscoveryEnabled"] = true
+	if profile["modelDiscoveryEnabled"] != discover {
+		t.Fatal("unexpected discovery policy")
+	}
+	if _, present := profile["inferenceModels"]; present == discover {
+		t.Fatal("unexpected fixed model list")
+	}
+	if profile["inferenceGatewayApiKey"] != "sk-native-claude-command-fixture" {
+		t.Fatal("wrong gateway key")
 	}
 	data, err = json.MarshalIndent(profile, "", "  ")
 	if err != nil {

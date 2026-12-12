@@ -106,7 +106,10 @@ func TestKeyFormatAndMask(t *testing.T) {
 	for raw, want := range map[string]bool{
 		fixtureKey:               true,
 		"  " + fixtureKey + "\n": true,
-		"sk-a":                   true,
+		"sk-a":                   false,
+		"demo_Key-1234567":       true,
+		"demo_Key-123456":        false,
+		"demo_Key-1234***":       false,
 		"sk-":                    false,
 		"":                       false,
 		"SK-abc":                 false,

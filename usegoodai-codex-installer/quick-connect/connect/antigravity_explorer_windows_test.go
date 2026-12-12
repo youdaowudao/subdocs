@@ -48,12 +48,15 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 	var requests []string
 	var expectedPrompt, expectedReply string
 	var matchedPrompt bool
+	discover := os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1"
+	var unavailable bool
 	const fake = "sk-fake-explorer-probe"
 	expectedKey := fake
 	const reply = "EXPLORER_NATIVE_GATEWAY_OK"
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		valid := r.Header.Get("Authorization") == "Bearer "+expectedKey
+		refuse := unavailable
 		requests = append(requests, fmt.Sprintf("%s %s bearer=%t", r.Method, r.URL.Path, valid))
 		mu.Unlock()
 		if !valid {
@@ -61,6 +64,10 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 			return
 		}
 		if r.Method == "GET" && r.URL.Path == "/v1beta/models" {
+			if refuse {
+				w.WriteHeader(503)
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"models": []map[string]string{{"name": "models/gemini-3.8-flash"}}})
 			return
 		}
@@ -68,7 +75,7 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 			_, _ = w.Write([]byte("{}"))
 			return
 		}
-		if !strings.HasSuffix(r.URL.Path, ":streamGenerateContent") {
+		if r.URL.Path != "/v1beta/models/gemini-3.8-flash:streamGenerateContent" {
 			w.WriteHeader(404)
 			return
 		}
@@ -115,7 +122,16 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 			}
 		}
 	}()
+	mu.Lock()
+	unavailable = discover
+	mu.Unlock()
 	connected := a.Connect(context.Background(), fake, "Actions normal-entry", "")
+	mu.Lock()
+	unavailable = false
+	mu.Unlock()
+	if !connected.Imported || (discover && !strings.Contains(connected.Message, "503")) {
+		t.Fatal("model-list outage not reported or import failed", connected.Message)
+	}
 	if connected.Tone == ToneError || connected.Antigravity.State != StateUseGoodAI {
 		t.Fatal("actual configuration failed", connected.Message)
 	}
@@ -124,6 +140,9 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 	}
 	t.Log("Actual helper persistence:", connected.Tone, connected.Message)
 	cfg := a.values(antigravityProfile{Key: fake, Models: []string{"gemini-3.8-flash"}})
+	if discover {
+		delete(cfg, antigravityVariables[3])
+	}
 	current, err := store.Read()
 	if err != nil {
 		t.Fatal(err)
@@ -134,20 +153,26 @@ func TestAntigravityWindowsNormalEntry(t *testing.T) {
 		}
 	}
 	t.Log("Current-user registry readback passed")
-	discover := os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1"
 	if discover {
-		without := a.values(antigravityProfile{Key: fake})
-		delete(without, "AGY_LLM_GATEWAY_MODELS")
-		if err := store.Write(current, without); err != nil {
-			t.Fatal(err)
-		}
-		if err := a.refreshEnvironment(); err != nil {
-			t.Fatal(err)
-		}
-		if check, err := store.Read(); err != nil || check["AGY_LLM_GATEWAY_MODELS"].Present {
+		if current[antigravityVariables[3]].Present {
 			t.Fatal("optional list present")
 		}
-		t.Log("Discovery experiment: cleared allowlist before opening real clients")
+		t.Log("Model lookup returned 503 during actual import; allowlist absent")
+	}
+	// A different lower-priority gateway must not replace either the URL
+	// or key for the ordinary CLI or desktop entry.
+	userFile := filepath.Join(os.Getenv("USERPROFILE"), ".antigravity", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(userFile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := os.OpenFile(userFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(userFile)
+	_, err = settings.WriteString(`{"gateway":{"url":"http://127.0.0.1:1","apiKey":"fixture-old-gateway","wireProtocol":"genai"}}`)
+	if closeErr := settings.Close(); err != nil || closeErr != nil {
+		t.Fatal("write competing test settings")
 	}
 	probeAntigravityWindowsShells(t, filepath.Join(dir, "initial"), filepath.Join(evidence, "initial"), cli, s.URL, fake, reply, []string{"powershell", "cmd"})
 	if app != "" {

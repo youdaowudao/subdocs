@@ -47,22 +47,25 @@ func TestConnectMessages(t *testing.T) {
 		written bool
 	}{
 		{"success, Codex closed", 200, `{"isValid":true,"remaining":12.345}`, running, fixtureKey, ToneSuccess,
-			"已连接 UseGoodAI ✓ 余额 $12.35。Codex 已关闭，重新打开即可，新建任务，发送“测试”。", true},
+			"余额 $12.35。" + MessageClosed, true},
 		{"success, Codex not running", 200, `{"isValid":true,"remaining":7}`, StopResult{}, " " + fixtureKey + "\n", ToneSuccess,
-			"已连接 UseGoodAI ✓ 余额 $7.00。打开 Codex，新建任务，发送“测试”。", true},
+			"余额 $7.00。", true},
 		{"success without balance", 200, `{"isValid":true,"planName":"Pro"}`, StopResult{}, fixtureKey, ToneSuccess,
-			"已连接 UseGoodAI ✓。打开 Codex，新建任务，发送“测试”。", true},
+			"", true},
 		{"zero balance", 200, `{"isValid":true,"remaining":0}`, StopResult{}, fixtureKey, ToneWarning, MessageNoBalance, true},
 		{"zero balance, Codex closed", 200, `{"isValid":true,"remaining":0}`, running, fixtureKey, ToneWarning, MessageNoBalance + MessageClosed, true},
 		{"zero balance, Codex stuck", 200, `{"isValid":true,"remaining":-1}`, stuck, fixtureKey, ToneWarning, MessageNoBalance + MessageNotClosed, true},
-		{"Codex could not be closed", 200, `{"isValid":true,"remaining":3}`, stuck, fixtureKey, ToneWarning, MessageCloseFailed, true},
-		{"rejected 401", 401, `{}`, running, fixtureKey, ToneError, MessageRejected, false},
-		{"rejected 403", 403, `{}`, running, fixtureKey, ToneError, MessageRejected, false},
-		{"disabled", 200, `{"isValid":false}`, running, fixtureKey, ToneError, MessageDisabled, false},
-		{"server error", 503, `{}`, running, fixtureKey, ToneError,
-			"UseGoodAI 服务器暂时出错（HTTP 503），无法确认密钥。Codex 配置没有改动。稍后再点一次，仍不行请进 QQ 群联系客服。", false},
-		{"answer not understood", 200, `<html>`, running, fixtureKey, ToneError,
-			"UseGoodAI 服务器暂时出错（返回内容异常），无法确认密钥。Codex 配置没有改动。稍后再点一次，仍不行请进 QQ 群联系客服。", false},
+		{"Codex could not be closed", 200, `{"isValid":true,"remaining":3}`, stuck, fixtureKey, ToneWarning, "余额 $3.00。" + MessageNotClosed, true},
+		{"rejected 401", 401, `{}`, running, fixtureKey, ToneWarning, MessageRejected + MessageClosed, true},
+		{"rejected 403", 403, `{}`, running, fixtureKey, ToneWarning, MessageRejected + MessageClosed, true},
+		{"invalid", 401, `{"code":"INVALID_API_KEY"}`, running, fixtureKey, ToneWarning, "密钥不存在或已删除。" + MessageClosed, true},
+		{"ip limited", 403, `{"code":"ACCESS_DENIED"}`, running, fixtureKey, ToneWarning, "当前 IP 不在密钥允许的范围内。" + MessageClosed, true},
+		{"quota", 429, `{"code":"API_KEY_QUOTA_EXHAUSTED"}`, running, fixtureKey, ToneWarning, "密钥额度已用完。" + MessageClosed, true},
+		{"quota limited", 200, `{"isValid":true,"status":"quota_exhausted","remaining":0}`, running, fixtureKey, ToneWarning, "密钥额度已用完。" + MessageClosed, true},
+		{"expired", 200, `{"isValid":true,"expires_at":"2020-01-01T10:00:00Z"}`, running, fixtureKey, ToneWarning, "密钥已过期。" + MessageClosed, true},
+		{"disabled", 200, `{"isValid":false}`, running, fixtureKey, ToneWarning, MessageDisabled + MessageClosed, true},
+		{"server error", 503, `{}`, running, fixtureKey, ToneWarning, "服务器异常（HTTP 503），未查到余额。" + MessageClosed, true},
+		{"answer not understood", 200, `<html>`, running, fixtureKey, ToneWarning, "服务器异常（返回内容异常），未查到余额。" + MessageClosed, true},
 		{"bad format", 200, `{"isValid":true}`, running, "pk-abc", ToneError, MessageBadFormat, false},
 		{"masked demo key", 200, `{"isValid":true}`, running, "sk-9f0a66668****c4cfb432", ToneError, MessageBadFormat, false},
 		{"empty", 200, `{"isValid":true}`, running, "  ", ToneError, MessageEmptyKey, false},
@@ -76,6 +79,9 @@ func TestConnectMessages(t *testing.T) {
 			}
 			if wantAction := c.message == MessageEmptyKey; (result.Action == ActionOpenSite) != wantAction {
 				t.Fatalf("action = %q", result.Action)
+			}
+			if c.written != result.Imported {
+				t.Fatal("wrong readback indicator")
 			}
 			if c.written {
 				if *stops != 1 || result.Status.State != StateUseGoodAI || result.Status.Key != MaskKey(fixtureKey) {
@@ -94,7 +100,7 @@ func TestConnectMessages(t *testing.T) {
 func TestNetworkFailureMessages(t *testing.T) {
 	closed := httptest.NewServer(http.NotFoundHandler())
 	offline := &Service{CodexHome: filepath.Join(t.TempDir(), ".codex"), BaseURL: closed.URL, Client: NewHTTPClient(),
-		Now: func() time.Time { return fixedTime }, StopClients: func() StopResult { t.Fatal("must not stop Codex"); return StopResult{} }}
+		Now: func() time.Time { return fixedTime }, StopClients: func() StopResult { return StopResult{} }}
 	closed.Close()
 	if result := offline.Connect(context.Background(), fixtureKey, ""); result.Message != MessageOffline {
 		t.Fatalf("offline: %q", result.Message)
@@ -108,7 +114,9 @@ func TestNetworkFailureMessages(t *testing.T) {
 	if result := timeout.Connect(context.Background(), fixtureKey, ""); result.Message != MessageTimeout {
 		t.Fatalf("timeout: %q", result.Message)
 	}
-	assertOnlyFiles(t, offline.CodexHome)
+	if _, k := readStatus(offline.CodexHome); k != fixtureKey {
+		t.Fatal("timeout prevented local write")
+	}
 }
 
 // TestCertificateFailureMessages: Windows PowerShell reports a wrong clock
@@ -128,13 +136,13 @@ func TestCertificateFailureMessages(t *testing.T) {
 		return client
 	}
 	home := filepath.Join(t.TempDir(), ".codex")
-	noStop := func() StopResult { t.Fatal("must not stop Codex"); return StopResult{} }
+	noStop := func() StopResult { return StopResult{} }
 	shown := time.Date(2026, 10, 8, 13, 49, 0, 0, time.Local)
 
 	for _, clock := range []time.Time{time.Date(1960, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)} {
 		service := &Service{CodexHome: home, BaseURL: server.URL, Client: skewedClient(clock), Now: func() time.Time { return shown }, StopClients: noStop}
 		result := service.Connect(context.Background(), fixtureKey, "")
-		for _, want := range []string{"电脑的日期时间不对", "2026年10月8日 13:49", "Codex 配置没有改动", "自动设置时间", "立即同步", "HTTPS 扫描"} {
+		for _, want := range []string{"证书时间异常", "电脑的日期和时间"} {
 			if !strings.Contains(result.Message, want) {
 				t.Errorf("clock %v: %q lacks %q", clock.Year(), result.Message, want)
 			}
@@ -143,15 +151,12 @@ func TestCertificateFailureMessages(t *testing.T) {
 
 	untrusted := &Service{CodexHome: home, BaseURL: server.URL, Client: NewHTTPClient(), Now: time.Now, StopClients: noStop}
 	result := untrusted.Connect(context.Background(), fixtureKey, "")
-	if !strings.Contains(result.Message, "不信任 UseGoodAI 服务器的安全证书") || !strings.Contains(result.Message, "Codex 配置没有改动") {
-		t.Errorf("untrusted: %q", result.Message)
+	if !strings.Contains(result.Message, "无法验证服务器的安全证书") || !result.Imported {
+		t.Fatalf("untrusted: %q", result.Message)
 	}
-	for _, message := range []string{result.Message, certificateMessage(KeyClockWrong, shown, "")} {
-		if strings.Contains(message, "网络不通") || strings.Contains(message, "PowerShell") || strings.Contains(message, "命令") {
-			t.Errorf("certificate message misleads or asks for a command: %q", message)
-		}
+	if _, k := readStatus(home); k != fixtureKey {
+		t.Fatal("TLS trouble prevented local write")
 	}
-	assertOnlyFiles(t, home)
 }
 
 func TestEmptyKeyWhenConnected(t *testing.T) {

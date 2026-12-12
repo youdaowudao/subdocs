@@ -306,8 +306,15 @@ func TestWriteClaudeDesktopRefuses(t *testing.T) {
 	}
 
 	d := claudeFixture(t)
-	if err := WriteClaudeDesktop(d, fixtureKey, nil, fixedTime); err == nil {
-		t.Fatal("wrote an empty model list")
+	if err := WriteClaudeDesktop(d, fixtureKey, testClaudeModels, fixedTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteClaudeDesktop(d, fixtureKey, nil, fixedTime); err != nil {
+		t.Fatal(err)
+	}
+	profile := readJSON(t, d.profilePath())
+	if _, ok := profile["inferenceModels"]; ok || profile["modelDiscoveryEnabled"] != true {
+		t.Fatal("stale model list overrides discovery")
 	}
 	// A damaged file is reported, never overwritten.
 	broken := filepath.Join(d.LocalAppData, "Claude-3p", "claude_desktop_config.json")
@@ -616,7 +623,7 @@ func newClaudeService(t *testing.T, usage string, models string) (*Service, *int
 func TestConnectClaude(t *testing.T) {
 	service, stops := newClaudeService(t, `{"isValid":true,"remaining":3}`, claudeModelsAnswer)
 	result := service.ConnectClaude(context.Background(), fixtureKey, "工作")
-	want := "已连接 UseGoodAI ✓ 余额 $3.00，写入了 2 个 Claude 模型。" + MessageClaudeClosed
+	want := MessageClaudeClosed
 	if result.Tone != ToneSuccess || result.Message != want {
 		t.Fatalf("got %s %q", result.Tone, result.Message)
 	}
@@ -661,14 +668,20 @@ func TestConnectClaudeRefusals(t *testing.T) {
 	}{
 		{"no Claude model", `{"isValid":true}`, textModels, fixtureKey, MessageClaudeNoModel},
 		{"only look-alike models", `{"isValid":true}`, `{"data":[{"id":"claude-opus-5.5"}]}`, fixtureKey, MessageClaudeNoModel},
-		{"disabled", `{"isValid":false}`, claudeModelsAnswer, fixtureKey, MessageClaudeDisabled},
-		{"rejected", `{"isValid":true}`, claudeModelsAnswer, "sk-wrong", MessageClaudeRejected},
+		{"disabled", `{"isValid":false}`, claudeModelsAnswer, fixtureKey, MessageDisabled},
+		{"rejected", `{"isValid":true}`, claudeModelsAnswer, "sk-wrong", MessageBadFormat},
 		{"empty", `{"isValid":true}`, claudeModelsAnswer, " ", MessageClaudeEmpty},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			service, stops := newClaudeService(t, c.usage, c.models)
 			result := service.ConnectClaude(context.Background(), c.key, "")
+			if c.key == fixtureKey {
+				if result.Tone != ToneWarning || !result.Imported || !strings.Contains(result.Message, c.message) || *stops != 1 || !fileExists(service.Claude.profilePath()) {
+					t.Fatal("valid local write blocked", result)
+				}
+				return
+			}
 			if result.Tone != ToneError || result.Message != c.message || *stops != 0 {
 				t.Fatalf("got %s %q, stops %d", result.Tone, result.Message, *stops)
 			}
@@ -682,7 +695,7 @@ func TestConnectClaudeRefusals(t *testing.T) {
 	server := fakeGateway(t, 200, `{"isValid":true,"remaining":0}`, 403, `{"code":"INSUFFICIENT_BALANCE"}`)
 	broke, stops := newClaudeService(t, `{}`, `{}`)
 	broke.BaseURL = server.URL
-	if result := broke.ConnectClaude(context.Background(), fixtureKey, ""); result.Tone != ToneError || result.Message != MessageClaudeNeedBalance || *stops != 0 || fileExists(broke.Claude.profilePath()) {
+	if result := broke.ConnectClaude(context.Background(), fixtureKey, ""); result.Tone != ToneWarning || !strings.Contains(result.Message, MessageNoBalance) || !result.Imported || *stops != 1 || !fileExists(broke.Claude.profilePath()) {
 		t.Fatalf("zero balance: %+v stops %d", result, *stops)
 	}
 
@@ -690,5 +703,28 @@ func TestConnectClaudeRefusals(t *testing.T) {
 	service.Claude = claudeAt(t.TempDir())
 	if result := service.ConnectClaude(context.Background(), fixtureKey, ""); result.Message != MessageClaudeNotInstalled || result.Claude.State != ClaudeNotInstalled {
 		t.Fatalf("not installed: %+v", result)
+	}
+}
+
+func TestClaudeCLIOnlyAndIndependentRetry(t *testing.T) {
+	s, stops := newClaudeService(t, `{"isValid":true}`, claudeModelsAnswer)
+	writeFile(t, filepath.Join(s.ClaudeCLI.Home, ".local", "bin", "claude.exe"), "MZ")
+	original := s.Claude
+	s.Claude = claudeAt(t.TempDir())
+	if r := s.ConnectClaude(context.Background(), fixtureKey, ""); !r.Imported || !s.ClaudeCLI.ConnectedWith(fixtureKey) || *stops != 0 {
+		t.Fatal(r)
+	}
+	s.Claude = original
+	writeFile(t, s.ClaudeCLI.settingsPath(), "{invalid")
+	if r := s.ConnectClaude(context.Background(), fixtureKey, ""); r.Imported || r.Tone != ToneWarning || *stops != 1 {
+		t.Fatal(r)
+	}
+	writeFile(t, s.ClaudeCLI.settingsPath(), "{}")
+	if r := s.connectClaude(context.Background(), fixtureKey, "", true); !r.Imported || !s.ClaudeCLI.ConnectedWith(fixtureKey) || *stops != 1 {
+		t.Fatal("retry closed desktop again", r)
+	}
+	writeFile(t, s.Claude.metaPath(), "{invalid")
+	if r := s.ConnectClaude(context.Background(), fixtureKey+"x", ""); r.Imported || !s.ClaudeCLI.ConnectedWith(fixtureKey+"x") {
+		t.Fatal("desktop error blocked CLI", r)
 	}
 }

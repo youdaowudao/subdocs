@@ -2,6 +2,7 @@ package connect
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,12 +10,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The image tool (usegoodai-imagines-tool) is its own project. The assistant
 // carries one of its released programs and runs "install" with the key on
 // standard input, exactly as a customer would type it. These names mirror the
-// files that program writes; the assistant only reads them.
+// files that program writes. For existing installations only the dedicated
+// credential and its source marker are changed.
 const (
 	imageToolDirectory = "usegoodai-imagines-tool"
 	imageManagedBy     = "usegoodai-imagines-tool"
@@ -22,6 +25,7 @@ const (
 	imageKeyName       = "api-key"
 	imageKeySourceName = "key-source"
 	imageKeyFromAuth   = "auth-json"
+	imageDedicated     = "dedicated-image-key"
 	// ImageModelPrefix marks the models the image tool calls.
 	ImageModelPrefix = "gpt-image"
 )
@@ -88,7 +92,7 @@ func ReadImageStatus(codexHome, bundled string) (ImageStatus, string) {
 		if json.Unmarshal(authData, &auth) == nil {
 			key = strings.TrimSpace(auth.Key)
 		}
-		status.Shared = key != ""
+		status.Shared = true
 	} else {
 		keyData, _ := os.ReadFile(filepath.Join(toolDir, imageKeyName))
 		key = strings.TrimSpace(string(keyData))
@@ -138,15 +142,7 @@ type ImageInstaller interface {
 const (
 	MessageImageEmpty        = "现在导入的是生图工具的 Key。到 UseGoodAI 网站「API 密钥」页或首页「快速开始」，选一个画图分组的密钥，点「一键导入」；也可以复制密钥粘贴到上面。"
 	MessageImageNotBundled   = "这个版本的助手没有内置生图工具，请下载新版助手。"
-	MessageImageRejected     = "密钥无效，请回网站重新复制完整的密钥。生图工具没有改动。"
-	MessageImageDisabled     = "这个密钥已停用、过期或额度用完，请在网站换一个可用的密钥。生图工具没有改动。"
-	MessageImageNoModel      = "这个密钥的分组不能画图（查不到 gpt-image 模型）。请到网站选画图分组的密钥，再点「一键导入」。生图工具没有改动。"
-	MessageImageTimeout      = "网络超时：UseGoodAI 服务器 10 秒内没有回应。生图工具没有改动。网络慢或开了代理时，稍后再试一次。"
-	MessageImageOffline      = "连不上 UseGoodAI 服务器：网络不通，或被代理、防火墙拦截。生图工具没有改动。检查网络后再试一次。"
-	MessageImageServerError  = "UseGoodAI 服务器暂时出错（%s），无法确认密钥。生图工具没有改动。稍后再试一次，仍不行请进 QQ 群联系客服。"
-	MessageImageNeedBalance  = "密钥没问题，但账户余额为 $0：余额为 0 时服务器不让查询这个密钥能不能画图。充值后再点「一键导入」，新人进群领 2 元。生图工具没有改动。"
-	MessageImageNoBalance    = "画图密钥已导入。余额为 $0，充值后才能画图。"
-	MessageImageInstalled    = "画图密钥已导入。生图工具 V%s 已装好，重新打开 Codex 或新建任务，说“画一张白底红苹果”试试。"
+	MessageImageInstalled    = "生图工具已装好。"
 	MessageImageNotInstalled = "还没有安装生图工具，请先点「安装生图工具」。"
 	MessageImageUpdated      = "生图工具已更新到 V%s，已有密钥保持不变，不需要重新输入。重新打开 Codex 后新建任务即可使用。"
 	MessageImageUpdatedNoKey = "生图工具已更新到 V%s，无需填写 Key 即可完成升级。暂未配置画图密钥，之后到网站选画图分组的密钥点「一键导入」。"
@@ -195,8 +191,8 @@ func (s *Service) ImageStatus() ImageStatus {
 	return status
 }
 
-// InstallImage checks that key exists, is usable and may call a gpt-image
-// model, then installs the bundled image tool with it. Codex is untouched.
+// InstallImage only runs the installer the first time. Changing keys must
+// preserve the installed version, history and the separate Codex login.
 func (s *Service) InstallImage(ctx context.Context, raw, name string) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -213,50 +209,77 @@ func (s *Service) InstallImage(ctx context.Context, raw, name string) Result {
 	if s.Image == nil || s.Image.Version() == "" {
 		return s.result(ToneError, MessageImageNotBundled)
 	}
-	check := CheckKey(ctx, s.Client, s.BaseURL, key)
-	switch check.State {
-	case KeyRejected:
-		return s.result(ToneError, MessageImageRejected)
-	case KeyDisabled:
-		return s.result(ToneError, MessageImageDisabled)
-	case KeyTimeout:
-		return s.result(ToneError, MessageImageTimeout)
-	case KeyOffline:
-		return s.result(ToneError, MessageImageOffline)
-	case KeyServerError:
-		return s.result(ToneError, fmt.Sprintf(MessageImageServerError, serverProblem(check.StatusCode)))
-	case KeyClockWrong, KeyUntrusted:
-		return s.result(ToneError, certificateMessage(check.State, s.Now(), "生图工具没有改动。"))
-	}
-	models, code := CheckImageModels(ctx, s.Client, s.BaseURL, key)
-	switch models {
-	case ModelsNoImage:
-		return s.result(ToneError, MessageImageNoModel)
-	case ModelsNoBalance:
-		return s.result(ToneError, MessageImageNeedBalance)
-	case ModelsRejected:
-		if check.State == KeyNoBalance {
-			return s.result(ToneError, MessageImageNeedBalance)
-		}
-		return s.result(ToneError, MessageImageRejected)
-	case ModelsTimeout:
-		return s.result(ToneError, MessageImageTimeout)
-	case ModelsOffline:
-		return s.result(ToneError, MessageImageOffline)
-	case ModelsServerError:
-		return s.result(ToneError, fmt.Sprintf(MessageImageServerError, serverProblem(code)))
-	}
 	if s.ImageHome == "" {
-		return s.result(ToneError, "安装生图工具失败：找不到当前用户的文件夹。")
+		return s.result(ToneError, "找不到当前用户的文件夹。")
 	}
-	if err := s.Image.Install(ctx, s.ImageHome, key); err != nil {
-		return s.result(ToneError, "安装生图工具失败："+strings.TrimRight(err.Error(), "。.")+"。原有文件没有改动，可以重试。")
+	status, _ := ReadImageStatus(s.ImageHome, s.Image.Version())
+	var err error
+	switch status.State {
+	case ImageNone:
+		err = s.Image.Install(ctx, s.ImageHome, key)
+	case ImageUnmanaged:
+		return s.result(ToneError, "无法读取生图工具的安装记录。")
+	default:
+		err = writeImageKey(s.ImageHome, key, s.Now())
+	}
+	if err != nil {
+		return s.result(ToneError, "写入生图工具失败："+strings.TrimRight(strings.ReplaceAll(err.Error(), key, "***"), "。.")+"。")
+	}
+	installed, got := ReadImageStatus(s.ImageHome, s.Image.Version())
+	if got != key || installed.Shared || (installed.State != ImageReady && installed.State != ImageOutdated) {
+		return s.result(ToneError, "未读到刚写入的画图密钥。")
 	}
 	if name != "" {
 		_ = rememberName(s.NamesFile, key, name)
 	}
-	if check.State == KeyNoBalance {
-		return s.result(ToneWarning, MessageImageNoBalance)
+	if note := s.keyInfo(ctx, key).notice(); note != "" {
+		return s.imported(ToneWarning, note)
 	}
-	return s.result(ToneSuccess, fmt.Sprintf(MessageImageInstalled, s.Image.Version()))
+	if status.State == ImageNone {
+		return s.imported(ToneSuccess, MessageImageInstalled)
+	}
+	return s.imported(ToneSuccess, "画图密钥已更新。")
+}
+
+func writeImageKey(home, key string, now time.Time) error {
+	directory := filepath.Join(home, "tools", imageToolDirectory)
+	changes := []fileChange{{path: filepath.Join(directory, imageKeyName), data: []byte(key)}}
+	path := filepath.Join(directory, imageKeySourceName)
+	source, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if string(source) != imageDedicated {
+		manifestPath := filepath.Join(directory, imageManifestName)
+		manifest, _, err := readJSONObject(manifestPath)
+		if err != nil {
+			return err
+		}
+		if manifest.getString("managed_by") != imageManagedBy {
+			return errors.New("无法识别生图工具的安装记录")
+		}
+		files := newJSONObject()
+		if data, ok := manifest.get("files"); ok {
+			files, err = parseJSONObject(data)
+			if err != nil {
+				return errors.New("生图工具安装清单损坏")
+			}
+		}
+		if err := files.set("tool/"+imageKeySourceName, fmt.Sprintf("%x", sha256.Sum256([]byte(imageDedicated)))); err != nil {
+			return err
+		}
+		filesData, err := files.encode()
+		if err != nil {
+			return err
+		}
+		if err := manifest.set("files", json.RawMessage(filesData)); err != nil {
+			return err
+		}
+		data, err := manifest.encode()
+		if err != nil {
+			return err
+		}
+		changes = append(changes, fileChange{path: path, data: []byte(imageDedicated)}, fileChange{path: manifestPath, data: data})
+	}
+	return writeFileGroup(changes, now)
 }

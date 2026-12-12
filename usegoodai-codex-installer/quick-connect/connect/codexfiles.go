@@ -229,7 +229,8 @@ func WriteCodexFiles(codexHome, key string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	if _, err := backupIfExists(authPath, now); err != nil {
+	authBackup, err := backupIfExists(authPath, now)
+	if err != nil {
 		return err
 	}
 	if err := renameFile(configTemp, configPath); err != nil {
@@ -238,6 +239,11 @@ func WriteCodexFiles(codexHome, key string, now time.Time) error {
 	if err := renameFile(authTemp, authPath); err != nil {
 		putBack(configPath, configBackup)
 		return err
+	}
+	if status, got := readStatus(codexHome); status.State != StateUseGoodAI || got != key {
+		putBack(configPath, configBackup)
+		putBack(authPath, authBackup)
+		return errors.New("配置读回不一致")
 	}
 	return nil
 }

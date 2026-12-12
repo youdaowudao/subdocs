@@ -65,8 +65,30 @@ function Find-WinGet {
 function Save-Window($Window, [string]$Label) {
   Complete-PrivacyScreen
   $shell = New-Object -ComObject WScript.Shell
-  [void]$shell.AppActivate($Window.Id)
   Start-Sleep -Seconds 2
+  $Window.Refresh()
+  if ($Window.HasExited -or $Window.MainWindowHandle -eq 0) {throw "Claude window closed before $Label"}
+  [void][CiDesktop]::ShowWindowAsync($Window.MainWindowHandle,3)
+  # A new Store install may leave a minimized window behind the runner
+  # console. Use the taskbar for ordinary activation and verify hit testing.
+  [void]$shell.AppActivate($Window.Id)
+  Start-Sleep -Seconds 1
+  if ((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $Window.MainWindowHandle) {
+    $taskbar = [System.Windows.Automation.AutomationElement]::RootElement.FindAll($scope,$all) | Where-Object {$_.Current.ClassName -eq 'Shell_TrayWnd'} | Select-Object -First 1
+    if ($taskbar) {
+      $task = $taskbar.FindAll($desc,$all) | Where-Object {$_.Current.Name -match '^Claude' -and -not $_.Current.IsOffscreen -and $_.Current.IsEnabled} | Select-Object -First 1
+      if ($task) {
+        $b=$task.Current.BoundingRectangle
+        $x=[int]($b.X+$b.Width/2);$y=[int]($b.Y+$b.Height/2)
+        $hit=Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))
+        if ($hit -eq [IntPtr]$taskbar.Current.NativeWindowHandle) {
+          [DesktopReadyNative]::Click($x,$y)
+          Start-Sleep -Seconds 1
+        }
+      }
+    }
+  }
+  $Window.Refresh()
   Assert-VisibleTarget $Window.MainWindowHandle $Label
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $bitmap = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
@@ -128,9 +150,9 @@ try {
   Run-Go @('test','-count=1','-v','-timeout=4m','-run','^TestClaudeReleaseWritesBothConfigurations$','.')
   $report.releaseConfig = $true
   $window = Open-Desktop
-  $report.initialWindow = $true
   Record-Files 'afterFirstOpen'
   Save-Window $window 'initial'
+  $report.initialWindow = $true
 
   # Use the actual current-user config only in this disposable runner; the
   # candidate's key checks go to the existing mock, then the app goes to loopback.
@@ -178,6 +200,8 @@ try {
   if ($env:AUTO_CONNECT_DISCOVERY_TEST -eq '1') {
     $report.discovery = [bool](Select-String -LiteralPath $gatewayLog -Pattern 'discovery GET /v1/models' -Quiet)
     if (-not $report.discovery) { throw 'Claude never fetched /v1/models' }
+    $uiText=Get-Content -LiteralPath (Join-Path $work 'new-chat-uia.txt') -Raw -Encoding UTF8
+    if ($uiText -notmatch 'Sonnet 4\.6' -or $uiText -notmatch 'Test OK') {throw 'Cannot confirm both model selector and reply in the actual conversation'}
   }
   if (-not $report.modelRequest) { throw 'A real new conversation with the local gateway could not be verified.' }
 } catch {

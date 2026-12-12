@@ -41,6 +41,17 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
+      - name: 优先用分支冻结包，打包前从本次源码生成候选
+        working-directory: usegoodai-codex-installer/quick-connect
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path connect/product.go -Pattern 'Version\s+=\s+"([^"]+)"').Matches[0].Groups[1].Value
+          if ((Get-Item $env:QUICK_CONNECT_EXE).VersionInfo.FileVersion -ne $version) {
+            $candidate = "$env:RUNNER_TEMP/claude-candidate.exe"
+            python -X utf8 build.py $candidate
+            if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+            "QUICK_CONNECT_EXE=$candidate" | Add-Content $env:GITHUB_ENV
+          }
       - name: 当前用户无 Claude 时的负面测试
         working-directory: usegoodai-codex-installer/quick-connect
         shell: powershell

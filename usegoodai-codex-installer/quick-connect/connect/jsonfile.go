@@ -221,6 +221,18 @@ func writeFileGroup(changes []fileChange, now time.Time) error {
 			return err
 		}
 	}
+	// A successful rename does not prove the complete group is effective.
+	// Read back the exact new contents before dropping the in-memory rollback.
+	for _, step := range steps {
+		got, err := os.ReadFile(step.path)
+		if step.data == nil && errors.Is(err, fs.ErrNotExist) || step.data != nil && err == nil && bytes.Equal(got, step.data) {
+			continue
+		}
+		for _, done := range steps {
+			restoreContent(done.path, done.original, done.existed)
+		}
+		return fmt.Errorf("%s 读回不一致", filepath.Base(step.path))
+	}
 	return nil
 }
 

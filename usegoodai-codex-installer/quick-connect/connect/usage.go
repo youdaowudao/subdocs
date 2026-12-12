@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -18,7 +19,7 @@ type KeyState int
 const (
 	KeyUsable KeyState = iota
 	KeyNoBalance
-	// KeyRejected is 401 or 403: the key does not exist or is blocked.
+	// KeyRejected means access was refused. Use Code to distinguish the reason.
 	KeyRejected
 	// KeyDisabled is a 200 answer for a key the gateway refuses: isValid
 	// false, or an expired or used-up key (see keyEnded).
@@ -50,6 +51,7 @@ type KeyCheck struct {
 	Remaining    float64
 	HasRemaining bool
 	StatusCode   int
+	Code         string
 }
 
 const (
@@ -86,12 +88,16 @@ func CheckKey(ctx context.Context, client *http.Client, baseURL, key string) Key
 	}
 	defer response.Body.Close()
 
-	switch response.StatusCode {
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return KeyCheck{State: KeyRejected}
-	case http.StatusOK:
-	default:
-		return KeyCheck{State: KeyServerError, StatusCode: response.StatusCode}
+	if response.StatusCode != http.StatusOK {
+		result := KeyCheck{State: KeyServerError, StatusCode: response.StatusCode}
+		switch response.StatusCode {
+		case http.StatusForbidden, http.StatusUnauthorized, http.StatusTooManyRequests:
+			result.Code = refusalCode(response.Body)
+			if response.StatusCode != http.StatusTooManyRequests || refusalNotice(result.Code) != "" {
+				result.State = KeyRejected
+			}
+		}
+		return result
 	}
 	var answer struct {
 		IsValid   *bool           `json:"isValid"`
@@ -109,7 +115,13 @@ func CheckKey(ctx context.Context, client *http.Client, baseURL, key string) Key
 		return KeyCheck{State: KeyServerError, StatusCode: response.StatusCode}
 	}
 	if !*answer.IsValid || keyEnded(answer.Status, answer.ExpiresAt, time.Now()) {
-		return KeyCheck{State: KeyDisabled}
+		code := "API_KEY_DISABLED"
+		if answer.Status == "quota_exhausted" {
+			code = "API_KEY_QUOTA_EXHAUSTED"
+		} else if keyEnded(answer.Status, answer.ExpiresAt, time.Now()) {
+			code = "API_KEY_EXPIRED"
+		}
+		return KeyCheck{State: KeyDisabled, Code: code}
 	}
 	if answer.Remaining == nil {
 		// Some subscriptions do not report a balance; that is still usable.
@@ -166,16 +178,80 @@ func certificateFailure(err error) (KeyState, bool) {
 	return 0, false
 }
 
-// certificateMessage explains KeyClockWrong and KeyUntrusted with what to
-// click; unchanged says what was left alone, for example "Codex 配置没有改动。".
-func certificateMessage(state KeyState, now time.Time, unchanged string) string {
-	if state == KeyClockWrong {
-		return "电脑的日期时间不对（现在显示 " + now.Format("2006年1月2日 15:04") + "），所以连不上 UseGoodAI 服务器。" + unchanged +
-			"右键任务栏右下角的时间，选「调整日期和时间」，打开「自动设置时间」并点「立即同步」，然后再点一次。" +
-			"时间本来就对的话，是收到的证书已过期，多半是代理或安全软件换了证书：关掉它们的「HTTPS 扫描」后再点一次。"
+// Never display arbitrary gateway text. In particular it can contain a key.
+func refusalCode(body io.Reader) string {
+	var reply struct {
+		Code  string `json:"code"`
+		Error struct {
+			Code string `json:"code"`
+			Type string `json:"type"`
+		} `json:"error"`
 	}
-	return "电脑不信任 UseGoodAI 服务器的安全证书，常见原因是代理或安全软件在拦截加密连接，或系统太久没有更新。" + unchanged +
-		"关掉代理和安全软件的「HTTPS 扫描」，或在「设置 → Windows 更新」里装完更新，然后再点一次。"
+	if json.NewDecoder(io.LimitReader(body, 64<<10)).Decode(&reply) != nil {
+		return ""
+	}
+	for _, code := range []string{reply.Code, reply.Error.Code, reply.Error.Type} {
+		if refusalNotice(code) != "" {
+			return code
+		}
+	}
+	return ""
+}
+
+func refusalNotice(code string) string {
+	switch code {
+	case "INSUFFICIENT_BALANCE":
+		return MessageNoBalance
+	case "API_KEY_QUOTA_EXHAUSTED", "insufficient_quota":
+		return "密钥额度已用完。"
+	case "ACCESS_DENIED":
+		return "当前 IP 不在密钥允许的范围内。"
+	case "INVALID_API_KEY":
+		return "密钥不存在或已删除。"
+	case "API_KEY_DISABLED":
+		return MessageDisabled
+	case "API_KEY_EXPIRED":
+		return "密钥已过期。"
+	}
+	return ""
+}
+
+func (k KeyCheck) notice() string {
+	if msg := refusalNotice(k.Code); msg != "" {
+		return msg
+	}
+	switch k.State {
+	case KeyRejected:
+		return MessageRejected
+	case KeyDisabled:
+		return MessageDisabled
+	case KeyNoBalance:
+		return MessageNoBalance
+	case KeyTimeout:
+		return MessageTimeout
+	case KeyOffline:
+		return MessageOffline
+	case KeyServerError:
+		return fmt.Sprintf(MessageServerError, serverProblem(k.StatusCode))
+	case KeyClockWrong:
+		return "证书时间异常，请检查电脑的日期和时间。"
+	case KeyUntrusted:
+		return "无法验证服务器的安全证书。"
+	}
+	return ""
+}
+
+// Connectivity information is optional. The local write has no dependency
+// on a successful reply. Keep a stalled network from holding up the batch.
+const infoTimeout = 2500 * time.Millisecond
+
+func (s *Service) keyInfo(ctx context.Context, key string) KeyCheck {
+	if s.Client == nil || s.BaseURL == "" {
+		return KeyCheck{State: KeyOffline}
+	}
+	ctx, cancel := context.WithTimeout(ctx, infoTimeout)
+	defer cancel()
+	return CheckKey(ctx, s.Client, s.BaseURL, key)
 }
 
 func isTimeout(err error) bool {

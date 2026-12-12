@@ -97,22 +97,16 @@ func TestInstallImageMessages(t *testing.T) {
 		message      string
 		installed    bool
 	}{
-		{"image group", 200, `{"isValid":true,"remaining":5}`, 200, imageModels, fixtureKey, ToneSuccess,
-			"画图密钥已导入。生图工具 V0.8.2 已装好，重新打开 Codex 或新建任务，说“画一张白底红苹果”试试。", true},
-		{"coding group that also lists image models counts", 200, `{"isValid":true}`, 200, codingModels, fixtureKey, ToneSuccess,
-			"画图密钥已导入。生图工具 V0.8.2 已装好，重新打开 Codex 或新建任务，说“画一张白底红苹果”试试。", true},
-		{"no gpt-image model", 200, `{"isValid":true}`, 200, textModels, fixtureKey, ToneError, MessageImageNoModel, false},
-		{"empty model list", 200, `{"isValid":true}`, 200, `{"data":[]}`, fixtureKey, ToneError, MessageImageNoModel, false},
-		{"zero balance still installs", 200, `{"isValid":true,"remaining":0}`, 200, imageModels, fixtureKey, ToneWarning, MessageImageNoBalance, true},
-		{"zero balance: models refused", 200, `{"isValid":true,"remaining":0}`, 403,
-			`{"code":"INSUFFICIENT_BALANCE","message":"Insufficient account balance"}`, fixtureKey, ToneError, MessageImageNeedBalance, false},
-		{"zero balance: models 403 without code", 200, `{"isValid":true,"remaining":0}`, 403, `{}`, fixtureKey, ToneError, MessageImageNeedBalance, false},
-		{"rejected", 200, `{}`, 200, imageModels, "sk-someone_else_key_0123456789", ToneError, MessageImageRejected, false},
-		{"disabled", 200, `{"isValid":false}`, 200, imageModels, fixtureKey, ToneError, MessageImageDisabled, false},
-		{"models server error", 200, `{"isValid":true}`, 502, `{}`, fixtureKey, ToneError,
-			"UseGoodAI 服务器暂时出错（HTTP 502），无法确认密钥。生图工具没有改动。稍后再试一次，仍不行请进 QQ 群联系客服。", false},
-		{"models not JSON", 200, `{"isValid":true}`, 200, `<html>`, fixtureKey, ToneError,
-			"UseGoodAI 服务器暂时出错（返回内容异常），无法确认密钥。生图工具没有改动。稍后再试一次，仍不行请进 QQ 群联系客服。", false},
+		{"image group", 200, `{"isValid":true,"remaining":5}`, 200, imageModels, fixtureKey, ToneSuccess, MessageImageInstalled, true},
+		{"coding group", 200, `{"isValid":true}`, 200, codingModels, fixtureKey, ToneSuccess, MessageImageInstalled, true},
+		{"no gpt-image model", 200, `{"isValid":true}`, 200, textModels, fixtureKey, ToneSuccess, MessageImageInstalled, true},
+		{"empty model list", 200, `{"isValid":true}`, 200, `{"data":[]}`, fixtureKey, ToneSuccess, MessageImageInstalled, true},
+		{"zero balance still installs", 200, `{"isValid":true,"remaining":0}`, 200, imageModels, fixtureKey, ToneWarning, MessageNoBalance, true},
+		{"zero balance: models refused", 200, `{"isValid":true,"remaining":0}`, 403, `{"code":"INSUFFICIENT_BALANCE"}`, fixtureKey, ToneWarning, MessageNoBalance, true},
+		{"rejected", 401, `{}`, 200, imageModels, fixtureKey, ToneWarning, MessageRejected, true},
+		{"disabled", 200, `{"isValid":false}`, 200, imageModels, fixtureKey, ToneWarning, MessageDisabled, true},
+		{"models server error", 200, `{"isValid":true}`, 502, `{}`, fixtureKey, ToneSuccess, MessageImageInstalled, true},
+		{"models not JSON", 200, `{"isValid":true}`, 200, `<html>`, fixtureKey, ToneSuccess, MessageImageInstalled, true},
 		{"bad format", 200, `{"isValid":true}`, 200, imageModels, "pk-abc", ToneError, MessageBadFormat, false},
 		{"empty", 200, `{"isValid":true}`, 200, imageModels, " ", ToneError, MessageImageEmpty, false},
 	}
@@ -180,7 +174,7 @@ func TestInstallImageFailures(t *testing.T) {
 	}
 	service.Image = &fakeImageTool{version: "0.8.2", err: errors.New("目标目录无法确认归属")}
 	got := service.InstallImage(context.Background(), fixtureKey, "")
-	if got.Tone != ToneError || got.Message != "安装生图工具失败：目标目录无法确认归属。原有文件没有改动，可以重试。" {
+	if got.Tone != ToneError || got.Message != "写入生图工具失败：目标目录无法确认归属。" {
 		t.Fatalf("installer failure: %s %q", got.Tone, got.Message)
 	}
 }
@@ -409,5 +403,32 @@ func TestImageUpgradeDoesNotNeedKeyValidationOrANewKey(t *testing.T) {
 				t.Fatal("upgrade created a key")
 			}
 		})
+	}
+}
+
+func TestImageDedicatedKeyOnly(t *testing.T) {
+	service, _ := newTestService(t, 403, `{"code":"ACCESS_DENIED"}`, StopResult{})
+	service.ImageHome = service.CodexHome
+	tool := &fakeImageTool{version: "0.9.9"}
+	service.Image = tool
+	dir := filepath.Join(service.ImageHome, "tools", imageToolDirectory)
+	manifest := filepath.Join(dir, imageManifestName)
+	source := filepath.Join(dir, imageKeySourceName)
+	auth := filepath.Join(service.CodexHome, "auth.json")
+	writeFile(t, auth, AuthContent(fixtureKey))
+	writeFile(t, manifest, `{"managed_by":"usegoodai-imagines-tool","version":"0.8.4","files":{"tool/key-source":"old","tool/other":"retained"}}`)
+	writeFile(t, source, imageKeyFromAuth)
+	writeFile(t, filepath.Join(dir, "history"), "retained")
+	r := service.InstallImage(context.Background(), "demo-image-new-1234", "")
+	if !r.Imported || !strings.Contains(r.Message, "当前 IP") || r.Image.Shared || len(tool.calls) != 0 || r.Image.Version != "0.8.4" {
+		t.Fatal(r)
+	}
+	hashes := readJSON(t, manifest)["files"].(map[string]any)
+	if hashes["tool/other"] != "retained" || hashes["tool/key-source"] != fmt.Sprintf("%x", sha256.Sum256([]byte(imageDedicated))) || readFile(t, auth) != AuthContent(fixtureKey) {
+		t.Fatal("manifest or programming key corrupted")
+	}
+	before := readFile(t, manifest)
+	if r = service.InstallImage(context.Background(), fixtureKey+"x", ""); !r.Imported || readFile(t, manifest) != before || readFile(t, filepath.Join(dir, "history")) != "retained" {
+		t.Fatal("reinstallation on key update")
 	}
 }

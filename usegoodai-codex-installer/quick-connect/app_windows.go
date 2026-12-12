@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -129,7 +130,7 @@ func (a *App) ClipboardKey() string {
 	if err != nil {
 		return ""
 	}
-	if key, ok := connect.NormalizeKey(text); ok {
+	if key, ok := connect.NormalizeKey(text); ok && strings.HasPrefix(key, "sk-") {
 		return key
 	}
 	return ""

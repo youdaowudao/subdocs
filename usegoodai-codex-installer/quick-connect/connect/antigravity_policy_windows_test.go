@@ -56,9 +56,9 @@ func TestAntigravityExternalUserSettings(t *testing.T) {
 	}{
 		{`{"theme":"dark","window":{"width":1200}}`, false},
 		{`{"gateway":{}}`, false},
-		{`{"gateway":{"url":"https://example.invalid","apiKey":"sk-fake-policy"}}`, true},
-		{`{"gateway":{"enabled":false}}`, true},
-		{`{"caCertPath":"C:/test/ca.pem"}`, true},
+		{`{"gateway":{"url":"https://example.invalid","apiKey":"sk-fake-policy"}}`, false},
+		{`{"gateway":{"enabled":false}}`, false},
+		{`{"caCertPath":"C:/test/ca.pem"}`, false},
 		{`{"gateway":`, true},
 	} {
 		if err := os.WriteFile(path, []byte(tt.data), 0600); err != nil {

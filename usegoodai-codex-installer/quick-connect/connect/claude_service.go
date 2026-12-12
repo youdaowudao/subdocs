@@ -2,7 +2,7 @@ package connect
 
 import (
 	"context"
-	"fmt"
+	"strings"
 )
 
 // ClaudeStopResult tells whether Claude Desktop was running and whether it
@@ -16,21 +16,14 @@ type ClaudeStopResult struct {
 const (
 	MessageClaudeEmpty         = "还没有输入密钥。到 UseGoodAI 网站的「API 密钥」页选一个密钥，点「一键导入 Claude」；或复制密钥粘贴到上面，再点「一键连接」。"
 	MessageClaudeNotInstalled  = "没检测到 Claude 桌面版。先点上面的「官网下载」安装（打不开官网就进 QQ 群在群文件下载），装好后再点「一键连接」。"
-	MessageClaudeRejected      = "密钥无效，请回网站重新复制完整的密钥。Claude 配置没有改动。"
-	MessageClaudeDisabled      = "这个密钥已停用、过期或额度用完，请在网站换一个可用的密钥。Claude 配置没有改动。"
-	MessageClaudeTimeout       = "网络超时：UseGoodAI 服务器 10 秒内没有回应。Claude 配置没有改动。网络慢或开了代理时，稍后再点一次。"
-	MessageClaudeOffline       = "连不上 UseGoodAI 服务器：网络不通，或被代理、防火墙拦截。Claude 配置没有改动。检查网络后再点一次。"
-	MessageClaudeServerError   = "UseGoodAI 服务器暂时出错（%s），无法确认密钥。Claude 配置没有改动。稍后再点一次，仍不行请进 QQ 群联系客服。"
-	MessageClaudeNoModel       = "这个密钥的分组没有可用的 Claude 模型。请到网站换一个能用 Claude 的分组的密钥。Claude 配置没有改动。"
-	MessageClaudeNeedBalance   = "密钥没问题，但账户余额为 $0：余额为 0 时服务器不让查询这个密钥能用哪些 Claude 模型。充值后再点「一键连接」，新人进群领 2 元。Claude 配置没有改动。"
-	MessageClaudeNoBalance     = "已连接 UseGoodAI，写入了 %d 个 Claude 模型，但余额为 $0，充值后才能用；新人进群领 2 元。"
-	MessageClaudeClosed        = "Claude 已关闭，重新打开即可，新建对话，发送“测试”。"
+	MessageClaudeNoModel       = "未取得 Claude 模型列表，请联网后重新打开 Claude。"
+	MessageClaudeClosed        = "请重新打开 Claude。"
 	MessageClaudeNotClosed     = "没能自动关闭 Claude，请从右下角托盘彻底退出后重新打开，新建对话，发送“测试”。"
 	MessageClaudeOpen          = "打开 Claude，新建对话，发送“测试”。"
 	MessageClaudeRestored      = "已恢复官方登录，重新打开 Claude 后用官方账号登录。"
 	MessageClaudeRestoredOpen  = "已恢复官方登录，但没能自动关闭 Claude，请从右下角托盘彻底退出后重新打开，用官方账号登录。"
 	MessageClaudeCodeRestored  = "Claude Code CLI 也已取消 UseGoodAI 连接，新开终端运行 claude 后用官方账号登录。"
-	MessageClaudeCodeConnected = "Claude Code CLI 也已接入 ✓ 新开一个终端运行 claude 即可。"
+	MessageClaudeCodeConnected = "Claude Code 已接入，请重开终端。"
 	MessageClaudeCodeFailed    = "Claude Code CLI 接入失败：%s。Claude 桌面版不受影响，可以再点一次「一键连接」。"
 )
 
@@ -47,19 +40,17 @@ func (s *Service) claudeStatus(d ClaudeDesktop) ClaudeStatus {
 	return status
 }
 
-// ConnectClaude checks the key, takes the Claude models its group may use,
-// writes Claude Desktop's third-party profile and closes Claude Desktop.
-// Nothing is written unless the server confirms the key and lists at least
-// one Claude model. An installed Claude Code CLI is connected automatically
-// with the same checked key after Desktop succeeds.
+// ConnectClaude configures the two installed clients independently. A
+// missing model list enables Claude's own discovery on the next launch.
 func (s *Service) ConnectClaude(ctx context.Context, raw, name string) Result {
+	return s.connectClaude(ctx, raw, name, false)
+}
+
+func (s *Service) connectClaude(ctx context.Context, raw, name string, retry bool) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	desktop := s.Claude.resolve()
-	response := func(tone, message string) Result {
-		return s.resultWithClaude(tone, message, s.claudeStatus(desktop))
-	}
-
+	response := func(tone, message string) Result { return s.resultWithClaude(tone, message, s.claudeStatus(desktop)) }
 	key, ok := NormalizeKey(raw)
 	if !ok {
 		if key == "" {
@@ -69,88 +60,84 @@ func (s *Service) ConnectClaude(ctx context.Context, raw, name string) Result {
 		}
 		return response(ToneError, MessageBadFormat)
 	}
-	if desktop.installation.err != nil {
-		return response(ToneError, "Claude 桌面版检测失败："+desktop.installation.err.Error()+"。配置没有改动，请重试。")
-	}
-	if desktop.installation.family == "" {
+	hasDesktop := desktop.installation.family != ""
+	cli := s.ClaudeCLI.Installed()
+	if !hasDesktop && !cli && desktop.installation.err == nil {
 		return response(ToneError, MessageClaudeNotInstalled)
 	}
-	check := CheckKey(ctx, s.Client, s.BaseURL, key)
-	switch check.State {
-	case KeyRejected:
-		return response(ToneError, MessageClaudeRejected)
-	case KeyDisabled:
-		return response(ToneError, MessageClaudeDisabled)
-	case KeyTimeout:
-		return response(ToneError, MessageClaudeTimeout)
-	case KeyOffline:
-		return response(ToneError, MessageClaudeOffline)
-	case KeyServerError:
-		return response(ToneError, fmt.Sprintf(MessageClaudeServerError, serverProblem(check.StatusCode)))
-	case KeyClockWrong, KeyUntrusted:
-		return response(ToneError, certificateMessage(check.State, s.Now(), "Claude 配置没有改动。"))
-	}
-	ids, state, code := ListModels(ctx, s.Client, s.BaseURL, key)
-	switch state {
-	case ModelsNoBalance:
-		return response(ToneError, MessageClaudeNeedBalance)
-	case ModelsRejected:
-		if check.State == KeyNoBalance {
-			return response(ToneError, MessageClaudeNeedBalance)
+	var done, failed []string
+	var warning string
+	// Give model discovery and the optional usage hint one shared budget.
+	infoCtx, stopInfo := context.WithTimeout(ctx, infoTimeout)
+	defer stopInfo()
+	if desktop.installation.err != nil {
+		failed = append(failed, "Claude 桌面版检测失败："+reason(desktop.installation.err)+"。")
+	} else if hasDesktop {
+		var already bool
+		if retry {
+			_, old := readClaudeStatus(desktop)
+			already = old == key
 		}
-		return response(ToneError, MessageClaudeRejected)
-	case ModelsTimeout:
-		return response(ToneError, MessageClaudeTimeout)
-	case ModelsOffline:
-		return response(ToneError, MessageClaudeOffline)
-	case ModelsServerError:
-		return response(ToneError, fmt.Sprintf(MessageClaudeServerError, serverProblem(code)))
+		if !already {
+			ids, state, _ := ListModels(infoCtx, s.Client, s.BaseURL, key)
+			models := ClaudeDesktopModels(ids)
+			if state == ModelsNoBalance {
+				warning = MessageNoBalance
+			} else if len(models) == 0 {
+				warning = MessageClaudeNoModel
+			}
+			stopped := ClaudeStopResult{}
+			if s.StopClaude != nil {
+				stopped = s.StopClaude()
+			}
+			if err := WriteClaudeDesktop(desktop, key, models, s.Now()); err != nil {
+				failed = append(failed, "Claude 桌面版写入失败："+reason(err)+"。")
+			} else if _, actual := readClaudeStatus(desktop); actual != key {
+				failed = append(failed, "Claude 桌面版配置读回不一致。")
+			} else if stopped.Left {
+				done = append(done, MessageClaudeNotClosed)
+			} else {
+				done = append(done, MessageClaudeClosed)
+			}
+		} else {
+			done = append(done, "桌面版已接入。")
+		}
 	}
-	models := ClaudeDesktopModels(ids)
-	if len(models) == 0 {
-		return response(ToneError, MessageClaudeNoModel)
+	if cli {
+		if s.ClaudeCLI.ConnectedWith(key) {
+			if !hasDesktop || len(failed) > 0 {
+				done = append(done, "Claude Code 已接入。")
+			}
+		} else if err := WriteClaudeCode(s.ClaudeCLI, key, s.Now()); err != nil {
+			failed = append(failed, "Claude Code CLI 接入失败："+reason(err)+"。")
+		} else if !s.ClaudeCLI.ConnectedWith(key) {
+			failed = append(failed, "Claude Code 配置读回不一致。")
+		} else {
+			done = append(done, MessageClaudeCodeConnected)
+		}
 	}
-	// Claude is closed first, like Codex: the app saves its config files
-	// when it exits, which could undo what is written below.
-	stopped := ClaudeStopResult{}
-	if s.StopClaude != nil {
-		stopped = s.StopClaude()
-	}
-	if err := WriteClaudeDesktop(desktop, key, models, s.Now()); err != nil {
-		return response(ToneError, "写入 Claude 配置失败："+reason(err)+"。原配置没有改动，可以重试。")
-	}
-	if name != "" {
+	if len(done) > 0 && name != "" {
 		_ = rememberName(s.NamesFile, key, name)
 	}
-
-	tone := ToneSuccess
-	message := "已连接 UseGoodAI ✓"
-	if check.HasRemaining {
-		message += " 余额 " + FormatUSD(check.Remaining)
+	if len(failed) > 0 {
+		tone := ToneError
+		if len(done) > 0 {
+			tone = ToneWarning
+		}
+		return response(tone, strings.Join(append(failed, done...), ""))
 	}
-	message += fmt.Sprintf("，写入了 %d 个 Claude 模型。", len(models))
-	if check.State == KeyNoBalance {
-		tone, message = ToneWarning, fmt.Sprintf(MessageClaudeNoBalance, len(models))
-	}
-	switch {
-	case stopped.Left:
-		tone = ToneWarning
-		message += MessageClaudeNotClosed
-	case stopped.Found:
-		message += MessageClaudeClosed
-	default:
-		message += MessageClaudeOpen
-	}
-	result := response(tone, message)
-	if s.ClaudeCLI.Installed() && !s.ClaudeCLI.ConnectedWith(key) {
-		if err := WriteClaudeCode(s.ClaudeCLI, key, s.Now()); err != nil {
-			result.Tone = ToneWarning
-			result.Message += "\n" + fmt.Sprintf(MessageClaudeCodeFailed, reason(err))
-		} else {
-			result.Message += "\n" + MessageClaudeCodeConnected
+	if warning != MessageNoBalance {
+		if msg := s.keyInfo(infoCtx, key).notice(); msg != "" {
+			warning = msg
 		}
 	}
-	return result
+	tone := ToneSuccess
+	if warning != "" {
+		tone = ToneWarning
+	}
+	r := response(tone, warning+strings.Join(done, ""))
+	r.Imported = true
+	return r
 }
 
 // RestoreClaude switches Claude Desktop back to the official login and

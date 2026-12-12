@@ -180,9 +180,8 @@ func checkAntigravityUserSettings(path string) error {
 	if err != nil || len(data) > maxSettings || json.Unmarshal(data, &settings) != nil {
 		return errors.New("无法解析现有 Antigravity 用户配置。")
 	}
-	if len(settings.Gateway) != 0 || settings.CACert != "" {
-		return errors.New("检测到 Antigravity 用户文件中的其他网关配置。助手不会覆盖它。")
-	}
+	// Gateway address, key and protocol in this lower-priority file are
+	// overridden together by the user environment. Preserve unrelated fields.
 	return nil
 }
 
