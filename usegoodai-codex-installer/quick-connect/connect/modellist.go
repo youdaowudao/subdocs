@@ -34,11 +34,17 @@ const (
 // read too. On success the state is ModelsImage; the caller decides what the
 // list means.
 func ListModels(ctx context.Context, client *http.Client, baseURL, key string) ([]string, ModelsState, int) {
+	ids, state, status, _ := listModels(ctx, client, baseURL, key)
+	return ids, state, status
+}
+
+// Retain only a recognized reason, never arbitrary gateway error text.
+func listModels(ctx context.Context, client *http.Client, baseURL, key string) ([]string, ModelsState, int, string) {
 	ctx, cancel := context.WithTimeout(ctx, usageTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+modelsPath, nil)
 	if err != nil {
-		return nil, ModelsOffline, 0
+		return nil, ModelsOffline, 0, ""
 	}
 	request.Header.Set("Authorization", "Bearer "+key)
 	request.Header.Set("Accept", "application/json")
@@ -46,23 +52,26 @@ func ListModels(ctx context.Context, client *http.Client, baseURL, key string) (
 	response, err := client.Do(request)
 	if err != nil {
 		if isTimeout(err) {
-			return nil, ModelsTimeout, 0
+			return nil, ModelsTimeout, 0, ""
 		}
-		return nil, ModelsOffline, 0
+		return nil, ModelsOffline, 0, ""
 	}
 	defer response.Body.Close()
 	switch response.StatusCode {
 	case http.StatusOK:
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusPaymentRequired, http.StatusTooManyRequests:
 		// sub2api refuses every endpoint but /v1/usage while the balance
 		// is $0, so a good key looks rejected here; its error code tells.
-		body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
-		if strings.Contains(string(body), "INSUFFICIENT_BALANCE") {
-			return nil, ModelsNoBalance, response.StatusCode
+		code := refusalCode(response.Body)
+		if code == "INSUFFICIENT_BALANCE" {
+			return nil, ModelsNoBalance, response.StatusCode, code
 		}
-		return nil, ModelsRejected, response.StatusCode
+		if code == "" && (response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusPaymentRequired) {
+			return nil, ModelsServerError, response.StatusCode, ""
+		}
+		return nil, ModelsRejected, response.StatusCode, code
 	default:
-		return nil, ModelsServerError, response.StatusCode
+		return nil, ModelsServerError, response.StatusCode, ""
 	}
 	var answer struct {
 		Data []struct {
@@ -74,9 +83,9 @@ func ListModels(ctx context.Context, client *http.Client, baseURL, key string) (
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, maxModelsAnswer)).Decode(&answer); err != nil {
 		if isTimeout(err) {
-			return nil, ModelsTimeout, 0
+			return nil, ModelsTimeout, 0, ""
 		}
-		return nil, ModelsServerError, response.StatusCode
+		return nil, ModelsServerError, response.StatusCode, ""
 	}
 	var ids []string
 	for _, model := range answer.Data {
@@ -85,7 +94,7 @@ func ListModels(ctx context.Context, client *http.Client, baseURL, key string) (
 	for _, model := range answer.Models {
 		ids = append(ids, model.Slug)
 	}
-	return ids, ModelsImage, response.StatusCode
+	return ids, ModelsImage, response.StatusCode, ""
 }
 
 // CheckImageModels asks which models key may use. A key whose group lists no

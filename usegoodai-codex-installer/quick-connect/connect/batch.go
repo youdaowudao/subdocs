@@ -119,7 +119,7 @@ func fullKey(key string) string {
 
 // The same reads drive both the default selections and the subsequent
 // reuse decision. Re-read on click because the user can change files.
-func (b *QuickConnect) inspect() ([]QuickRow, map[string]string) {
+func (b *QuickConnect) inspect(accept func(string) string) ([]QuickRow, map[string]string) {
 	s := b.opts.Service
 	var rows []QuickRow
 	keys := map[string]string{}
@@ -132,27 +132,27 @@ func (b *QuickConnect) inspect() ([]QuickRow, map[string]string) {
 	}
 	installed := codeInstalled(s, b.opts.Mac)
 	codex, key := readStatus(s.CodexHome)
-	key = s.reusable(key)
+	key = accept(key)
 	add(LinkAppCodex, installed, codex.State == StateUseGoodAI && key != "", key)
 	version := ""
 	if s.Image != nil {
 		version = s.Image.Version()
 	}
 	image, ik := ReadImageStatus(s.ImageHome, version)
-	ik = s.reusable(ik)
+	ik = accept(ik)
 	if image.Shared {
 		ik = ""
 	}
 	add(LinkAppImage, (installed || image.State != ImageNone) && version != "", ik != "" && image.State != ImageRepair, ik)
 	if !b.opts.Mac {
 		desktop, dk := readClaudeStatus(s.Claude)
-		dk = s.reusable(dk)
+		dk = accept(dk)
 		hasDesktop := desktop.State != ClaudeNotInstalled
 		hasCLI := s.ClaudeCLI.Installed()
 		ck, cliReady := "", false
 		if hasCLI {
 			ck, cliReady = s.ClaudeCLI.localConfig()
-			ck = s.reusable(ck)
+			ck = accept(ck)
 		}
 		// When both local clients already target us, use the other key if
 		// the preferred one is explicitly disabled. No remote call at startup.
@@ -168,7 +168,7 @@ func (b *QuickConnect) inspect() ([]QuickRow, map[string]string) {
 	}
 	g := b.opts.Gateway
 	status := g.Status()
-	key = s.reusable(g.LocalKey())
+	key = accept(g.LocalKey())
 	add(LinkAppAntigravity, status.AppDetected || status.CLIDetected, status.State == StateUseGoodAI && key != "", key)
 	if b.opts.Mac {
 		add(ToolModels, installed && s.Models != nil && s.Models.Available(), s.ModelsStatus().State == ModelsActive && fileExists(filepath.Join(s.ModelsHome, modelsCatalogName)), "")
@@ -194,7 +194,7 @@ func (b *QuickConnect) Choices() QuickView {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.reset()
-	b.rows, _ = b.inspect()
+	b.rows, _ = b.inspect(b.opts.Service.reusable)
 	return b.view()
 }
 
@@ -319,7 +319,7 @@ func (b *QuickConnect) run(selected []string, pasted map[string]string, name str
 	for _, app := range selected {
 		picks[app] = true
 	}
-	fresh, keys := b.inspect()
+	fresh, keys := b.inspect(b.opts.Service.reusable)
 	previous := b.rows
 	b.rows = fresh
 	for i := range b.rows {
@@ -381,7 +381,9 @@ func (b *QuickConnect) Supply(app, key, name string) QuickView {
 			continue
 		}
 		if r.Imported {
-			fresh, keys := b.inspect()
+			// An explicit import can have a known limitation. Verify what
+			// actually landed on disk, independent of future automatic reuse.
+			fresh, keys := b.inspect(fullKey)
 			if fresh[i].Ready && keys[app] != "" && keys[app] == strings.TrimSpace(key) {
 				return b.view()
 			}

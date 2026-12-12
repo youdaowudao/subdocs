@@ -94,7 +94,7 @@ func TestBatchDefaultsAndNoImplicitWrites(t *testing.T) {
 			if len(v.Rows) != 4 || v.Rows[0].Selected != (state != "connected" && state != "shared") || !v.Rows[1].Selected || v.Rows[2].Available || v.Rows[3].Selected {
 				t.Fatal(v)
 			}
-			_, keys := b.inspect()
+			_, keys := b.inspect(s.reusable)
 			if (keys["codex"] != "") != v.Rows[0].Ready || keys["image"] != "" {
 				t.Fatal("wrong local credential source")
 			}
@@ -300,6 +300,62 @@ func TestMacOrderAndNoClaude(t *testing.T) {
 	}
 	if models.calls != 1 || s.ModelsStatus().State == ModelsActive {
 		t.Fatal("unselected catalog was re-applied")
+	}
+}
+
+func TestRepeatedRejectedLinkDoesNotDetachCatalog(t *testing.T) {
+	b, s, _, stops := fixtureBatch(t)
+	server := fakeGateway(t, http.StatusUnauthorized, `{"code":"API_KEY_DISABLED"}`, 200, imageModels)
+	s.BaseURL = server.URL
+	b.opts.Mac = true
+	models := &catalogProbe{}
+	s.Models, s.ModelsHome = models, s.CodexHome
+	b.Run([]string{"codex", "models", "image"}, nil)
+	for i := 0; i < 2; i++ {
+		v := b.Supply("codex", fixtureKey, "")
+		if !v.Rows[0].Imported || !strings.Contains(v.Rows[0].Message, MessageDisabled) ||
+			!v.Rows[1].Waiting || !v.Rows[3].Imported || *stops != 1 || models.calls != 1 ||
+			s.ModelsStatus().State != ModelsActive {
+			t.Fatalf("delivery %d: duplicate invalidated prior results: %+v", i+1, v.Rows)
+		}
+	}
+	if s.reusable(fixtureKey) != "" {
+		t.Fatal("a duplicate link must not authorize automatic reuse")
+	}
+	// A real change on disk still requires applying the explicit request.
+	writeFile(t, filepath.Join(s.CodexHome, "auth.json"), AuthContent("another_credential"))
+	b.Supply("codex", fixtureKey, "")
+	if *stops != 2 {
+		t.Fatal("same requested key but a different local file was ignored")
+	}
+}
+
+func TestClaudeModelRefusalSurvivesUnavailableUsage(t *testing.T) {
+	for _, code := range []string{"INVALID_API_KEY", "API_KEY_DISABLED", "API_KEY_EXPIRED", "ACCESS_DENIED", "API_KEY_QUOTA_EXHAUSTED", "INSUFFICIENT_BALANCE"} {
+		t.Run(code, func(t *testing.T) {
+			s, stops := newClaudeService(t, `{"isValid":true}`, claudeModelsAnswer)
+			var usage atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == modelsPath {
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = w.Write([]byte(`{"error":{"type":"` + code + `","message":"never echo this"}}`))
+					return
+				}
+				usage.Add(1)
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}))
+			defer server.Close()
+			s.BaseURL = server.URL
+			result := s.ConnectClaude(context.Background(), fixtureKey, "")
+			if !result.Imported || *stops != 1 || !strings.Contains(result.Message, refusalNotice(code)) ||
+				strings.Contains(result.Message, "never echo this") || usage.Load() != 0 {
+				t.Fatalf("model refusal lost, redundant lookups %d: %s", usage.Load(), result.Message)
+			}
+			rejected := code == "INVALID_API_KEY" || code == "API_KEY_DISABLED" || code == "API_KEY_EXPIRED"
+			if (s.reusable(fixtureKey) == "") != rejected {
+				t.Fatal("automatic reuse does not match explicit status")
+			}
+		})
 	}
 }
 

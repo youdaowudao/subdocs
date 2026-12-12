@@ -98,10 +98,15 @@ func (s *Service) connectClaude(ctx context.Context, raw, name string, retry boo
 			already = current.State == ClaudeUseGoodAI && old == key
 		}
 		if !already {
-			ids, state, _ := ListModels(infoCtx, s.Client, s.BaseURL, key)
+			ids, _, status, code := listModels(infoCtx, s.Client, s.BaseURL, key)
 			models := ClaudeDesktopModels(ids)
-			if state == ModelsNoBalance {
-				warning = MessageNoBalance
+			if code != "" {
+				checked = &KeyCheck{State: KeyRejected, StatusCode: status, Code: code}
+				if code == "INSUFFICIENT_BALANCE" {
+					checked.State = KeyNoBalance
+				}
+				s.noteKeyStatus(key, *checked)
+				warning = checked.notice()
 			} else if len(models) == 0 {
 				warning = MessageClaudeNoModel
 			}
@@ -144,18 +149,19 @@ func (s *Service) connectClaude(ctx context.Context, raw, name string, retry boo
 		if len(done) > 0 {
 			tone = ToneWarning
 		}
+		if checked != nil && checked.Code != "" {
+			done = append(done, checked.notice())
+		}
 		result := response(tone, strings.Join(append(failed, done...), ""))
 		result.desktopDone = desktopDone
 		return result
 	}
-	if warning != MessageNoBalance {
-		if checked == nil {
-			lookup := s.keyInfo(infoCtx, key)
-			checked = &lookup
-		}
-		if msg := checked.notice(); msg != "" {
-			warning = msg
-		}
+	if checked == nil {
+		lookup := s.keyInfo(infoCtx, key)
+		checked = &lookup
+	}
+	if msg := checked.notice(); msg != "" {
+		warning = msg
 	}
 	tone := ToneSuccess
 	if warning != "" {
