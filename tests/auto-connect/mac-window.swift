@@ -103,6 +103,11 @@ func read(_ file: URL) throws -> String {
 }
 
 func run() throws {
+    // A pointing-hand cursor can appear as a 32 px Window Server surface.
+    // Move the actual pointer out of the application before checking for
+    // overlaps. Keep rejecting every overlapping layer as before.
+    guard CGWarpMouseCursorPosition(CGPoint(x:8,y:15)) == .success else {throw Check.input}
+    Thread.sleep(forTimeInterval:0.12)
     let (box, pid, wid) = try frame()
     if mode == "obstruct" {
         // This non-activating test window leaves the helper in the foreground.

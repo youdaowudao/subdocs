@@ -66,13 +66,15 @@ def inspect(archive, index, info):
     try:
         for attempt in range(9):
             time.sleep(2)
-            if observe(f'{index}-first-{attempt}', 'dismiss', info):
+            if not observe(f'{index}-first-{attempt}', 'dismiss', info):
+                continue
+            # Gatekeeper moves its alert during the entrance animation.
+            # A hit on the old position is not an observed dismissal.
+            time.sleep(2)
+            if observe(f'{index}-dismissed-{attempt}', 'after', info):
                 break
         else:
-            raise RuntimeError('No recognizable Not Opened prompt and Done button')
-        time.sleep(2)
-        if not observe(f'{index}-dismissed', 'after', info):
-            raise RuntimeError('System alert still covers the desktop')
+            raise RuntimeError('Gatekeeper alert or actual dismissal not proven')
     finally:
         try:
             opened.wait(timeout=3)

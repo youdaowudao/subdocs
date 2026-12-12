@@ -20,12 +20,18 @@ $new=App-Nodes|Where-Object {$_.Current.Name -match '^New Conversation$' -and -n
 if($new){Click-Visible $new $h;Start-Sleep -Seconds 2}
 # Find the actual visible composer rather than assuming a blind screen point.
 $composer=App-Nodes|Where-Object {$_.Current.IsEnabled -and -not $_.Current.IsOffscreen -and ($_.Current.Name -like '*Ask anything*' -or ($_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $_.Current.BoundingRectangle.Y -gt ($r.Top+($r.Bottom-$r.Top)*0.5)))}|Select-Object -First 1
-if($composer){Click-Visible $composer $h}else{
+if($composer){
+ $initial=$composer.Current.BoundingRectangle
+ $cx=[int]($initial.X+$initial.Width/2); $cy=[int]($initial.Y+$initial.Height/2)
+ Click-Visible $composer $h
+}else{
  Capture 'composer-screen';$screen=Read-PrivacyScreen (Join-Path $Evidence 'composer-screen.png');$screen.text|Set-Content -Encoding UTF8 (Join-Path $Evidence 'composer-screen.txt')
  if($screen.text -notmatch 'Ask anything'){throw 'Actual conversation input not visible (may be login or welcome screen)'}
  $ask=@($screen.words|Where-Object {$_.Text -eq 'Ask' -and $_.BoundingRect.Y -gt ($r.Top+($r.Bottom-$r.Top)*0.5)})
  if($ask.Count -ne 1){throw 'Visible composer location ambiguous'}
- $b=$ask[0].BoundingRect;Click-PrivacyPoint ([int]($b.X+$b.Width/2)) ([int]($b.Y+$b.Height/2)) $h
+ $b=$ask[0].BoundingRect
+ $cx=[int]($b.X+$b.Width/2); $cy=[int]($b.Y+$b.Height/2)
+ Click-PrivacyPoint $cx $cy $h
 }
 if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){
  Assert-VisibleTarget $h 'composer-refocus'
@@ -39,7 +45,9 @@ Write-Host "App visible input clicked; accessible keyboard focus=$focusProven"
 [System.Windows.Forms.SendKeys]::SendWait($env:AGY_TEST_PROMPT);Start-Sleep -Milliseconds 600;Capture 'prompt-entered'
 if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){
  Assert-VisibleTarget $h 'app-submit'
- if($composer){Click-Visible $composer $h}else{Click-PrivacyPoint ([int]($b.X+$b.Width/2)) ([int]($b.Y+$b.Height/2)) $h}
+ # The placeholder element disappears as soon as a character is entered.
+ # Hit-test its original visible position again, then verify the exact draft.
+ Click-PrivacyPoint $cx $cy $h
  Capture 'prompt-recovered'
  if((Read-PrivacyScreen (Join-Path $Evidence 'prompt-recovered.png')).text -notlike ('*'+$env:AGY_TEST_PROMPT+'*')){ throw 'Cannot confirm pending prompt after restoring App foreground' }
 }
@@ -58,8 +66,14 @@ for($i=0;$i -lt 35;$i++){
  if($replySeen){break}
  if($i % 5 -eq 4){Capture 'reply-check';$ocr=Read-PrivacyScreen (Join-Path $Evidence 'reply-check.png');if($ocr.text -like ('*'+$env:AGY_TEST_REPLY+'*')){$replySeen=$true;break}}
 }
-Assert-VisibleTarget $h 'reply-visible'
-Manifest 'controls-after';$s=Snapshot 'app-reply'
+Manifest 'controls-after'
+for($i=0;$i -lt 4;$i++){
+ Assert-VisibleTarget $h 'reply-visible'
+ $s=Snapshot 'app-reply'
+ if($s.foreground.pid -eq $window.Id -and $s.center.pid -eq $window.Id){break}
+ Capture "interrupted-reply-$i"
+ Complete-Transient $s
+}
 if($s.foreground.pid -ne $window.Id -or $s.center.pid -ne $window.Id -or -not $replySeen){throw 'Response marker not proven in actual foreground App window'}
 @{foreground=$true;prompt=$env:AGY_TEST_PROMPT;reply=$env:AGY_TEST_REPLY;actualVisibleReply=$true;accessibleFocus=$focusProven}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'app-proof.json')
 [System.Windows.Forms.SendKeys]::SendWait('%{F4}')
