@@ -26,6 +26,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-server = ThreadingHTTPServer(('127.0.0.1', 19481), Handler)
+if sys.argv[2:] == ['--historical']:
+    import ssl
+    folder = pathlib.Path('C:/OEM/local-site')
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(folder/'cert.pem', folder/'key.pem')
+    server = ThreadingHTTPServer(('127.0.0.1', 443), Handler)
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
+else:
+    server = ThreadingHTTPServer(('127.0.0.1', 19481), Handler)
 (out / 'server-ready').write_text('ready')
 server.serve_forever()

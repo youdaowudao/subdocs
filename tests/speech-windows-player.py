@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Windows 11 desktop playback only; actual local MP3, no settings changes.
+"""Windows 10/11 x64 desktop playback only; actual local MP3, no settings changes.
 First try WPF's system media engine with real assembly paths. If the runner
 cannot initialize it, use the installed Edge's real local-file audio player.
 """

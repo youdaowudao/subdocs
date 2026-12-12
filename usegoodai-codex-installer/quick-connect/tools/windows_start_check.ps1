@@ -128,11 +128,11 @@ function Wait-ReadyRecord([string]$ExpectedExe,[int]$Seconds=45,[switch]$Remembe
 function Dismiss-WebViewError {
   for($i=0;$i -lt 4;$i++){
     $fg=Describe ([DesktopReadyNative]::GetForegroundWindow())
-    if($fg.title -ne "We couldn't create the data directory"){break}
+    if($fg.title -notin @("We couldn't create the data directory",'无法创建数据目录')){break}
     $h=[IntPtr]$fg.hwnd;$dialog=[System.Windows.Automation.AutomationElement]::FromHandle($h)
     $n=@($dialog.FindAll($desc,$all));$labels=($n|ForEach-Object {$_.Current.Name}) -join ' '
     if($labels -notmatch 'Microsoft Edge' -or $labels -notmatch 'UseGoodAI'){Capture 'webview-error-diagnostic';$ocr=Read-PrivacyScreen (Join-Path $Shots 'webview-error-diagnostic.png');if($ocr.text -notmatch 'Microsoft Edge' -or $ocr.text -notmatch 'UseGoodAI'){throw 'Unexpected WebView error dialog'}}
-    $ok=$n|Where-Object {$_.Current.Name -eq 'OK' -and -not $_.Current.IsOffscreen}|Select-Object -First 1
+    $ok=$n|Where-Object {$_.Current.Name -in @('OK','确定') -and -not $_.Current.IsOffscreen}|Select-Object -First 1
     if(-not $ok){throw 'Expected visible WebView OK not found'}
     Click-Visible $ok $h;Start-Sleep -Seconds 1
   }
@@ -290,6 +290,8 @@ try {
   Write-Host $text
   if (-not $main) { Problem "数据目录损坏时候选版没有打开" }
   foreach ($want in @('换新数据目录再试', '已记住')) { if (-not $text.Contains($want)) { Problem "数据目录损坏：启动记录缺少「$want」" } }
+  $savedName = [regex]::Match($text, '已记住\s+以后用 (WebView2-\d{8}-\d{6})').Groups[1].Value
+  if (!$savedName) {throw 'Missing saved recovery directory'}
   # The hung-window case below separately verifies a stuck process is ended.
   Stop-Helpers
   if (Test-Path $Record) { Move-Item $Record "$Shots/first-launch.txt" }
@@ -298,7 +300,9 @@ try {
   $ready = Wait-ReadyRecord $NewExe
   Save-Screen '2-damaged-candidate-again' $ready.Hwnd
   $text = Record-Text
-  $scenario.candidate_again = [ordered]@{ opened = [bool]$again; seconds = $(if ($again) { $again.Seconds } else { $null }); uses_saved = $text.Contains('WebView2 数据目录 WebView2-') }
+  $openedProfiles = [regex]::Matches($text, '窗口进程\s+进程 \d+，WebView2 数据目录 (\S+)')
+  $usedSaved = $openedProfiles.Count -eq 1 -and $openedProfiles[0].Groups[1].Value -ceq $savedName -and !$text.Contains('换新数据目录再试')
+  $scenario.candidate_again = [ordered]@{ opened = [bool]$again; seconds = $(if ($again) { $again.Seconds } else { $null }); uses_saved = $usedSaved; expected_profile = $savedName; record = $text }
   Write-Host "候选版再次打开：$([bool]$again)，用时 $($scenario.candidate_again.seconds) 秒，直接用记住的数据目录 $($scenario.candidate_again.uses_saved)"
   if (-not $again -or -not $scenario.candidate_again.uses_saved) { Problem "数据目录损坏：再次打开没有直接用记住的数据目录" }
   $results.damaged_profile = $scenario

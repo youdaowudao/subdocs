@@ -79,7 +79,7 @@ try {
  Wait-Name '一键接入' | Out-Null
  Screen-Helper 'ui-before'
  Real-Click (Wait-Name '手动粘贴 Key') 'manual-entry';Screen-Helper 'manual-open'
- $keyEntry=Wait-Name '粘贴 API Key';Real-Click $keyEntry 'key-input';[System.Windows.Forms.SendKeys]::SendWait('sk-fake-ui-entry')
+ $keyEntry=Wait-Name '粘贴 API Key';Real-Click $keyEntry 'key-input';Set-Clipboard -Value 'sk-fake-ui-entry';[System.Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 350
  Real-Click (Wait-Name '一键连接') 'connect-click'
  Wait-Name '已接入 UseGoodAI' | Out-Null
  Assert-Registry 'ui' 'sk-fake-ui-entry';Screen-Helper 'ui-connected'

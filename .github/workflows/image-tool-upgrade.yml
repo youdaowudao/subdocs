@@ -6,6 +6,7 @@ on:
     paths:
       - docs/public/install/usegoodai-imagines-tool/**
       - tests/image-upgrade-native.py
+      - tests/windows-x64/image-upgrade.ps1
       - tests/image-upgrade-ui.test.mjs
       - .github/workflows/image-tool-upgrade.yml
 
@@ -17,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-11-arm, macos-15, macos-15-intel]
+        os: [ubuntu-latest, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -30,12 +31,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: 运行真实原生安装入口和升级程序
-        if: runner.os != 'Windows'
         shell: bash
-        run: python tests/image-upgrade-native.py
-      - name: 用系统 Windows PowerShell 运行原生升级
-        if: runner.os == 'Windows'
-        shell: powershell
         run: python tests/image-upgrade-native.py
       - name: 检查升级按钮和旧版本显示
         run: node --test tests/image-upgrade-ui.test.mjs
@@ -46,3 +42,8 @@ jobs:
           path: test-results/image-upgrade-native.json
           if-no-files-found: ignore
           retention-days: 30
+
+  windows:
+    uses: ./.github/workflows/windows-x64.yml
+    with:
+      suite: image-upgrade

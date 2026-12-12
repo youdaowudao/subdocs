@@ -6,7 +6,10 @@ try {
     $result = Get-Content "$temp/picker-report/report.json" -Raw -Encoding UTF8 | ConvertFrom-Json
     if (!$result.success -or $result.architecture -ne 'AMD64' -or $result.mode -ne $variant -or
         $result.sha -ne $env:GITHUB_SHA -or $result.executable -ne (Get-FileHash $exe).Hash) { throw 'Invalid picker report' }
-    foreach ($file in 'start.png','finish.png','finish-controls.txt') {
+    if ($variant -eq 'batch' -and (!$result.offline_rewrite -or !$result.image_only_recovered)) {
+        throw 'Offline reconnect or image-only recovery missing'
+    }
+    foreach ($file in 'submitted.png','start.png','finish.png','finish-controls.txt') {
         if (!(Test-Path "$temp/picker-report/$file")) { throw "Missing $file" }
     }
     if ($variant -eq 'batch' -and (!$result.offline_rewrite -or !(Test-Path "$temp/picker-report/offline.png"))) {

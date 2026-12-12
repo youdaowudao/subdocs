@@ -81,12 +81,15 @@ test('push and pull-request filters match the production tool scope', async () =
   }
 })
 
-test('Windows workflows use desktop runners and prohibit Server runner labels', async () => {
+test('Windows workflows use both x64 desktops and prohibit ARM and Server runner labels', async () => {
   const directory = new URL('../.github/workflows/', import.meta.url)
+  const desktop = await readFile(new URL('windows-x64.yml', directory), 'utf8')
+  assert.match(desktop, /version: \['10', '11'\]/)
+  assert.match(desktop, /windows10_chinese_vm\.py/)
   for (const name of await readdir(directory)) {
     if (!/\.ya?ml$/.test(name)) continue
     const workflow = await readFile(new URL(name, directory), 'utf8')
-    assert.doesNotMatch(workflow, /\bwindows-(?:latest|20\d{2})(?:-[\w-]+)?\b/i, name)
+    assert.doesNotMatch(workflow, /\bwindows-(?:latest|20\d{2}|1[01]-arm(?:64)?)(?:-[\w-]+)?\b/i, name)
   }
 })
 

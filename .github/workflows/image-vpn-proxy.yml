@@ -55,42 +55,11 @@ jobs:
           retention-days: 30
 
   windows:
-    name: Windows-${{ matrix.name }}
-    runs-on: windows-11-arm
-    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: 系统代理VPN-0.10.12
-            key: vpn-0.10.12
-            args: --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.12/usegoodai-imagines-tool-v0.10.12-windows-amd64.exe
-          - name: 系统代理VPN-0.10.13
-            key: vpn-0.10.13
-            args: --tool docs/public/install/usegoodai-imagines-tool/releases/v0.10.13/usegoodai-imagines-tool-v0.10.13-windows-amd64.exe
-    steps:
-      - name: 保留发布文件原始字节
-        run: git config --global core.autocrlf false
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-          architecture: x64
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          architecture: x64
-      - name: 官方 Codex 按 Skill 写法运行生图工具
-        env:
-          PYTHONUTF8: '1'
-        run: python tests/image-vpn-proxy-windows.py ${{ matrix.args }}
-      - name: 保留验证记录
-        if: always()
-        uses: actions/upload-artifact@v5
-        with:
-          name: image-vpn-proxy-windows-${{ matrix.key }}
-          path: ${{ runner.temp }}/image-rule-repro/report
-          if-no-files-found: error
-          retention-days: 30
+        variant: [vpn-0.10.12, vpn-0.10.13]
+    uses: ./.github/workflows/windows-x64.yml
+    with:
+      suite: media
+      variant: ${{ matrix.variant }}

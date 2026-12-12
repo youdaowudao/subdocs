@@ -310,6 +310,19 @@ def scenario():
         assert tomllib.loads(files[1].read_text(encoding='utf-8-sig')) == config
         assert files[2].read_text().strip() == keys['image']
         report['offline_rewrite'] = True
+        # A working Codex must remain untouched when only the image key is
+        # missing. Keep the fixture offline through both attempts.
+        unchanged = [(p.stat().st_mtime_ns, p.read_bytes()) for p in files[:2]]
+        files[2].unlink()
+        observe('reopen')
+        observe('image-only')
+        observe('missing')
+        assert not files[2].exists()
+        observe('paste')
+        observe('recovered')
+        assert files[2].read_text().strip() == keys['image']
+        assert unchanged == [(p.stat().st_mtime_ns, p.read_bytes()) for p in files[:2]]
+        report['image_only_recovered'] = True
     report['success']=True
 
 
@@ -319,6 +332,11 @@ saved=hosts.read_bytes()
 try:
     server=prepare()
     scenario()
+except Exception:
+    if WIN:
+        subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-File',str(HERE/'desktop-window.ps1'),
+                        '-Exe',str(PROGRAM),'-Stage','diagnostic','-EvidenceDir',str(REPORT)],timeout=35)
+    raise
 finally:
     if server:
         server.shutdown()

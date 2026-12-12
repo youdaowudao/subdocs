@@ -69,59 +69,10 @@ jobs:
 
   windows:
     needs: preview
-    runs-on: windows-11-arm
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: usegoodai-codex-installer/quick-connect/go.mod
-          cache: false
-      - name: 核对 Windows 11 交互桌面
-        shell: powershell
-        run: |
-          $os = Get-CimInstance Win32_OperatingSystem
-          if ($os.ProductType -ne 1 -or $os.Caption -notmatch 'Windows 11') { throw 'Windows 11 Desktop required' }
-          ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/desktop-ready"
-      - name: 构建回环接收器
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $env:GOARCH = 'amd64'
-          $env:CGO_ENABLED = '0'
-          cd usegoodai-codex-installer/quick-connect
-          go test -c -o "$env:RUNNER_TEMP/loopback.exe" ./connect
-          if ($LASTEXITCODE) { throw 'Go build failed' }
-      - name: 在可见浏览器核对四项全量与部分成功的加密回传
-        shell: powershell
-        env:
-          PREVIEW_ORIGIN: ${{ needs.preview.outputs.origin }}
-        run: |
-          python tests/auto-connect/browser_probe.py --evidence "$env:RUNNER_TEMP/loopback-evidence" --listener "$env:RUNNER_TEMP/loopback.exe" --preview "$env:PREVIEW_ORIGIN"
-          exit $LASTEXITCODE
-      - name: 从桌面截图提取提示文本
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: |
-          $loopbackEvidence = "$env:RUNNER_TEMP/loopback-evidence"
-          if (-not (Test-Path $loopbackEvidence)) { exit 0 }
-          . ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/desktop-ready" -Library
-          Get-ChildItem $loopbackEvidence -Filter '*.png' -File -Recurse | ForEach-Object {
-            $text = (Read-PrivacyScreen $_.FullName).text
-            "$($_.Directory.Name)/$($_.Name) $text"
-          } | Tee-Object -FilePath "$loopbackEvidence/screen-text.log"
-      - name: 保存回跳与桌面证据
-        if: always()
-        uses: actions/upload-artifact@v5
-        with:
-          name: auto-connect-windows-11-arm
-          path: |
-            ${{ runner.temp }}/loopback-evidence/
-            ${{ runner.temp }}/desktop-ready/
-          compression-level: 1
-          retention-days: 14
+    uses: ./.github/workflows/windows-x64.yml
+    with:
+      suite: browsers
+      preview: ${{ needs.preview.outputs.origin }}
 
   mac:
     needs: preview

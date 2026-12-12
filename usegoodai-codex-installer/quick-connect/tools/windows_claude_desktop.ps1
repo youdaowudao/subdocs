@@ -190,7 +190,7 @@ try {
   Start-Sleep -Seconds 2
   [void][CiDesktop]::GetWindowThreadProcessId([CiDesktop]::GetForegroundWindow(), [ref]$foregroundPid)
   if ($foregroundPid -ne $window.Id) { throw 'Claude lost foreground focus.' }
-  [System.Windows.Forms.SendKeys]::SendWait('test-usg-desktop')
+  Set-Clipboard -Value 'test-usg-desktop';[System.Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 350
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
   $deadline = (Get-Date).AddSeconds(45)
   do {

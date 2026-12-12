@@ -57,7 +57,7 @@ function Verify-Result([int]$Count, [string]$Case) {
   Wait-For { (Import-Count) -ge $Count } "收到画图链接 $Case"
   Wait-For {
     $names = @(Window-Names)
-    @($names | Where-Object { $_.Trim() -eq '✓ 导入成功' }).Count -gt 0 -and
+    @($names | Where-Object { ([string]$_).Trim() -eq '✓ 导入成功' }).Count -gt 0 -and
       @($names | Where-Object { $_ -like "V$Candidate 已安装*" }).Count -gt 0
   } "显示画图成功和工具状态 $Case"
   if ((Get-FileHash -LiteralPath (Join-Path $toolDir 'usegoodai-imagines-tool.exe')).Hash -ine $manifest.files.'windows/amd64'.sha256) { throw "原生程序与候选不一致 $Case" }

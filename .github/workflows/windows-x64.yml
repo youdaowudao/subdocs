@@ -13,9 +13,7 @@ on:
         default: ''
         type: string
 
-permissions:
-  contents: read
-
+# The callers grant contents:read. Only the two 1.2.4 rechecks grant actions:read.
 jobs:
   desktop:
     name: Win${{ matrix.version }} x64 · ${{ inputs.suite }} ${{ inputs.variant }}
@@ -29,6 +27,14 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: 仅旧版复验取回 1.2.4 成品
+        if: inputs.suite == 'historical'
+        uses: actions/download-artifact@v5
+        with:
+          name: Antigravity-Windows-x64-候选
+          run-id: '45849186242'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/historical
       - name: 在 x64 客机内校验成品、桌面及实际操作
         env:
           SUITE: ${{ inputs.suite }}

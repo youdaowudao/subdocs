@@ -32,9 +32,6 @@ jobs:
           - os: macos-15-intel
             target: darwin-amd64
             python_arch: x64
-          - os: windows-11-arm
-            target: windows-amd64.exe
-            python_arch: x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -72,9 +69,6 @@ jobs:
           - os: macos-15
             target: darwin-arm64
             python_arch: arm64
-          - os: windows-11-arm
-            target: windows-amd64.exe
-            python_arch: x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 32
     env:
@@ -90,34 +84,11 @@ jobs:
           python-version: '3.13'
           architecture: ${{ matrix.python_arch }}
       - run: python -m pip install cryptography==44.0.0 websocket-client==1.9.0
-      - name: Windows 真实交互桌面就绪
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          $ready = $false
-          for ($attempt = 1; $attempt -le 3; $attempt++) {
-            $evidence = "$env:RUNNER_TEMP/video-media-desktop/readiness/attempt-$attempt"
-            $previousPreference = $ErrorActionPreference
-            try {
-              $ErrorActionPreference = 'Continue'
-              $result = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence $evidence 2>&1
-              $exitCode = $LASTEXITCODE
-            } finally { $ErrorActionPreference = $previousPreference }
-            $result | ForEach-Object { Write-Host $_ }
-            $proof = Join-Path $evidence 'readiness.json'
-            if ($exitCode -eq 0 -and (Test-Path -LiteralPath $proof) -and ((Get-Content -Raw -LiteralPath $proof | ConvertFrom-Json).ready -eq $true)) { $ready = $true; break }
-            $text = $result -join "`n"
-            if ($text -notmatch 'Actual mouse and keyboard events were not received|Probe lost foreground before evidence|Actual target window not visibly foreground') { throw 'Unknown desktop preparation failure; see evidence' }
-            if ($attempt -lt 3) { Start-Sleep -Seconds 2 }
-          }
-          if (-not $ready) { throw 'Runner desktop not ready after three complete probes' }
       - name: 实际官方 Codex 主窗口新建任务、旁白文件及播放验收
         shell: bash
         run: |
           python -c "import hashlib,pathlib; p=pathlib.Path('docs/public/install/usegoodai-imagines-tool/releases/v0.10.13'); assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==h for h,n in (line.split() for line in (p/'SHA256SUMS').read_text().splitlines()))"
-          driver=tests/video-media-desktop-v0109.py
-          if [ "$RUNNER_OS" = "Windows" ]; then driver=tests/video-media-desktop-v0109-windows.py; fi
-          python -B "$driver" --tool "$IMAGE_TOOL_BINARY" --output "$RUNNER_TEMP/video-media-desktop" --audio tests/fixtures/video-media-v01012/synthetic-tone.mp3
+          python -B tests/video-media-desktop-v0109.py --tool "$IMAGE_TOOL_BINARY" --output "$RUNNER_TEMP/video-media-desktop" --audio tests/fixtures/video-media-v01012/synthetic-tone.mp3
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -125,3 +96,13 @@ jobs:
           path: ${{ runner.temp }}/video-media-desktop
           if-no-files-found: error
           retention-days: 14
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [native, desktop]
+    uses: ./.github/workflows/windows-x64.yml
+    with:
+      suite: media
+      variant: ${{ matrix.variant }}

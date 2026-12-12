@@ -74,6 +74,31 @@ func TestPowerShellInstallerWritesTheSameFiles(t *testing.T) {
 	}
 }
 
+// A console that rejects a bad line must not call the usage service or
+// overwrite anything. Reach the third prompt after one blank and one typo.
+func TestPowerShellInstallerRejectsInputLocally(t *testing.T) {
+	home := t.TempDir()
+	prelude := `$script:prompts = 0
+function Invoke-WebRequest { Write-Host "Unexpected request from local validation"; exit 93 }
+function Read-Host {
+  $script:prompts++
+  if ($script:prompts -eq 1) {return ""}
+  if ($script:prompts -eq 2) {return "72618539"}
+  Write-Host 'Third prompt reached'
+  exit 0
+}`
+	output, err := runPowerShell(t, home, prelude, installScript(t, "codex.ps1"), "USEGOODAI_KEY=")
+	if err != nil || !strings.Contains(output, "Third prompt reached") ||
+		strings.Count(output, "API Key 不能为空") != 1 || strings.Count(output, "API Key 格式错误") != 1 {
+		t.Fatalf("local validation failed: %v\\n%s", err, output)
+	}
+	for _, file := range []string{"config.toml", "auth.json"} {
+		if _, err := os.Stat(filepath.Join(home, ".codex", file)); !os.IsNotExist(err) {
+			t.Fatalf("rejected input modified %s", file)
+		}
+	}
+}
+
 func TestWriterBacksUpWithScriptNames(t *testing.T) {
 	codexHome := filepath.Join(t.TempDir(), ".codex")
 	// An import removes the old model line, so every later round writes the

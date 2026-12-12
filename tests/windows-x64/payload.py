@@ -13,6 +13,8 @@ REPO = Path(__file__).resolve().parents[2]
 TOOLS = {
     'python': ('https://www.python.org/ftp/python/3.13.7/python-3.13.7-embed-amd64.zip',
                'f6cca216a359be84797cabb54149ce5e062afb16cc7567eb7fc51cacb2d86b65'),
+    'node22': ('https://nodejs.org/dist/v22.18.0/node-v22.18.0-win-x64.zip',
+               'c95d8a7e1c99e669cc08c9f1176e068c1f50847c37908fcb8c35b62482366511'),
     'node': ('https://nodejs.org/dist/v24.12.0/node-v24.12.0-win-x64.zip',
              '9c125f61ae947b52e779095830f9cac267846a043ef7192183c84016aaad2812'),
     'go': ('https://dl.google.com/go/go1.25.0.windows-amd64.zip',
@@ -24,7 +26,7 @@ TOOLS = {
 
 def provision(tools, name):
     url, digest = TOOLS[name]
-    archive = tools / (name + '.zip')
+    archive = tools / ('node.zip' if name == 'node22' else name + '.zip')
     subprocess.run(['curl', '-q', '-fsSL', '--retry', '3', '--max-time', '240',
                     '-o', str(archive), url], check=True, timeout=550)
     with archive.open('rb') as stream:
@@ -63,6 +65,12 @@ def prepare(oem, shared, suite, variant):
             if (REPO / name).is_symlink():
                 raise ValueError('Unexpected link: '+name)
             dest.write(REPO / name, name)
+        if suite == 'historical':
+            old = Path(os.environ['RUNNER_TEMP'])/'historical'/'1.UseGoodAI中转快速接入助手.exe'
+            data = old.read_bytes()
+            if hashlib.sha256(data).hexdigest() != '4b484bde826097d591e775cee190be946e624b0a7991447abdda1269b1816786':
+                raise ValueError('Expected the archived Windows 1.2.4 candidate')
+            dest.writestr('candidate/'+old.name, data)
     tools = shared / 'tools'
     tools.mkdir()
     required = set()
@@ -74,13 +82,21 @@ def prepare(oem, shared, suite, variant):
         required.add('pwsh')
     if suite in {'helper', 'antigravity', 'image-upgrade'}:
         required.add('node')
+    if suite == 'historical':
+        required.add('pwsh')
+        if variant == 'entry':
+            required.add('node')
+    if suite == 'media' and variant.startswith(('progress-', 'vpn-')):
+        required.add('node22')
+        if variant == 'progress-pwsh7':
+            required.add('pwsh')
     for name in sorted(required):
         provision(tools, name)
-    if suite in {'domestic','claude'}:
+    if suite in {'domestic', 'claude'} or (suite == 'media' and not variant.startswith('vpn-')):
         subprocess.run([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', '--no-compile',
                         '--platform', 'win_amd64', '--python-version', '3.13', '--target', str(tools/'packages'),
                         'cryptography==44.0.0', 'websocket-client==1.9.0'], check=True, timeout=150)
-    if suite == 'picker':
+    if suite in {'picker', 'historical'}:
         # Install the ephemeral fixture CA and hosts entry at VM provisioning
         # time. Edge, WebView2 and the helper run as the ordinary desktop user.
         folder = oem/'local-site'
