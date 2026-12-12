@@ -180,25 +180,31 @@ try {
   Write-Host "线上版 $($results.live_version)，候选版 $($results.candidate_version)"
 
   Step "1. 家用默认的 Defender，双击打开"
-  # Windows Server 2025 运行器上 Defender 命令曾卡住 45 分钟：放进后台作业，最多等 2 分钟。
+  # Check the actual settings. VM provisioning owns Defender setup;
+  # the assistant itself runs in the interactive test user's session.
   $job = Start-Job -ScriptBlock {
-    try {
-      Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false `
-        -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples -CloudBlockLevel Default -PUAProtection Enabled -ErrorAction Stop
-    } catch { "设置失败：$($_.Exception.Message)" }
+    $ErrorActionPreference = 'Stop'
     $status = Get-MpComputerStatus
     $preference = Get-MpPreference
-    "实时保护 $($status.RealTimeProtectionEnabled)，行为监控 $($status.BehaviorMonitorEnabled)，下载扫描 $($status.IoavProtectionEnabled)，" +
-      "云保护 $($preference.MAPSReporting)，自动提交样本 $($preference.SubmitSamplesConsent)，拦截不需要的应用 $($preference.PUAProtection)，病毒库 $($status.AntivirusSignatureVersion)"
+    [pscustomobject]@{
+      realTime = $status.RealTimeProtectionEnabled
+      behavior = $status.BehaviorMonitorEnabled
+      downloads = $status.IoavProtectionEnabled
+      cloud = $preference.MAPSReporting
+      samples = $preference.SubmitSamplesConsent
+      pua = $preference.PUAProtection
+      signatures = $status.AntivirusSignatureVersion
+    }
   }
+  $state = $null
   if (Wait-Job $job -Timeout 120) {
-    $results.defender = (@(Receive-Job $job) -join "；")
-  } else {
-    Stop-Job $job
-    $results.defender = "Defender 设置 2 分钟没有完成，按运行器原有设置测试"
-  }
+    $state = Receive-Job $job -ErrorAction SilentlyContinue
+  } else { Stop-Job $job }
   Remove-Job $job -Force
-  Write-Host $results.defender
+  $results.defender = $state
+  if (!$state.realTime -or !$state.behavior -or !$state.downloads -or $state.cloud -ne 2 -or $state.samples -ne 1 -or $state.pua -ne 1) {
+    Problem "Defender 防护设置未全部核实。本轮只能记录其余启动结果。"
+  }
   $scenario = [ordered]@{}
   foreach ($item in @(@{ Name = 'live'; Exe = $LiveExe }, @{ Name = 'candidate'; Exe = $NewExe })) {
     Reset-Data
@@ -251,8 +257,11 @@ try {
   foreach ($want in @('换新数据目录再试', '已记住')) { if (-not $text.Contains($want)) { Problem "数据目录损坏：启动记录缺少「$want」" } }
   # The hung-window case below separately verifies a stuck process is ended.
   Stop-Helpers
+  if (Test-Path $Record) { Move-Item $Record "$Shots/first-launch.txt" }
   Start-Process -FilePath $NewExe | Out-Null
   $again = Wait-Main 60
+  $ready = Wait-ReadyRecord $NewExe
+  Save-Screen '2-damaged-candidate-again' $ready.Hwnd
   $text = Record-Text
   $scenario.candidate_again = [ordered]@{ opened = [bool]$again; seconds = $(if ($again) { $again.Seconds } else { $null }); uses_saved = $text.Contains('WebView2 数据目录 WebView2-') }
   Write-Host "候选版再次打开：$([bool]$again)，用时 $($scenario.candidate_again.seconds) 秒，直接用记住的数据目录 $($scenario.candidate_again.uses_saved)"

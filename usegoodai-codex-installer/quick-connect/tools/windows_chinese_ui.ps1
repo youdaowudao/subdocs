@@ -57,7 +57,7 @@ function Find-Text([string]$Text) {
 }
 function Chinese-Button { Find-Text '一键中文化' }
 function Worker {
-    @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.ParentProcessId -eq $assistant.Id -and $_.CommandLine -match 'chinese-tool.*run\.ps1' }) | Select-Object -First 1
+    @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.ParentProcessId -eq $assistant.Id -and $_.CommandLine -match 'chinese-tool.*run\.ps1' })
 }
 function Console-Window {
     [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) |
@@ -113,15 +113,8 @@ function Click-Chinese {
     $button = Wait-Until { Chinese-Button } 15
     Require $button.Current.IsEnabled 'Chinese button is disabled before a run.'
     Focus-TestWindow $assistant.MainWindowHandle
-    $button.SetFocus()
-    $bounds = $button.Current.BoundingRectangle
-    Require (-not $button.Current.IsOffscreen -and $bounds.Width -gt 0) 'Chinese button has no visible clickable area.'
-    [ChineseUIInput]::SetCursorPos([int]($bounds.X+$bounds.Width/2),[int]($bounds.Y+$bounds.Height/2)) | Out-Null
-    [ChineseUIInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-    [ChineseUIInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-    # An immediate second invocation must be ignored/disabled, without clicking
-    # the newly foregrounded console and accidentally selecting its text.
-    try { $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { }
+    Assert-VisibleTarget $assistant.MainWindowHandle 'chinese-button'
+    Click-Visible $button $assistant.MainWindowHandle
 }
 
 # Reuse the existing desktop test's activation and download helpers only,
@@ -136,7 +129,7 @@ foreach ($name in @('Get-CodexProcesses','Get-CodexMain','Start-Codex','Complete
 }
 function Install-OfficialApp {
     if (-not (Get-AppxPackage -Name OpenAI.Codex)) {
-        $architecture = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
+        $architecture = 'x64'
         $packageFile = Join-Path $work 'ChatGPT.msix'
         $downloaded = $false
         foreach ($file in @("ChatGPT-$architecture.msix", 'ChatGPT.msix')) {
@@ -162,7 +155,12 @@ function Run-Case([string]$Name, [bool]$Success, [bool]$CloseEarly = $false) {
     Write-Host $script:stage
     $watch = [Diagnostics.Stopwatch]::StartNew()
     Click-Chinese
-    $worker = Wait-Until { Worker } 20
+    $worker = Wait-Until { Worker | Select-Object -First 1 } 20
+    # A physical click must have launched the actual child first. Only
+    # exercise double-submit prevention after proving the first input.
+    $button = Chinese-Button
+    Require ($button -and -not $button.Current.IsEnabled) 'Action was not disabled after launch.'
+    try { $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { }
     $script:stage = $Name + ': visible console'
     $console = Wait-Until { Console-Window } 45
     $process = Get-Process -Id $worker.ProcessId
@@ -179,6 +177,10 @@ function Run-Case([string]$Name, [bool]$Success, [bool]$CloseEarly = $false) {
         if (-not $Success -and $text -match '\[失败\]') { break }
         Start-Sleep -Milliseconds 200
     } until ($process.HasExited -or [DateTime]::UtcNow -gt $end)
+    if (!$Success) {
+        Require ($text -match '\[失败\]' -and $text -match '尚未安装官方 ChatGPT 桌面版') 'Expected missing-app failure was not shown.'
+    }
+    Assert-VisibleTarget ([IntPtr]$console.Current.NativeWindowHandle) ($Name+'-console')
     Save-Screen ($Name+'-console')
     if ($Success) {
         Require ($null -ne $firstCountdown -and -not $process.HasExited) 'Success did not leave a visible five-second countdown.'
@@ -202,11 +204,16 @@ function Run-Case([string]$Name, [bool]$Success, [bool]$CloseEarly = $false) {
         # Native title-bar click focuses the target before sending Enter.
         # SendKeys immediately after SetForegroundWindow can hit the driver.
         $bounds = $console.Current.BoundingRectangle
-        [ChineseUIInput]::SetCursorPos([int]($bounds.X+$bounds.Width/2),[int]($bounds.Y+12)) | Out-Null
+        $x = [int]($bounds.X+$bounds.Width/2)
+        $y = [int]($bounds.Y+12)
+        $point = New-Object DesktopReadyNative+Point($x,$y)
+        Require ((Owner-Root ([DesktopReadyNative]::WindowFromPoint($point))) -eq $consoleHandle) 'Console title obscured.'
+        [ChineseUIInput]::SetCursorPos($x,$y) | Out-Null
         [ChineseUIInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
         [ChineseUIInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
         $null = Wait-Until { [ChineseUIInput]::GetForegroundWindow() -eq $consoleHandle } 5
         Start-Sleep -Milliseconds 300
+        Assert-VisibleTarget $consoleHandle "$Name-close"
         [ChineseUIInput]::keybd_event(13,0,0,[UIntPtr]::Zero)
         [ChineseUIInput]::keybd_event(13,0,2,[UIntPtr]::Zero)
         Require ($process.WaitForExit(15000)) 'Failure console did not respond to Enter.'

@@ -3,7 +3,7 @@
 package connect
 
 // Diagnostic for the existing current-user registry path: no test-side
-// gateway environment injection into clients. Only disposable Windows 11
+// gateway environment injection into clients. Only disposable Windows 10/11 x64
 // runners, synthetic keys and local loopback-only mock requests.
 import (
 	"context"
@@ -289,7 +289,7 @@ $result | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path %s ($
 		t.Fatal(err)
 	}
 	cmdFile := filepath.Join(dir, "probe.cmd")
-	if err := os.WriteFile(cmdFile, []byte("@echo off\r\npowershell.exe -NoProfile -File \""+script+"\" cmd\r\n"), 0700); err != nil {
+	if err := os.WriteFile(cmdFile, []byte("@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File \""+script+"\" cmd\r\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	launchFile := filepath.Join(dir, "launch.ps1")
@@ -301,7 +301,7 @@ $w=New-Object -ComObject WScript.Shell
 $dir=%s
 $p=$w.CreateShortcut((Join-Path $dir 'powershell.lnk'))
 $p.TargetPath="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-$p.Arguments='-NoProfile -File "'+%s+'" powershell'
+$p.Arguments='-NoProfile -ExecutionPolicy RemoteSigned -File "'+%s+'" powershell'
 $p.Save()
 $c=$w.CreateShortcut((Join-Path $dir 'cmd.lnk'))
 $c.TargetPath="$env:SystemRoot\System32\cmd.exe"

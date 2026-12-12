@@ -293,6 +293,23 @@ def scenario():
         assert [p for p in paths if p.startswith('/clicked/')]==['/clicked/codex','/clicked/codex','/clicked/image']
     assert (paths.count('/keys'),paths.count('/auto-connect'))==((1,0) if MODE=='legacy' else (0,2))
     assert [event['credential'] for event in events if event['credential']]==['codex','image']
+    if WIN and MODE == 'batch':
+        # A refusal from the mapped local endpoint must still allow writing
+        # both local keys. Prove new writes, not just the previous success.
+        server.shutdown()
+        server.server_close()
+        with socket.socket() as test:
+            test.settimeout(3)
+            assert test.connect_ex((host,443)) != 0, 'Fixture still reachable'
+        files = [codex/'auth.json', codex/'config.toml', image/'api-key']
+        previous = {p:p.stat().st_mtime_ns for p in files}
+        observe('reconnect')
+        observe('offline')
+        assert all(p.stat().st_mtime_ns > previous[p] for p in files)
+        assert json.loads(files[0].read_text())['OPENAI_API_KEY'] == keys['codex']
+        assert tomllib.loads(files[1].read_text(encoding='utf-8-sig')) == config
+        assert files[2].read_text().strip() == keys['image']
+        report['offline_rewrite'] = True
     report['success']=True
 
 

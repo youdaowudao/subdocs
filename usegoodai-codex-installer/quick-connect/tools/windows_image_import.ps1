@@ -47,6 +47,12 @@ function Window-Names {
     ForEach-Object { $_.Current.Name }
 }
 
+function Save-ImportScreen([string]$label) {
+  $p = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exePath -and $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+  if (!$p) { throw "Missing helper $label" }
+  Assert-VisibleTarget $p.MainWindowHandle "import-$label"
+  Capture "import-$label"
+}
 function Verify-Result([int]$Count, [string]$Case) {
   Wait-For { (Import-Count) -ge $Count } "收到画图链接 $Case"
   Wait-For {
@@ -59,9 +65,7 @@ function Verify-Result([int]$Count, [string]$Case) {
   if ((Get-FileHash -LiteralPath $authPath).Hash -ne $authHash) { throw "Codex 凭据被改写 $Case" }
   if ([IO.File]::ReadAllText($keyPath).Trim() -cne 'sk-picture-test-fixture') { throw "画图凭据错误 $Case" }
   if ((Import-Count) -ne $Count) { throw "同一条链接被重复处理 $Case" }
-  $p = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exePath -and $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
-  Assert-VisibleTarget $p.MainWindowHandle "import-$Count"
-  Capture "import-$Count"
+  Save-ImportScreen $Count
   Write-Host "$Case PASS"
 }
 
@@ -94,6 +98,7 @@ try {
     $names -contains '✓ 导入成功' -and $names -contains '已接入 UseGoodAI' -and
       ([IO.File]::ReadAllText($authPath) | ConvertFrom-Json).OPENAI_API_KEY -ceq 'sk-unaccepted-codex-fixture'
   } '指定 Codex 密钥时即使校验异常也应写入本地'
+  Save-ImportScreen 'codex'
   $authHash = (Get-FileHash -LiteralPath $authPath).Hash
   Start-Process -FilePath $exePath -ArgumentList $link
   Verify-Result 4 '从 Codex 切回生图'
@@ -103,6 +108,7 @@ try {
     $names -contains '没检测到 Claude 桌面版' -and
       @($names | Where-Object { $_ -like '没检测到 Claude 桌面版。*' }).Count -gt 0
   } '未安装 Claude 时准确说明原因'
+  Save-ImportScreen 'claude'
   if ((Get-FileHash -LiteralPath $authPath).Hash -ne $authHash) { throw '拒绝的链接改写了 Codex 凭据' }
   if ([IO.File]::ReadAllText($keyPath).Trim() -cne 'sk-picture-test-fixture') { throw '切换工具改写了画图凭据' }
   if (-not (Test-Path -LiteralPath $skillPath)) { throw '首轮安装没有写入 Skill' }

@@ -30,7 +30,13 @@ function Test-ObscuredButton($button,[IntPtr]$window) {
   } | Select-Object -First 1
   if (!$helper) {throw 'Missing helper for the negative control'}
   $cover=$helper.MainWindowHandle
-  Assert-VisibleTarget $cover "$Label-cover" { Select-HelperTaskbar $cover "$Label-cover" }
+  Assert-VisibleTarget $cover "$Label-cover" {
+    Select-HelperTaskbar $cover "$Label-cover"
+    if ((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $window) {
+      [DesktopReadyNative]::NextWindow()
+      Start-Sleep -Milliseconds 800
+    }
+  }
   Capture "$Label-covered-control"
   $point=New-Object DesktopReadyNative+Point($x,$y)
   if ((Owner-Root ([DesktopReadyNative]::WindowFromPoint($point))) -ne $cover) {throw 'Negative control failed to cover the browser button'}
@@ -50,7 +56,7 @@ try {
         exit 0
       }
       if (!$switched) {
-        [System.Windows.Forms.SendKeys]::SendWait('%{TAB}')
+        [DesktopReadyNative]::NextWindow()
         $switched=$true
       }
       continue

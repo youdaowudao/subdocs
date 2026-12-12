@@ -59,7 +59,7 @@ func powerShell(t *testing.T) string {
 func runPowerShell(t *testing.T, home, prelude, script string, env ...string) (string, error) {
 	t.Helper()
 	command := exec.Command(powerShell(t), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
-		"function Start-Sleep { }\nfunction Get-Process { }\nfunction Stop-Process { }\n"+prelude+"\n. $env:USEGOODAI_TEST_SCRIPT")
+		"[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\nfunction Start-Sleep { }\nfunction Get-Process { }\nfunction Stop-Process { }\n"+prelude+"\n. ([scriptblock]::Create([IO.File]::ReadAllText($env:USEGOODAI_TEST_SCRIPT)))")
 	command.Env = append(os.Environ(),
 		"HOME="+home, "USERPROFILE="+home, "USEGOODAI_TEST_SCRIPT="+script,
 		"POWERSHELL_TELEMETRY_OPTOUT=1", "POWERSHELL_UPDATECHECK=Off", "DOTNET_CLI_TELEMETRY_OPTOUT=1",

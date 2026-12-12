@@ -12,6 +12,8 @@ $env:RUNNER_OS = 'Windows'
 $env:RUNNER_ARCH = 'X64'
 $env:RUNNER_ENVIRONMENT = 'github-hosted'
 $env:PYTHONUTF8 = '1'
+# Go, Python, Node and the driver exchange UTF-8 even on a zh-CN console.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $env:GOARCH = 'amd64'
 $env:CGO_ENABLED = '0'
 $env:PREVIEW_ORIGIN = $config.preview

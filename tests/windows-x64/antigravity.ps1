@@ -3,6 +3,7 @@ Set-Location $quick
 if ($variant -notin '0','1') { throw 'Unknown discovery case' }
 try {
     Step '候选 EXE 与原生回归'
+    $frozenExe=$env:QUICK_CONNECT_EXE
     $ErrorActionPreference = 'Stop'
     New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/candidate","$env:RUNNER_TEMP/agy-evidence" | Out-Null
     python -X utf8 build.py "$env:RUNNER_TEMP/candidate/1.UseGoodAI中转快速接入助手.exe"
@@ -64,7 +65,9 @@ try {
     Check-Exit 'Antigravity'
     Step '候选 EXE 短输入保护和完整密钥断网写入后恢复'
     $ErrorActionPreference='Stop'
-    $exe=(Get-ChildItem "$env:RUNNER_TEMP/candidate" -Filter '*.exe' | Select-Object -First 1).FullName
+    $exe=$frozenExe
+    @{release=(Get-FileHash $exe).Hash;built=(Get-FileHash $env:QUICK_CONNECT_EXE).Hash} |
+        ConvertTo-Json | Set-Content -Encoding UTF8 "$env:RUNNER_TEMP/agy-evidence/hashes.json"
     $version = (Select-String -Path connect/product.go -Pattern 'Version\s+=\s+"([^"]+)"').Matches[0].Groups[1].Value
     if ((Get-Item $exe).VersionInfo.FileVersion -ne $version) {throw 'Wrong candidate version'}
     $names=@('AGY_LLM_GATEWAY_URL','AGY_LLM_GATEWAY_API_KEY','AGY_LLM_GATEWAY_WIRE_PROTOCOL','AGY_LLM_GATEWAY_MODELS')

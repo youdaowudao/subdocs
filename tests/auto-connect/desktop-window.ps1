@@ -23,15 +23,18 @@ try {
       if (!$button -or !$button.Current.IsEnabled) {continue}
       $checks = @($nodes | Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox})
       $chosen = @($checks | Where-Object {$_.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On'})
-      if ($chosen.Count -ne 2) { $hint = "Expected 2 selected, found $($chosen.Count)"; continue }
+      $picked = @($chosen | ForEach-Object { $_.Current.Name.Trim() })
+      if ($chosen.Count -ne 2 -or $picked -cnotcontains 'Codex' -or $picked -cnotcontains '生图工具') { $hint = "Expected 2 selected, found $($chosen.Count)"; continue }
     } elseif ($Stage -eq 'legacy') {
       if (!($names -match '还缺.*Codex.*生图工具') -or !($names -contains '复制链接')) {continue}
     } elseif ($Stage -in @('partial','duplicate')) {
       if (!($names -match '已导入\s*1\s*项.*1\s*项未完成') -or !($names -match '还缺生图工具') -or ($names -match '导入成功')) {continue}
-    } elseif ($Stage -eq 'finish') {
+    } elseif ($Stage -eq 'offline') {
+      if (!($names -match '导入成功') -or !($names -contains '完成') -or @($names -match '网络(异常|超时)，未查到余额').Count -ne 2) {continue}
+    } elseif ($Stage -in @('finish','reconnect')) {
       if (!($names -match '导入成功') -or !($names -contains '完成') -or !($names -match '余额不足') -or !($names -match 'IP')) {continue}
     } else {throw "Unknown stage $Stage"}
-    # A first WSL dialog can interrupt Alt+Tab after opening the site.
+    # A first WSL dialog can interrupt window switching after opening the site.
     # Re-evaluate focus after each transient, never accept hidden controls.
     $returnToPicker = {
       if ((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -eq $h) {return}
@@ -39,7 +42,7 @@ try {
       $front = Describe ([DesktopReadyNative]::GetForegroundWindow())
       if ($front.name -in @('msedge','chrome') -and $front.hwnd -ne $h.ToInt64()) {
         Capture "$Stage-browser"
-        [System.Windows.Forms.SendKeys]::SendWait('%{TAB}')
+        [DesktopReadyNative]::NextWindow()
         Start-Sleep -Milliseconds 800
       }
     }
@@ -51,6 +54,18 @@ try {
       $x=[int]($r.X+$r.Width/2); $y=[int]($r.Y+$r.Height/2)
       $hit=Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))
       if ($hit -ne $h -or (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h) {throw "Obstructed picker control at $Stage"}
+    }
+    if ($Stage -eq 'reconnect') {
+      foreach ($item in 'Codex','生图工具') {
+        $box = @($nodes | Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox -and $_.Current.Name -ceq $item})
+        if ($box.Count -ne 1) {throw "Expected one checkbox for $item"}
+        $toggle = $box[0].GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        if ($toggle.Current.ToggleState -ne 'Off') {throw "$item unexpectedly remained selected"}
+        Click-Visible $box[0] $h
+        if ($toggle.Current.ToggleState -ne 'On') {throw "Failed to select $item"}
+      }
+      $button = $nodes | Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name.Trim() -ceq '接入'} | Select-Object -First 1
+      if (!$button) {throw 'Could not reselect and submit after going offline'}
     }
     Capture $Stage
     $names | Set-Content -Encoding UTF8 (Join-Path $EvidenceDir "$Stage-controls.txt")

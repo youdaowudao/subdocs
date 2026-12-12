@@ -7,7 +7,7 @@ try {
     go test -count=1 -timeout=5m -v ./...
     Check-Exit 'Windows native tests'
     $env:PWSH = 'powershell.exe'
-    go test -count=1 -v -run TestPowerShellInstallerConfigMatchesHelper ./connect
+    go test -count=1 -v -run '^TestPowerShellInstaller(ConfigMatchesHelper|WritesTheSameFiles)$' ./connect
     Check-Exit 'PowerShell 5.1 config'
     Set-Location $env:GITHUB_WORKSPACE
     node --test --test-name-pattern="PowerShell restorer|quick start publishes" tests/restore-codex-config.test.mjs

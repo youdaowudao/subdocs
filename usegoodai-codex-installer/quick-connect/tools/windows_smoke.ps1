@@ -91,10 +91,11 @@ function Helper-Processes {
 }
 
 . "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $Work -Library
-function Save-Screen([string]$Name) {
+function Save-Screen([string]$Name, $Expected=$null) {
   if($Name -ne 'failure'){
     $target=Helper-Processes|Where-Object {$_.MainWindowTitle -eq $Product -and $_.MainWindowHandle -ne [IntPtr]::Zero}|Select-Object -First 1
     if(-not $target){throw 'No actual helper window for success screenshot'}
+    if ($Expected -and ($Expected.Id -ne $target.Id -or $Expected.Path -ine $target.Path)) { throw 'Another version of the helper owns this window' }
     Assert-VisibleTarget $target.MainWindowHandle $Name
   }
   try {
@@ -131,6 +132,7 @@ try {
   $b = Start-Helper $NewExe
   Wait-Exit $b 20
   Assert-Stays $a
+  Save-Screen "second-open" $a
   Assert-Record @('页面就绪', "已有实例  进程 $($a.Id)，窗口可见")
 
   Step "带导入链接打开（网站一键导入）：链接交给已开的窗口，窗口留着"
@@ -159,6 +161,7 @@ try {
   $e = Start-Helper $NewExe @($FakeLink)
   Wait-Exit $e 20
   Assert-Stays $old
+  Save-Screen "previous-handler" $old
   Assert-Record @("已有实例  进程 $($old.Id)") @('usegoodai://', $FakeLink)
 
   Write-Host ""

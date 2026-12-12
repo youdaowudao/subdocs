@@ -332,13 +332,20 @@ func TestPowerShellInstallerConfigMatchesHelper(t *testing.T) {
 	pwsh := powerShell(t)
 	dir := writeImportCases(t)
 	script := `$ErrorActionPreference = 'Stop'
-$ast = [System.Management.Automation.Language.Parser]::ParseFile($env:USEGOODAI_TEST_SCRIPT, [ref]$null, [ref]$null)
+# The published script is UTF-8 without a BOM. Windows PowerShell 5.1
+# otherwise assumes the desktop ANSI code page when reading a local file.
+$text = [IO.File]::ReadAllText($env:USEGOODAI_TEST_SCRIPT)
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$errors)
+if ($errors) { throw $errors[0] }
 foreach ($name in 'CodexBaseUrl', 'CodexModel') {
   $found = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq ('$' + $name) }, $false)
+  if (!$found) { throw "Missing installer definition: $name" }
   . ([scriptblock]::Create($found.Extent.Text))
 }
 foreach ($name in 'Write-Utf8NoBom', 'Update-MultilineState', 'Remove-BlankEnds', 'Get-CodexConfig') {
   $found = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+  if (!$found) { throw "Missing installer definition: $name" }
   . ([scriptblock]::Create($found.Extent.Text))
 }
 foreach ($file in Get-ChildItem -LiteralPath $env:USEGOODAI_TEST_CASES -Filter '*.toml') {

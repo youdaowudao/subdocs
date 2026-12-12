@@ -9,6 +9,9 @@ try {
     foreach ($file in 'start.png','finish.png','finish-controls.txt') {
         if (!(Test-Path "$temp/picker-report/$file")) { throw "Missing $file" }
     }
+    if ($variant -eq 'batch' -and (!$result.offline_rewrite -or !(Test-Path "$temp/picker-report/offline.png"))) {
+        throw 'Missing offline rewrite evidence'
+    }
     if ($variant -eq 'legacy' -and !(Test-Path "$temp/picker-report/codex-1-covered-control.png")) {
         throw 'Missing negative control'
     }
