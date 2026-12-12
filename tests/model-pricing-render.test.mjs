@@ -16,6 +16,7 @@ test('renders the 0.35 GPT VIP group with all model prices and the Astra cache o
   try {
     const { default: pricing } = await server.ssrLoadModule('/docs/.vitepress/theme/components/ModelPricing.vue')
     const expected = [
+      ['gpt-6.3-astra', ['¥2.80', '¥14.00', '¥0.14', '¥16.80']],
       ['gpt-6.2-astra', ['¥2.80', '¥14.00', '¥0.14', '¥16.80']],
       ['gpt-6.2-sol', ['¥0.70', '¥3.50', '¥0.035', '¥4.20']],
       ['gpt-6-astra', ['¥3.50', '¥17.50', '¥0.70', '¥21.00']],
@@ -28,6 +29,7 @@ test('renders the 0.35 GPT VIP group with all model prices and the Astra cache o
       ['gpt-5.6-luna', null],
     ]
     const officialPrices = new Map([
+      ['gpt-6.3-astra', ['¥56.00', '¥280.00', '¥2.80', '¥336.00']],
       ['gpt-6.2-astra', ['¥56.00', '¥280.00', '¥2.80', '¥336.00']],
       ['gpt-6.2-sol', ['¥14.00', '¥70.00', '¥0.70', '¥84.00']],
       ['gpt-6-astra', ['¥70.00', '¥350.00', '¥7.00', '¥420.00']],
@@ -84,7 +86,7 @@ test('renders the 0.35 GPT VIP group with all model prices and the Astra cache o
   }
 })
 
-test('shows the Luna routing notice without prices in every GPT group and price mode', async () => {
+test('renders GPT-6.3 Astra standard prices and the Luna notice in every GPT group and price mode', async () => {
   const server = await createServer({
     configFile: false,
     plugins: [vue()],
@@ -94,7 +96,13 @@ test('shows the Luna routing notice without prices in every GPT group and price 
 
   try {
     const { default: pricing } = await server.ssrLoadModule('/docs/.vitepress/theme/components/ModelPricing.vue')
-    for (const groupId of ['pro-plus', 'gpt-0.18', 'full', 'gpt-0.35', 'gpt-ultrafast']) {
+    for (const [groupId, groupPrices] of [
+      ['pro-plus', ['¥0.76', '¥3.80', '¥0.038', '¥4.56']],
+      ['gpt-0.18', ['¥1.16', '¥5.80', '¥0.058', '¥6.96']],
+      ['full', ['¥2.08', '¥10.40', '¥0.10', '¥12.48']],
+      ['gpt-0.35', ['¥2.80', '¥14.00', '¥0.14', '¥16.80']],
+      ['gpt-ultrafast', ['¥4.40', '¥22.00', '¥0.22', '¥26.40']],
+    ]) {
       for (const priceMode of ['group', 'official']) {
         const component = {
           ...pricing,
@@ -107,6 +115,13 @@ test('shows the Luna routing notice without prices in every GPT group and price 
         }
         const html = await renderToString(createSSRApp(component))
         const rows = [...html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)].map(([row]) => row)
+        const astra = rows.find((row) => row.includes('<strong>gpt-6.3-astra</strong>'))
+        assert.ok(astra, groupId)
+        assert.match(astra, /aria-label="复制 gpt-6\.3-astra"/)
+        assert.match(astra, /27\.2 万/)
+        assert.doesNotMatch(astra, /实测基准/)
+        const prices = [...astra.matchAll(/<strong class="(?:group|official)-price">([^<]+)</g)].map((match) => match[1])
+        assert.deepEqual(prices, priceMode === 'group' ? groupPrices : ['¥56.00', '¥280.00', '¥2.80', '¥336.00'], groupId)
         for (const id of ['gpt-6-luna', 'gpt-5.6-luna']) {
           const row = rows.find((item) => item.includes(`<strong>${id}</strong>`))
           assert.ok(row, `${groupId}/${priceMode}/${id}`)
@@ -649,7 +664,7 @@ test('labels every GPT price cell so phone cards show input, output, cache and t
           .map(([row]) => row)
           .filter((row) => row.includes('class="model-id-cell"'))
 
-        assert.equal(rows.length, 10, `${groupId}/${priceMode}`)
+        assert.equal(rows.length, 11, `${groupId}/${priceMode}`)
         for (const row of rows) {
           if (row.includes('本站不提供 Luna')) continue
           const cells = [...row.matchAll(/<td class="pricing-cell-price" data-label="([^"]+)">([\s\S]*?)<\/td>/g)]

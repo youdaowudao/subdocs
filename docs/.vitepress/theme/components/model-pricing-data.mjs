@@ -6,6 +6,7 @@ export const DEEPSEEK_PRICE_PERIODS = {
 }
 
 const GPT_MODEL_IDS = [
+  'gpt-6.3-astra',
   'gpt-6.2-astra',
   'gpt-6.2-sol',
   'gpt-6-astra',
@@ -680,6 +681,13 @@ export const MODEL_CATEGORIES = [
 ]
 
 export const TEXT_MODELS = [
+  {
+    id: 'gpt-6.3-astra',
+    name: 'GPT-6.3 Astra',
+    description: '适合复杂编程和长程任务。表中为单次输入不超过 27.2 万 tokens 的标准价。',
+    // https://developers.openai.com/api/docs/models/gpt-6.3-astra
+    officialUsd: { input: 8, output: 40, cachedInput: 0.4 },
+  },
   {
     id: 'gpt-6.2-astra',
     name: 'GPT-6.2 Astra',

@@ -153,6 +153,7 @@ test('keeps the GPT family models in the expected order', () => {
     assert.deepEqual(
       getTextModelsForGroup(groupId).map((model) => model.id),
       [
+        'gpt-6.3-astra',
         'gpt-6.2-astra',
         'gpt-6.2-sol',
         'gpt-6-astra',
@@ -863,7 +864,7 @@ test('explains the Astra billing exception and removes the generic pricing foote
   assert.match(pricingComponentSource, /输入和输出按官方公开价 \$10、\$50 计算/)
   assert.match(pricingComponentSource, /社区长期观察并经大量用户实际调用验证/)
   assert.match(pricingComponentSource, /实际按 \$2 计费/)
-  assert.match(pricingComponentSource, /Astra 缓存读取因此按实测基准 \$2 乘对应分组倍率计算/)
+  assert.match(pricingComponentSource, /GPT-6 Astra 缓存读取因此按实测基准 \$2 乘对应分组倍率计算/)
   assert.match(pricingComponentSource, /官方价格或计费规则发生变化后，本站会尽快同步调整/)
   assert.doesNotMatch(pricingComponentSource, /文本类模型官方价格按当前公开标准价和固定汇率换算/)
   assert.doesNotMatch(pricingComponentSource, /页面价格用于说明和对比/)
