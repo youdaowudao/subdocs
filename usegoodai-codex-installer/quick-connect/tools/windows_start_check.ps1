@@ -330,7 +330,12 @@ try {
     Step "场景 3 启动 $($item.Name)"
     Start-Process -FilePath $item.Exe | Out-Null
     $main = Wait-Main 90
-    if (-not $main) { Problem "$($item.Name)：不响应场景第一次没有打开"; continue }
+    if (-not $main) {
+      $scenario[$item.Name] = [ordered]@{ first_opened = $false; record = (Record-Text) }
+      if ($item.Name -eq 'candidate') { Problem '不响应场景候选版第一次没有打开' }
+      else { Step '旧版首次未打开，无法做旧版挂起对照' }
+      continue
+    }
     Start-Sleep -Seconds 25
     $hung = Get-Process -Id $main.Pid
     [void][StartNative]::NtSuspendProcess($hung.Handle)

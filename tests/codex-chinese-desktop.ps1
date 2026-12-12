@@ -347,6 +347,21 @@ function Get-StorageEvidence([string]$Label) {
 }
 
 # ---------- Run the published one-line command ----------
+function Test-RequiredRun([string]$name, $row) {
+    if ($Expect -ne 'pass' -or $name -notin @('run1-open', 'run2-open-again', 'run3-closed')) {return}
+    if (-not $row.success) { Add-Failure "$name did not succeed." }
+    if ($row.leftDebugProcesses -or $row.leftListeners) { Add-Failure "$name left a debug instance or listener." }
+    if ($name -ne 'run1-open') {
+        # The previous run's cache must have survived the close; otherwise its success was fake.
+        $text = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $ReportDir "$name-stdout.txt")
+        if ($text -notmatch '(seededFrom\s*:\s*current-cache|缓存来源：已有缓存)') { Add-Failure "$name found the previous run's cache missing (not persisted)." }
+    }
+    if ($row.codexRunningAfter -gt 0) { Add-Failure "$name reopened or left a desktop process." }
+    if ($row.seconds -gt 180) { Add-Failure "$name took more than three minutes." }
+    if ($row.maxOutputGap -gt 12) { Add-Failure "$name had no progress for $($row.maxOutputGap) seconds." }
+    if ($row.codexWasRunning -and ($null -eq $row.closeSeconds -or $null -eq $row.closeAfterOutputSeconds -or $row.closeAfterOutputSeconds -gt 6)) { Add-Failure "$name closed the running Codex slowly or not at all." }
+}
+
 function Invoke-OneLine([string]$Label) {
     $portFile = Join-Path $temp "$Label-port"
     $server = Start-Job -ArgumentList $scriptPath, $portFile -ScriptBlock {
@@ -423,13 +438,15 @@ function Invoke-OneLine([string]$Label) {
         codexRunningAfter = @(Get-CodexMain).Count
         messages = @(($out -split "`r?`n") | Where-Object { $_ -match '成功|失败|原因|错误|警告|WARN|Error|error|未能|Codex' } | Select-Object -Last 14)
     }
+    # A later stalled run must not conceal a failure already seen in this VM.
+    $report["run_$Label"] = $row
+    Test-RequiredRun $Label $row
     Get-StorageEvidence "after-$Label"
     if ($row.leftListeners) {
         Start-Sleep -Seconds 8
         $row.leftListenersAfter10s = @(Get-NetTCPConnection -State Listen -LocalPort $debugSeen.port -ErrorAction SilentlyContinue).Count
     }
     $row.windowEvidence = Save-Screen "closed-$Label"
-    $report["run_$Label"] = $row
     Save-Report
     if ($env:X64_REPORT) {
         # Publish each real run once. Avoid copying raw command lines.
@@ -562,20 +579,6 @@ if ($Stress) {
 }
 
 if ($Expect -eq 'pass') {
-    foreach ($name in @('run1-open', 'run2-open-again', 'run3-closed')) {
-        $row = $report["run_$name"]
-        if (-not $row.success) { Add-Failure "$name did not succeed." }
-        if ($row.leftDebugProcesses -or $row.leftListeners) { Add-Failure "$name left a debug instance or listener." }
-        if ($name -ne 'run1-open') {
-            # The previous run's cache must have survived the close; otherwise its success was fake.
-            $text = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $ReportDir "$name-stdout.txt")
-            if ($text -notmatch '(seededFrom\s*:\s*current-cache|缓存来源：已有缓存)') { Add-Failure "$name found the previous run's cache missing (not persisted)." }
-        }
-        if ($row.codexRunningAfter -gt 0) { Add-Failure "$name reopened or left a desktop process." }
-        if ($row.seconds -gt 180) { Add-Failure "$name took more than three minutes." }
-        if ($row.maxOutputGap -gt 12) { Add-Failure "$name had no progress for $($row.maxOutputGap) seconds." }
-        if ($row.codexWasRunning -and ($null -eq $row.closeSeconds -or $null -eq $row.closeAfterOutputSeconds -or $row.closeAfterOutputSeconds -gt 6)) { Add-Failure "$name closed the running Codex slowly or not at all." }
-    }
     if ($Auth -eq 'apikey' -and -not $final.PSObject.Properties['error'] -and $final.textSample -notmatch '新聊天|New chat') { Add-Failure 'API-key validation ended outside the main screen.' }
     if ($final.PSObject.Properties['error'] -or $final.liveEnableI18n -ne $true) { Add-Failure 'After the repair Codex did not load enable_i18n=true.' }
     if (-not $final.PSObject.Properties['cjkCount'] -or $final.cjkCount -lt 5) { Add-Failure 'After the repair the Codex page text is not Chinese.' }

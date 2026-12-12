@@ -62,18 +62,28 @@ class IdleTest(unittest.TestCase):
 
     def test_only_growth_above_high_water_counts_before_sign_in(self):
         disk = self.storage/'guest.img'
-        disk.write_bytes(b'a' * 16384)
+        disk.write_bytes(b'a' * 1048576)
         self.observe(0, 'setup')
         disk.write_bytes(b'b' * 1024)
         self.assertEqual(self.observe(250, 'setup'), 350)
-        disk.write_bytes(b'c' * 16384)
+        disk.write_bytes(b'c' * 1048576)
         self.assertEqual(self.observe(300, 'setup'), 300)
-        disk.write_bytes(b'd' * 32768)
+        disk.write_bytes(b'd' * 2097152)
         self.assertEqual(self.observe(500, 'setup'), 600)
         (self.report/'environment.json').write_text('{}')
         self.observe(550, 'setup')
-        disk.write_bytes(b'e' * 65536)
+        disk.write_bytes(b'e' * 3145728)
         self.assertEqual(self.observe(600, 'setup'), 550)
+
+    def test_small_host_metadata_writes_do_not_disguise_a_stall(self):
+        metadata = self.storage/'setup.log'
+        self.observe(0, 'setup')
+        for now in range(60, 600, 60):
+            with metadata.open('ab') as f:
+                f.write(b'x' * 4096)
+            self.assertEqual(self.observe(now, 'setup'), 600-now)
+        with self.assertRaises(vm.NoProgress):
+            self.observe(600, 'setup')
 
     def test_failed_assertion_before_stall_is_not_retryable(self):
         (self.report/'failure.txt').write_text('launch failed')

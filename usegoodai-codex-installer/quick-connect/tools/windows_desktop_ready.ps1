@@ -63,10 +63,11 @@ public class DesktopReadyNative {
  }
  // Alt+Esc cycles between windows. Alt+Tab can cycle between two tabs of
  // Edge on Windows 10, leaving the entire helper obscured.
- public static void NextWindow() {
+ public static void NextWindow() { PressAltKey(0x1b); }
+ public static void PressAltKey(byte key) {
    byte alt = 0x12, scan = (byte)MapVirtualKey(alt,0);
    keybd_event(alt,scan,0,UIntPtr.Zero);
-   try { PressKey(0x1b); } finally { keybd_event(alt,scan,2,UIntPtr.Zero); }
+   try { PressKey(key); } finally { keybd_event(alt,scan,2,UIntPtr.Zero); }
  }
  public static void TypeDigits(string digits) {
    foreach (char digit in digits) PressKey((byte)digit);

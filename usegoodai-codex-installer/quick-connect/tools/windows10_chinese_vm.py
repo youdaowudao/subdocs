@@ -95,18 +95,18 @@ class Progress:
         milestones = []
         if not (report/'environment.json').is_file():
             # Before sign-in, only a new high-water mark on setup files
-            # counts. Cleaning the ISO or rewriting the same blocks cannot
-            # extend an idle guest's deadline.
+            # counts. Ignore small metadata writes, ISO cleanup and rewrites
+            # of already allocated space. Linux st_blocks uses 512-byte units.
             for path in storage.iterdir():
                 try:
                     if not path.is_file():
                         continue
-                    blocks = path.stat().st_blocks
+                    allocated_mib = path.stat().st_blocks // 2048
                 except FileNotFoundError:
                     continue
-                if blocks > self.high_water.get(path.name, 0):
-                    self.high_water[path.name] = blocks
-                    milestones.append(f'Windows setup: {sum(self.high_water.values())} allocated blocks')
+                if allocated_mib > self.high_water.get(path.name, 0):
+                    self.high_water[path.name] = allocated_mib
+                    milestones.append(f'Windows setup: {sum(self.high_water.values())} MiB allocated')
         else:
             milestones.append('Interactive Windows session')
         if (report/'desktop-readiness').is_dir():

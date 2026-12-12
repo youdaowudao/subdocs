@@ -39,8 +39,12 @@ if($composer){
  Click-AppControl $composer "composer"
 }else{
  Capture 'composer-screen';$screen=Read-PrivacyScreen (Join-Path $Evidence 'composer-screen.png');$screen.text|Set-Content -Encoding UTF8 (Join-Path $Evidence 'composer-screen.txt')
- if($screen.text -notmatch 'Ask anything'){throw 'Actual conversation input not visible (may be login or welcome screen)'}
- $ask=@($screen.words|Where-Object {$_.Text -eq 'Ask' -and $_.BoundingRect.Y -gt ($r.Top+($r.Bottom-$r.Top)*0.5)})
+ # Windows 10 OCR can see only the trailing “@ to mention, / for actions”
+ # part of the same placeholder. Never click a guessed screen coordinate.
+ if($screen.text -match 'Ask\s*anything'){$anchor='^Ask$'}
+ elseif($screen.text -match 'mention\s*,?\s*/\s*for\s*actions'){$anchor='^mention,?$'}
+ else{throw 'Actual conversation input not visible (may be login or welcome screen)'}
+ $ask=@($screen.words|Where-Object {$_.Text -match $anchor -and $_.BoundingRect.Y -gt ($r.Top+($r.Bottom-$r.Top)*0.5)})
  if($ask.Count -ne 1){throw 'Visible composer location ambiguous'}
  $b=$ask[0].BoundingRect
  $cx=[int]($b.X+$b.Width/2); $cy=[int]($b.Y+$b.Height/2)
@@ -66,7 +70,7 @@ if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){
  if((Read-PrivacyScreen (Join-Path $Evidence 'prompt-recovered.png')).text -notlike ('*'+$env:AGY_TEST_PROMPT+'*')){ throw 'Cannot confirm pending prompt after restoring App foreground' }
 }
 if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'App lost foreground before submit'}
-[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+[DesktopReadyNative]::PressKey(13)
 $replySeen=$false
 for($i=0;$i -lt 35;$i++){
  Start-Sleep -Seconds 1
@@ -95,7 +99,8 @@ for($i=0;$i -lt 4;$i++){
 }
 if($s.foreground.pid -ne $window.Id -or $s.center.pid -ne $window.Id -or -not $replySeen){throw 'Response marker not proven in actual foreground App window'}
 @{foreground=$true;prompt=$env:AGY_TEST_PROMPT;reply=$env:AGY_TEST_REPLY;actualVisibleReply=$true;accessibleFocus=$focusProven}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'app-proof.json')
-[System.Windows.Forms.SendKeys]::SendWait('%{F4}')
+if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'App lost foreground before close'}
+[DesktopReadyNative]::PressAltKey(0x73)
 $until=(Get-Date).AddSeconds(30)
 while((Get-Date) -lt $until){$window.Refresh();if($window.HasExited -or $window.MainWindowHandle -eq 0){break};Start-Sleep -Seconds 1}
 $window.Refresh();if(-not $window.HasExited -and $window.MainWindowHandle -ne 0){throw 'App did not close through its ordinary window command'}

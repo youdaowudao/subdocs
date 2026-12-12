@@ -60,6 +60,24 @@ function Find-Text($Process, [string]$Name) {
 }
 
 . "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $work -Library
+function Assert-UpdateText($Process, [string]$Text) {
+  $element = Find-Text $Process $Text
+  $h = $Process.MainWindowHandle
+  $r = $element.Current.BoundingRectangle
+  if (!$element -or $element.Current.IsOffscreen -or $r.Width -le 0 -or $r.Height -le 0 -or
+      (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h) {throw "更新提示不可见 $Text"}
+  # The status can be covered while the middle of the window is clear.
+  for ($x = $r.Left + 2; $x -lt $r.Right; $x += 8) {
+    $point = [DesktopReadyNative+Point]::new([int]$x, [int]($r.Top + $r.Height / 2))
+    if ((Owner-Root ([DesktopReadyNative]::WindowFromPoint($point))) -ne $h) {throw "更新提示被挡住 $Text"}
+  }
+}
+function Capture-Update($Process, [string]$Name, [string]$Text, [scriptblock]$Activate=$null) {
+  Assert-VisibleTarget $Process.MainWindowHandle $Name $Activate
+  Assert-UpdateText $Process $Text
+  Capture $Name
+  Assert-UpdateText $Process $Text
+}
 function Click-Text($Process, [string]$Name) {
   $button = Find-Text $Process $Name
   if (-not $button) { throw "未找到按钮：$Name" }
@@ -121,19 +139,19 @@ ThreadingHTTPServer(("127.0.0.1", 19473), Handler).serve_forever()
     $check = Find-Text $oldWindow '检查更新'
     $check -and $check.Current.IsEnabled
   } '自动检查完成'
-  Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-startup'; Capture 'update-startup'
+  Capture-Update $oldWindow 'update-startup' '检查更新'
   Click-Text $oldWindow '检查更新'
   Wait-For { Find-Text $oldWindow '检查中…' } '显示手动检查进行中'
   $check = Find-Text $oldWindow '检查更新'
   if ($check.Current.IsEnabled) { throw '检查进行中仍可重复点击' }
-  Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-checking'; Capture 'update-checking'
+  Capture-Update $oldWindow 'update-checking' '检查中…'
   Wait-For { Find-Text $oldWindow '已经是最新版 1.1.22。' } '手动检查识别当前为最新版'
-  Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-latest'; Capture 'update-latest'
+  Capture-Update $oldWindow 'update-latest' '已经是最新版 1.1.22。'
 
   [IO.File]::WriteAllText($servedManifest, '{}', $utf8)
   Click-Text $oldWindow '检查更新'
   Wait-For { Find-Text $oldWindow '检查更新失败：助手版本信息无效' } '手动检查显示清单错误'
-  Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-check-failure'; Capture 'update-check-failure'
+  Capture-Update $oldWindow 'update-check-failure' '检查更新失败：助手版本信息无效'
 
   Copy-Item -LiteralPath $manifestPath -Destination $servedManifest -Force
   Click-Text $oldWindow '检查更新'
@@ -143,13 +161,13 @@ ThreadingHTTPServer(("127.0.0.1", 19473), Handler).serve_forever()
   if (-not $tab -or $button.Current.BoundingRectangle.Bottom -gt $tab.Current.BoundingRectangle.Top) {
     throw '新版提示未显示在页签上方的标题行'
   }
-  Assert-VisibleTarget $oldWindow.MainWindowHandle 'update-before'; Capture 'update-before'
+  Capture-Update $oldWindow 'update-before' '更新并重启'
   Click-Text (Window-Process $launcher) '更新并重启'
   Wait-For { Find-Text (Window-Process $launcher) '重试更新' } '校验失败后旧窗口仍可用'
   if ((Test-Path -LiteralPath $newExe) -or (Test-Path -LiteralPath $active)) { throw '损坏的更新已被缓存或激活' }
 
   Copy-Item -LiteralPath $program -Destination $download -Force
-  Assert-VisibleTarget (Window-Process $launcher).MainWindowHandle 'update-retry';Capture 'update-retry'
+  Capture-Update (Window-Process $launcher) 'update-retry' '重试更新'
   Click-Text (Window-Process $launcher) '重试更新'
   Wait-For { (Test-Path -LiteralPath $active) -and (Window-Process $newExe) } '新版助手完成重启'
   if ((Get-FileHash -LiteralPath $newExe).Hash -ine $manifest.sha256) { throw '更新后的 EXE 哈希不符' }
@@ -158,8 +176,7 @@ ThreadingHTTPServer(("127.0.0.1", 19473), Handler).serve_forever()
   Wait-For { Find-Text (Window-Process $newExe) '一键接入' } '新版助手接入入口可见'
   $newHandle = (Window-Process $newExe).MainWindowHandle
   $activate = { Select-HelperTaskbar $newHandle 'update' }
-  Assert-VisibleTarget $newHandle 'update-complete' $activate
-  Capture 'update-complete'
+  Capture-Update (Window-Process $newExe) 'update-complete' '一键接入' $activate
   (Window-Process $newExe).CloseMainWindow() | Out-Null
   Wait-For { -not (Window-Process $newExe) } '关闭新版窗口'
   Start-Process -FilePath $launcher
