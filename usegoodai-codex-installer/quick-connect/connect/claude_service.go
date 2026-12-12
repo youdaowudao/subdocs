@@ -62,10 +62,10 @@ func (s *Service) claudeStatus(d ClaudeDesktop) ClaudeStatus {
 // ConnectClaude configures the two installed clients independently. A
 // missing model list enables Claude's own discovery on the next launch.
 func (s *Service) ConnectClaude(ctx context.Context, raw, name string) Result {
-	return s.connectClaude(ctx, raw, name, false, nil)
+	return s.connectClaude(ctx, raw, name, false, false)
 }
 
-func (s *Service) connectClaude(ctx context.Context, raw, name string, retry bool, checked *KeyCheck) Result {
+func (s *Service) connectClaude(ctx context.Context, raw, name string, retry, automatic bool) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	desktop := s.Claude.resolve()
@@ -89,27 +89,40 @@ func (s *Service) connectClaude(ctx context.Context, raw, name string, retry boo
 	// Give model discovery and the optional usage hint one shared budget.
 	infoCtx, stopInfo := context.WithTimeout(ctx, infoTimeout)
 	defer stopInfo()
+	var already bool
+	if retry && hasDesktop && desktop.installation.err == nil {
+		current, old := readClaudeStatus(desktop)
+		already = current.State == ClaudeUseGoodAI && old == key
+	}
+	var models []string
+	var checked KeyCheck
+	if hasDesktop && desktop.installation.err == nil && !already {
+		ids, _, status, code := listModels(infoCtx, s.Client, s.BaseURL, key)
+		models = ClaudeDesktopModels(ids)
+		if code != "" {
+			checked = KeyCheck{State: KeyRejected, StatusCode: status, Code: code}
+			if code == "INSUFFICIENT_BALANCE" {
+				checked.State = KeyNoBalance
+			}
+			s.noteKeyStatus(key, checked)
+		} else if len(models) == 0 {
+			warning = MessageClaudeNoModel
+		}
+	}
+	// Only reuse a locally discovered credential if neither endpoint
+	// explicitly disqualified it. An explicit paste or website link wins.
+	if automatic {
+		if checked.Code == "" {
+			checked = s.keyInfo(infoCtx, key)
+		}
+		if s.reusable(key) == "" {
+			return Result{Tone: ToneWarning, Message: checked.notice(), Action: ActionOpenSite}
+		}
+	}
 	if desktop.installation.err != nil {
 		failed = append(failed, "Claude 桌面版检测失败："+reason(desktop.installation.err)+"。")
 	} else if hasDesktop {
-		var already bool
-		if retry {
-			current, old := readClaudeStatus(desktop)
-			already = current.State == ClaudeUseGoodAI && old == key
-		}
 		if !already {
-			ids, _, status, code := listModels(infoCtx, s.Client, s.BaseURL, key)
-			models := ClaudeDesktopModels(ids)
-			if code != "" {
-				checked = &KeyCheck{State: KeyRejected, StatusCode: status, Code: code}
-				if code == "INSUFFICIENT_BALANCE" {
-					checked.State = KeyNoBalance
-				}
-				s.noteKeyStatus(key, *checked)
-				warning = checked.notice()
-			} else if len(models) == 0 {
-				warning = MessageClaudeNoModel
-			}
 			stopped := ClaudeStopResult{}
 			if s.StopClaude != nil {
 				stopped = s.StopClaude()
@@ -149,16 +162,15 @@ func (s *Service) connectClaude(ctx context.Context, raw, name string, retry boo
 		if len(done) > 0 {
 			tone = ToneWarning
 		}
-		if checked != nil && checked.Code != "" {
+		if checked.Code != "" {
 			done = append(done, checked.notice())
 		}
 		result := response(tone, strings.Join(append(failed, done...), ""))
 		result.desktopDone = desktopDone
 		return result
 	}
-	if checked == nil {
-		lookup := s.keyInfo(infoCtx, key)
-		checked = &lookup
+	if !automatic && checked.Code == "" {
+		checked = s.keyInfo(infoCtx, key)
 	}
 	if msg := checked.notice(); msg != "" {
 		warning = msg

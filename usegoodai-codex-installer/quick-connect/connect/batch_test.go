@@ -482,6 +482,71 @@ func TestClaudeMergeRejectsOnlyKnownInvalidLocalCredential(t *testing.T) {
 	}
 }
 
+func TestClaudeLocalRefusalBeforeMerge(t *testing.T) {
+	const other = fixtureKey + "-other"
+	for _, tc := range []struct {
+		name, desktop, cli, code, want string
+		explicit                       bool
+	}{
+		{"keep working CLI", fixtureKey, other, "API_KEY_DISABLED", other, false},
+		{"only CLI disabled", "", fixtureKey, "API_KEY_DISABLED", "", false},
+		{"both expired", fixtureKey, other, "API_KEY_EXPIRED", "", false},
+		{"limited", fixtureKey, other, "ACCESS_DENIED", fixtureKey, false},
+		{"explicit", fixtureKey, other, "API_KEY_DISABLED", fixtureKey, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, s, _, _ := fixtureBatch(t)
+			s.Claude = claudeFixture(t)
+			writeFile(t, filepath.Join(s.ClaudeCLI.Home, ".local/bin/claude.exe"), "test")
+			if tc.desktop != "" {
+				if err := WriteClaudeDesktop(s.Claude, tc.desktop, nil, fixedTime); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := WriteClaudeCode(s.ClaudeCLI, tc.cli, fixedTime); err != nil {
+				t.Fatal(err)
+			}
+			var stops int
+			s.StopClaude = func() ClaudeStopResult { stops++; return ClaudeStopResult{} }
+			var usage atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/usage" {
+					usage.Add(1)
+					w.WriteHeader(503)
+					return
+				}
+				if r.Header.Get("Authorization") == "Bearer "+fixtureKey || tc.code == "API_KEY_EXPIRED" {
+					w.WriteHeader(403)
+					_, _ = w.Write([]byte(`{"code":"` + tc.code + `"}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"data":[{"id":"claude-opus-4-6"}]}`))
+			}))
+			defer server.Close()
+			s.BaseURL = server.URL
+			if !b.Choices().Rows[2].Selected {
+				t.Fatal("not selected")
+			}
+			var pasted map[string]string
+			if tc.explicit {
+				pasted = map[string]string{"claude": fixtureKey}
+			}
+			row := b.Run([]string{"claude"}, pasted).Rows[2]
+			_, actual := readClaudeStatus(s.Claude)
+			if tc.want == "" {
+				if stops != 0 || row.Imported || !row.Waiting || !row.Selected || actual != tc.desktop || !s.ClaudeCLI.ConnectedWith(tc.cli) {
+					t.Fatal("known rejected local credential was applied", row, stops)
+				}
+			} else if !row.Imported || row.Waiting || stops != 1 || actual != tc.want || !s.ClaudeCLI.ConnectedWith(tc.want) {
+				t.Fatal("wrong local credential or more than one stop", row, stops)
+			}
+			if tc.want != other && usage.Load() != 0 {
+				t.Fatal("unnecessary usage request after model refusal")
+			}
+		})
+	}
+}
+
 func TestQuickRepairConflictingCodexConfig(t *testing.T) {
 	for _, setup := range []string{
 		"profile = \"custom\"\n",

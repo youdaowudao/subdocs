@@ -35,7 +35,7 @@ type Credential struct {
 	Name        string `json:"name,omitempty"`
 	Notice      string `json:"notice,omitempty"`
 	Error       string `json:"error,omitempty"`
-	checked     *KeyCheck
+	automatic   bool
 	desktopDone bool
 }
 
@@ -230,7 +230,12 @@ func (b *QuickConnect) apply(row *QuickRow, value Credential) {
 	case LinkAppImage:
 		r = s.InstallImage(ctx, value.Key, value.Name)
 	case LinkAppClaude:
-		r = s.connectClaude(ctx, value.Key, value.Name, value.desktopDone, value.checked)
+		r = s.connectClaude(ctx, value.Key, value.Name, value.desktopDone, value.automatic)
+		if r.Action == ActionOpenSite {
+			row.Waiting = true
+			row.Message = r.Message
+			return
+		}
 		value.desktopDone = r.desktopDone
 	case LinkAppAntigravity:
 		ag := s.ConnectGateway(ctx, b.opts.Gateway, value.Key, value.Name)
@@ -261,7 +266,6 @@ func (b *QuickConnect) apply(row *QuickRow, value Credential) {
 	} else {
 		row.Selected = true
 		if app != ToolModels {
-			value.checked = nil
 			b.retry[app] = value
 		}
 	}
@@ -345,26 +349,15 @@ func (b *QuickConnect) run(selected []string, pasted map[string]string, name str
 				r.Waiting = true
 				continue
 			}
-			credential = Credential{App: r.App, Key: keys[r.App]}
-			if alternate := keys["claude-cli"]; r.App == LinkAppClaude && alternate != "" {
-				// Move the ordinary usage hint before the write in the one
-				// case that could replace a working second credential.
-				svc := b.opts.Service
-				ctx, cancel := context.WithTimeout(b.opts.Context(), infoTimeout)
-				checked := svc.keyInfo(ctx, credential.Key)
-				if svc.reusable(credential.Key) == "" {
-					credential.Key = alternate
-					checked = svc.keyInfo(ctx, alternate)
-				}
-				cancel()
-				if svc.reusable(credential.Key) == "" {
-					r.Waiting = true
-					continue
-				}
-				credential.checked = &checked
-			}
+			credential = Credential{App: r.App, Key: keys[r.App], automatic: true}
 		}
 		b.apply(r, credential)
+		if r.App == LinkAppClaude && r.Waiting && credential.automatic {
+			// Try the other installed client only when no write has taken place.
+			if alternate := keys["claude-cli"]; alternate != "" && alternate != credential.Key {
+				b.apply(r, Credential{App: r.App, Key: alternate, automatic: true})
+			}
+		}
 	}
 	b.finishModels()
 	return b.view()
