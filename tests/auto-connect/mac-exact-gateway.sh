@@ -1,6 +1,8 @@
 #!/bin/bash
 # Run against the frozen signed ZIP in a clean, disposable graphical session.
 # No real API request is made, even for a negative case.
+# The old script generates disposable inputs only. Every visible click,
+# migration and restore here must run against the signed candidate.
 set -euo pipefail
 test "$GITHUB_ACTIONS" = true && test "$(uname -m)" = arm64 || exit 2
 app="$(cd "$1" && pwd -P)"
@@ -32,6 +34,46 @@ assert not data.get('models',{}).get('list')
 assert key not in meta.read_text()
 PY
 }
+observe() {
+  local stage="$1" pattern="$2"
+  shift 2
+  for _ in $(seq 1 18);do
+    if "$RUNNER_TEMP/check-window" "$app" "$evidence/$stage.png" "$pattern" "$@" > "$evidence/$stage.txt" 2>&1;then return 0;fi
+    sleep 1
+  done
+  cat "$evidence/$stage.txt"
+  return 1
+}
+old="$RUNNER_TEMP/previous-configuration"
+profile='Library/Application Support/UseGoodAI/Antigravity'
+fish='.config/fish/conf.d/usegoodai-antigravity-cli.fish'
+test ! -e "$HOME/.codex"
+test ! -e "$HOME/$fish" && test ! -e "$HOME/$profile/connection.json" && test ! -e "$HOME/$profile/cli.env" || exit 1
+mkdir -p "$HOME/$profile" "$(dirname "$HOME/$fish")"
+for style in bash zsh fish app both;do
+  wanted="$style"
+  case "$style" in
+    bash|zsh) cp "$old/$style/$profile/cli.env" "$HOME/$profile/cli.env" ;;
+    fish) cp "$old/$style/$fish" "$HOME/$fish" ;;
+    app) cp "$old/app/$profile/connection.json" "$HOME/$profile/connection.json" ;;
+    both)
+      cp "$old/bash/$profile/cli.env" "$HOME/$profile/cli.env"
+      cp "$old/app/$profile/connection.json" "$HOME/$profile/connection.json"
+      wanted=app ;;
+  esac
+  open "$app"
+  observe "$style-before" '一键接入.*Antigravity.*国产模型.*接入' click 180 -45
+  observe "$style-visible" '导入成功.*Antigravity.*网络异常'
+  verify "sk-synthetic-legacy-$wanted"
+  test ! -e "$HOME/$fish" && test ! -e "$HOME/$profile/connection.json" && test ! -e "$HOME/$profile/cli.env" || exit 1
+  if pgrep -x Antigravity || pgrep -x Terminal || pgrep -x Safari; then echo 'Unexpected app opened';exit 1;fi
+  observe "$style-close" '导入成功.*Antigravity.*网络异常' click 13 14
+  for _ in $(seq 1 10);do pgrep -f "^$runner" >/dev/null || break; sleep 1;done
+  if pgrep -f "^$runner";then echo 'Assistant did not close';exit 1;fi
+  "$runner" --antigravity restore
+  test ! -e "$config" && test ! -e "$meta" || exit 1
+  echo "PASS offline migration from 1.0.4 $style and restore"
+done
 if printf 'short\n' | "$runner" --antigravity connect;then echo 'short input accepted'; exit 1;fi
 test ! -e "$config" && test ! -e "$meta" || exit 1
 printf 'synthetic_gateway_offline\n' | "$runner" --antigravity connect > "$evidence/command.txt"

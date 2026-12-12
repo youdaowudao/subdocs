@@ -108,8 +108,8 @@ def mac_observe(stage):
         # Vision on macOS 15 reads the small lower hint's 缺 and 生 as
         # 錶 and 牛. Check the full row name, waiting state and retry text too.
         'legacy':'Codex.*生图工具.*等待中.*等待中.*还.{1,2}Codex.*[生牛]图工具.*创建密钥.*重试',
-        'partial':'未完成.*生图工具.*等待中.*还.{1,2}[生牛]图工具.*创建密钥.*重试',
-        'duplicate':'未完成.*生图工具.*等待中.*还.{1,2}[生牛]图工具.*创建密钥.*重试',
+        'partial':'(?=.*已导入2项.1项未完成)(?=.*生图工具)(?=.*等待中)(?=.*还.{1,2}[生牛]图工具.*创建密钥)(?=.*重试)',
+        'duplicate':'(?=.*已导入2项.1项未完成)(?=.*生图工具)(?=.*等待中)(?=.*还.{1,2}[生牛]图工具.*创建密钥)(?=.*重试)',
         'finish':'导入成功.*余额不足.*IP',
     }
     extra = ['click','180','-45'] if stage == 'start' else []
@@ -258,10 +258,13 @@ def scenario():
         assert not (codex/'auth.json').exists() and not (image/'api-key').exists()
         legacy_link('codex')
         observe('partial')
+        assert json.loads((codex/'auth.json').read_text())['OPENAI_API_KEY']==keys['codex']
         assert not (image/'api-key').exists()
+        first_import=(codex/'config.toml').stat().st_mtime_ns
         legacy_link('codex')
         time.sleep(3)
         observe('duplicate')
+        assert not (image/'api-key').exists() and (codex/'config.toml').stat().st_mtime_ns==first_import
         legacy_link('image')
     else:
         wait_for(lambda:any(e['path']=='/fixture.mjs' for e in events),'No batch browser session')

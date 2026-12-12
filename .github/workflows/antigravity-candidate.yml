@@ -17,6 +17,7 @@ on:
       - '.github/workflows/antigravity-candidate.yml'
       - 'tests/antigravity-mac-native-product_test.go'
       - 'tests/auto-connect/mac-exact-gateway.sh'
+      - 'tests/auto-connect/legacy-writer.sh'
       - 'tests/auto-connect/mac-security.swift'
       - 'tests/mac-app-open.py'
       - 'docs/public/download/usegoodai-quick-connect-mac-arm64.zip'
@@ -301,6 +302,14 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: 只取 1.0.4 的原始写入脚本生成旧版测试输入
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: cefd8093223533d65f01ce5d62743758edddf73e
+          path: previous-input
+          sparse-checkout: usegoodai-codex-installer/install/antigravity.sh
+          sparse-checkout-cone-mode: false
       - name: 安装官方 App，核对冻结签名助手的命令行及网页接入、离线写入、前台结果与恢复
         shell: bash
         run: |
@@ -318,6 +327,9 @@ jobs:
           codesign --verify --deep --strict "$app"
           cmp "$app/Contents/Resources/antigravity.sh" usegoodai-codex-installer/install/antigravity.sh
           shasum -a 256 docs/public/download/usegoodai-quick-connect-mac-arm64.zip > "$RUNNER_TEMP/exact-entry-evidence/delivery.sha256"
+          old=previous-input/usegoodai-codex-installer/install/antigravity.sh
+          echo "d10baf28a4c08898d9d4105bbee4de0e9625f89f1e8721234b053934fe8933bb  $old" | shasum -a 256 -c -
+          /bin/bash tests/auto-connect/legacy-writer.sh "$old" "$RUNNER_TEMP/previous-configuration"
           bash tests/auto-connect/mac-exact-gateway.sh "$app"
       - uses: actions/upload-artifact@v5
         if: always()
