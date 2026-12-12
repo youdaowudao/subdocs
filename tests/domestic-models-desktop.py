@@ -199,10 +199,17 @@ def main():
     record('import_verified', backend=run([str(backend), '--version']).strip(), managed=managed)
     model = Model()
     filename = marker + '.txt'
-    cmd = (f'cmd.exe /d /c "echo {marker}>{filename} & cd"' if win else
+    cmd = (f'cmd.exe /d /c "echo {marker}>{filename} && cd"' if win else
            f'echo {marker} > {filename} && pwd')
     model.reset(cmd, 'code')
     server = support['serve'](model)
+    if win:
+        # The import preservation fixture uses approval_policy=never. For
+        # the separate file task grant writes only to its sandbox workspace.
+        assert config['approval_policy'] == 'never'
+        original = original.replace('approval_policy = "never"', 'approval_policy = "on-request"')
+        original = 'sandbox_mode = "workspace-write"\nwindows.sandbox = "unelevated"\n' + original
+        state['task_sandbox'] = 'workspace-write, unelevated, on-request'
     cfg.write_text('model_provider="fixture"\ncheck_for_update_on_startup=false\n' + original +
                    '\n[model_providers.fixture]\nname="Fixture"\nwire_api="responses"\nrequires_openai_auth=false\n'
                    f'base_url="http://127.0.0.1:{server.server_port}/v1"\n', encoding='utf-8')
