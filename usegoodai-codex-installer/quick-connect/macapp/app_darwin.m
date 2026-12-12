@@ -1,47 +1,17 @@
-// Cocoa side of the Mac launcher: receives the launch, reopen and
-// usegoodai:// events and passes them to Go.
-#import <Cocoa/Cocoa.h>
-#include "_cgo_export.h"
+#import <AppKit/AppKit.h>
 
-@interface UGDelegate : NSObject <NSApplicationDelegate>
-@end
-
-@implementation UGDelegate
-// Registered here, before launch finishes, so the event that launched the
-// app (oapp for a double click, GURL for a link) already reaches us.
-- (void)applicationWillFinishLaunching:(NSNotification *)notification {
-    NSAppleEventManager *manager = [NSAppleEventManager sharedAppleEventManager];
-    [manager setEventHandler:self andSelector:@selector(handleURL:withReply:)
-               forEventClass:kInternetEventClass andEventID:kAEGetURL];
-    [manager setEventHandler:self andSelector:@selector(handleOpen:withReply:)
-               forEventClass:kCoreEventClass andEventID:kAEOpenApplication];
-    [manager setEventHandler:self andSelector:@selector(handleOpen:withReply:)
-               forEventClass:kCoreEventClass andEventID:kAEReopenApplication];
-}
-
-- (void)handleURL:(NSAppleEventDescriptor *)event withReply:(NSAppleEventDescriptor *)reply {
-    NSString *text = [[event paramDescriptorForKeyword:keyDirectObject] stringValue];
-    goOpenURL((char *)[(text ?: @"") UTF8String]);
-}
-
-- (void)handleOpen:(NSAppleEventDescriptor *)event withReply:(NSAppleEventDescriptor *)reply {
-    goOpenApplication();
-}
-@end
-
-static UGDelegate *delegate;
-
-void runApplication(void) {
+// Only GUI apps in this user's workspace. Do not terminate a terminal or an
+// active command merely because it uses the same executable name as the app.
+int clientState(const char *name, int stop) {
     @autoreleasepool {
-        NSApplication *application = [NSApplication sharedApplication];
-        delegate = [[UGDelegate alloc] init];
-        [application setDelegate:delegate];
-        [application run];
+        NSString *app = [[NSString stringWithUTF8String:name] stringByAppendingString:@".app"];
+        int running = 0;
+        for (NSRunningApplication *item in NSWorkspace.sharedWorkspace.runningApplications) {
+            if (item.bundleURL && [item.bundleURL.lastPathComponent caseInsensitiveCompare:app] == NSOrderedSame && !item.terminated) {
+                running = 1;
+                if (stop) [item terminate];
+            }
+        }
+        return running;
     }
-}
-
-void stopApplication(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [NSApp terminate:nil];
-    });
 }

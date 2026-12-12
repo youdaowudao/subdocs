@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UseGoodAI中转快速接入助手</title>
+<link rel="stylesheet" href="quick.css">
+<style>
+body {margin:0;font:14px/1.5 system-ui,sans-serif;color:#102135}
+#legacy {padding:20px;border:1px solid #e3e9ee;border-radius:16px;box-shadow:0 10px 52px #07182722}
+#legacy::backdrop {background:rgba(15,35,56,.32)}
+#legacy strong {display:block;margin:0 0 16px;font-size:16px}
+#legacy button {padding:7px 12px;font:inherit;color:#0f766e;background:#e8f6f5;border:0;border-radius:9px;cursor:pointer}
+#legacy button:first-of-type {margin-right:18px;color:#526678;background:#f3f5f8}
+</style>
+</head>
+<body>
+<dialog id="legacy" aria-labelledby="target-title">
+  <form method="dialog">
+    <strong id="target-title">将这把密钥导入哪个工具？</strong>
+    <button value="">取消</button>
+    <button value="codex">Codex</button>
+    <button value="image">生图工具</button>
+  </form>
+</dialog>
+<script src="quick.js"></script>
+<script src="mac.js"></script>
+</body>
+</html>

@@ -101,10 +101,9 @@ exit "$result"
 
 
 def mac_application(output: Path, identifier: str, version: str, files: dict[str, bytes],
-                    runner: str = TERMINAL_RUNNER, launcher: Path | None = None,
+                    runner: str | None = TERMINAL_RUNNER, launcher: Path | None = None,
                     extra_info: dict | None = None) -> Path:
-    """A terminal .app. launcher defaults to the generic one built here; the
-    quick-connect assistant passes its own, which handles import links."""
+    """A windowed .app when runner is None, otherwise a terminal wrapper."""
     contents = output / "Contents"
     resources = contents / "Resources"
     executables = contents / "MacOS"
@@ -113,7 +112,8 @@ def mac_application(output: Path, identifier: str, version: str, files: dict[str
     launcher_source, launcher = launcher, executables / "launcher"
     shutil.copyfile(launcher_source or build_launcher("darwin", "arm64"), launcher)
     launcher.chmod(0o755)
-    for name, data in {"run.command": runner.encode(), **files}.items():
+    wrapper = {} if runner is None else {"run.command": runner.encode()}
+    for name, data in {**wrapper, **files}.items():
         destination = resources / name
         destination.write_bytes(data)
         destination.chmod(0o755)
@@ -128,8 +128,10 @@ def mac_application(output: Path, identifier: str, version: str, files: dict[str
         "CFBundleVersion": version,
         "CFBundleSupportedPlatforms": ["MacOSX"],
         "LSMinimumSystemVersion": "12.0",
-        "LSUIElement": True,
-        "NSAppleEventsUsageDescription": "打开终端，执行你双击的 UseGoodAI 配置或安装工具。",
+        **({} if runner is None else {
+            "LSUIElement": True,
+            "NSAppleEventsUsageDescription": "打开终端，执行你双击的 UseGoodAI 配置或安装工具。",
+        }),
         **(extra_info or {}),
     }, sort_keys=False))
     (contents / "PkgInfo").write_bytes(b"APPL????")

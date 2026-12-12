@@ -5,213 +5,124 @@ package main
 /*
 #cgo CFLAGS: -mmacosx-version-min=12.0
 #cgo LDFLAGS: -framework Cocoa -mmacosx-version-min=12.0
-void runApplication(void);
-void stopApplication(void);
+#include <stdlib.h>
+int clientState(const char *name, int stop);
 */
 import "C"
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"sync"
 	"time"
+	"unsafe"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/logger"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
 	"usegoodai-quick-connect/connect"
+	"usegoodai-quick-connect/frontend"
+	"usegoodai-quick-connect/imagetool"
 )
 
-const terminalScript = `on run argv
-    tell application "Terminal"
-        activate
-        do script (item 1 of argv)
-    end tell
-end run`
+func closeClient(name string) (found, left bool) {
+	app := C.CString(name)
+	defer C.free(unsafe.Pointer(app))
+	if C.clientState(app, 1) == 0 {
+		return false, false
+	}
+	until := time.Now().Add(4 * time.Second)
+	for time.Now().Before(until) {
+		if C.clientState(app, 0) == 0 {
+			return true, false
+		}
+		time.Sleep(120 * time.Millisecond)
+	}
+	return true, true
+}
 
-const alertScript = `on run argv
-    display alert "UseGoodAI中转快速接入助手" message (item 1 of argv) as critical
-end run`
+func stopClients() connect.StopResult {
+	codex, cLeft := closeClient("Codex")
+	chat, gLeft := closeClient("ChatGPT")
+	return connect.StopResult{Codex: codex, ChatGPT: chat, Left: cLeft || gLeft}
+}
 
-const chooseAppScript = `display dialog "选择要接入的软件" with title "UseGoodAI中转快速接入助手" buttons {"取消", "Codex", "Antigravity"} default button "Codex" cancel button "取消"
-return button returned of result`
-
-const chooseTargetScript = `display dialog "从旧版网站收到的密钥需要先选择用途。" with title "选择要导入密钥的工具" buttons {"取消", "Codex", "生图工具"} default button "取消" cancel button "取消"
-return button returned of result`
-
-// Cocoa needs the main thread.
-func init() { runtime.LockOSThread() }
-
-var (
-	assistant *Assistant
-	events    sync.WaitGroup
-	clock     sync.Mutex
-	lastEvent time.Time
-	lastLink  time.Time
-	handled   bool
-)
+func antigravityCommand(path string, args []string) int {
+	if len(args) == 1 && args[0] == "version" {
+		fmt.Println(connect.MacVersion)
+		return 0
+	}
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		args = append([]string{"connect"}, args...)
+	}
+	if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice == 0 && args[0] == "connect" {
+		args = append(args, "--from-assistant")
+	}
+	cmd := exec.Command("/bin/bash", append([]string{path}, args...)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			return exit.ExitCode()
+		}
+		return 1
+	}
+	return 0
+}
 
 func main() {
-	executable, err := os.Executable()
-	home, homeErr := os.UserHomeDir()
-	if err != nil || homeErr != nil {
-		showAlert(MessageOpenFailed + "找不到程序位置。")
+	exe, err := os.Executable()
+	if err != nil {
 		os.Exit(1)
 	}
-	nativeScript := filepath.Join(filepath.Dir(executable), "..", "Resources", "antigravity.sh")
+	resource := filepath.Join(filepath.Dir(exe), "..", "Resources")
+	native := filepath.Join(resource, "antigravity.sh")
 	if len(os.Args) > 1 && os.Args[1] == "--antigravity" {
-		args := os.Args[2:]
-		if len(args) == 1 && args[0] == "version" {
-			os.Stdout.WriteString(connect.MacVersion + "\n")
-			return
-		}
-		if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-			args = append([]string{"connect"}, args...)
-		}
-		// Preserve the redirected stdin command interface as well as hidden
-		// interactive input in the terminal menu.
-		if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice == 0 && args[0] == "connect" {
-			args = append(args, "--from-assistant")
-		}
-		cmd := exec.Command("/bin/bash", append([]string{nativeScript}, args...)...)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-		if err := cmd.Run(); err != nil {
-			if code, ok := err.(*exec.ExitError); ok {
-				os.Exit(code.ExitCode())
-			}
-			os.Stderr.WriteString(MessageOpenFailed + "\n")
-			os.Exit(1)
-		}
-		return
+		os.Exit(antigravityCommand(native, os.Args[2:]))
 	}
-	assistant = &Assistant{
-		Runner:       filepath.Join(filepath.Dir(executable), "..", "Resources", "run.command"),
-		StateDir:     filepath.Join(home, stateDirName),
-		OpenTerminal: openTerminal,
-		Alert:        showAlert,
-		ShowTerminal: func() { _ = exec.Command("/usr/bin/open", "-a", "Terminal").Run() },
-		OpenImageTool: func() error {
-			app := filepath.Join(filepath.Dir(executable), "..", "..", "..", "2.UseGoodAI生图工具.app")
-			return exec.Command("/usr/bin/open", app).Run()
-		},
-		ChooseTarget: chooseTarget,
-		ImportAntigravity: func(link connect.ImportLink) {
-			cmd := exec.Command("/bin/bash", nativeScript, "connect", "--from-assistant")
-			cmd.Stdin = strings.NewReader(link.Key + "\n")
-			output, err := cmd.CombinedOutput()
-			message := strings.TrimSpace(strings.ReplaceAll(string(output), link.Key, "[已隐藏]"))
-			if message == "" && err != nil {
-				message = MessageOpenFailed + "接入失败，配置未确认。"
-			}
-			showAlert(message)
-		},
-		HandoffTimeout: 5 * time.Minute,
-	}
-	clock.Lock()
-	lastEvent = time.Now()
-	clock.Unlock()
-	go quitWhenIdle()
-	C.runApplication()
-}
-
-func chooseTarget() string {
-	output, err := exec.Command("/usr/bin/osascript", "-e", chooseTargetScript).Output()
+	home, err := os.UserHomeDir()
 	if err != nil {
-		return ""
+		os.Exit(1)
 	}
-	switch string(output) {
-	case "Codex\n":
-		return "codex"
-	case "生图工具\n":
-		return "image"
-	default:
-		return ""
+	codexHome := filepath.Join(home, ".codex")
+	service := &connect.Service{CodexHome: codexHome, ImageHome: codexHome, ModelsHome: codexHome,
+		BaseURL: connect.BaseURL, Client: connect.NewHTTPClient(), Now: time.Now, StopClients: stopClients,
+		Models: catalog{path: filepath.Join(resource, "codex-models.sh")}, NamesFile: connect.NamesFile()}
+	if image := imagetool.Bundled(filepath.Join(home, "Library/Caches/UseGoodAI/QuickConnect/image-tool")); image != nil {
+		service.Image = image
 	}
-}
 
-// quitWhenIdle ends the launcher a moment after the last event once nothing
-// is in progress. A launcher started without any event quits after 10 s.
-func quitWhenIdle() {
-	for range time.Tick(250 * time.Millisecond) {
-		clock.Lock()
-		quiet := time.Since(lastEvent)
-		seen := handled
-		clock.Unlock()
-		if assistant.Idle() && ((seen && quiet > 2*time.Second) || quiet > 10*time.Second) {
-			C.stopApplication()
-			return
-		}
+	var ctx context.Context
+	show := func() {
+		runtime.WindowUnminimise(ctx)
+		runtime.WindowShow(ctx)
 	}
-}
-
-func noteEvent(link bool) time.Time {
-	clock.Lock()
-	defer clock.Unlock()
-	now := time.Now()
-	lastEvent, handled = now, true
-	if link {
-		lastLink = now
-	}
-	return now
-}
-
-//export goOpenURL
-func goOpenURL(url *C.char) {
-	raw := C.GoString(url)
-	noteEvent(true)
-	assistant.begin()
-	go func() {
-		defer assistant.end()
-		assistant.OpenLink(raw)
-	}()
-}
-
-// goOpenApplication is a double click, or a click on the running app. If a
-// link arrives right after, the link wins and no clipboard window opens.
-//
-//export goOpenApplication
-func goOpenApplication() {
-	at := noteEvent(false)
-	assistant.begin()
-	go func() {
-		defer assistant.end()
-		time.Sleep(500 * time.Millisecond)
-		clock.Lock()
-		linked := !lastLink.Before(at.Add(-time.Second))
-		clock.Unlock()
-		if !linked {
-			output, err := exec.Command("/usr/bin/osascript", "-e", chooseAppScript).Output()
-			if err != nil {
-				return
-			}
-			switch string(output) {
-			case "Codex\n":
-				assistant.Open()
-			case "Antigravity\n":
-				executable, err := os.Executable()
-				if err != nil {
-					showAlert(MessageOpenFailed)
-					return
-				}
-				if err = openTerminal(shellQuote(executable) + " --antigravity menu"); err != nil {
-					showAlert(MessageOpenFailed + err.Error())
-				}
-			}
-		}
-	}()
-}
-
-func openTerminal(command string) error {
-	output, err := exec.Command("/usr/bin/osascript", "-e", terminalScript, command).CombinedOutput()
+	app := &App{service: service, emit: func(raw string) { show(); runtime.EventsEmit(ctx, "import-link", raw) }}
+	picker := connect.NewQuickConnect(connect.QuickOptions{
+		Service: service, Mac: true, Context: func() context.Context { return ctx },
+		Gateway: gateway{home: home, path: native, service: service, closeApp: func() { closeClient("Antigravity") }},
+		Open:    func(url string) { runtime.BrowserOpenURL(ctx, url) },
+		Copy:    func(value string) bool { return runtime.ClipboardSetText(ctx, value) == nil },
+		Notify:  func(result connect.QuickView) { show(); runtime.EventsEmit(ctx, "quick-result", result) },
+	})
+	err = wails.Run(&options.App{
+		Title: connect.ProductName, Width: 382, Height: 480, MinWidth: 356, MinHeight: 416,
+		BackgroundColour: options.NewRGB(255, 255, 255),
+		OnStartup:        func(c context.Context) { ctx = c },
+		OnShutdown:       func(context.Context) { picker.Cancel() },
+		AssetServer:      &assetserver.Options{Assets: frontend.MacFiles{}},
+		Bind:             []interface{}{app, picker},
+		Mac:              &mac.Options{OnUrlOpen: app.receive, DisableZoom: true},
+		LogLevel:         logger.ERROR, LogLevelProduction: logger.ERROR,
+	})
 	if err != nil {
-		return &openError{string(output)}
+		fmt.Fprintln(os.Stderr, "无法打开接入助手。")
+		os.Exit(1)
 	}
-	return nil
-}
-
-type openError struct{ output string }
-
-func (e *openError) Error() string { return e.output }
-
-func showAlert(message string) {
-	_ = exec.Command("/usr/bin/osascript", "-e", alertScript, message).Start()
 }

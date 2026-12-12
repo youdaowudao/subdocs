@@ -1,15 +1,8 @@
 #!/usr/bin/env python3
-"""Build tools 1 and 3 of the numbered set, plus the two website downloads.
+"""Build both native assistants and their website downloads.
 
-Tool 1 is the quick-connect assistant: the Windows window from
-../quick-connect, and on Mac the terminal .app running install/codex.sh.
-Its Mac launcher (../quick-connect/macapp) receives usegoodai:// links and
-can only be compiled on a Mac:
-
-  python3 build.py --mac-only                 on a Mac (GitHub Actions): only
-                                              the Mac assistant and its zip
-  python3 build.py --mac-launcher PATH        elsewhere: everything, with the
-                                              launcher taken from that build
+On Apple silicon: python3 build.py --mac-only
+For cross-packaging: python3 build.py --mac-launcher PATH
 """
 
 import argparse
@@ -18,8 +11,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from packaging import (WORK_ROOT, mac_application, powershell_runner, windows_executable,
-                       write_checksums, zip_application)
+from packaging import WORK_ROOT, mac_application, write_checksums, zip_application
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_ROOT = PROJECT_ROOT / "dist" / "desktop"
@@ -29,18 +21,11 @@ DOWNLOAD = OUTPUT_ROOT / "download"
 
 ASSISTANT = "UseGoodAI中转快速接入助手"
 ASSISTANT_TOOL = "1." + ASSISTANT
-# Same identifier as the former "1.Codex接入配置", so the permission to
-# control Terminal carries over.
+# Preserve the existing usegoodai:// handler identity.
 ASSISTANT_IDENTIFIER = "com.usegoodai.codex-config"
-ASSISTANT_VERSION = "1.1.20"
-DOMESTIC_VERSION = (PROJECT_ROOT / "codex-domestic-models" / "VERSION").read_text().strip()
+ASSISTANT_VERSION = "1.2.0"
 WINDOWS_DOWNLOAD = "usegoodai-quick-connect-windows-x64.exe"
 MAC_DOWNLOAD = "usegoodai-quick-connect-mac-arm64.zip"
-
-TERMINAL_TOOLS = (
-    ("3.Codex国产模型导入", "codex-models", "com.usegoodai.codex-models"),
-)
-
 
 def load_quick_connect():
     spec = importlib.util.spec_from_file_location("quick_connect_build", PROJECT_ROOT / "quick-connect" / "build.py")
@@ -61,17 +46,15 @@ URL_TYPES = {"CFBundleURLTypes": [{
 }]}
 
 
-def assistant_mac(output: Path, launcher: Path, runner: str) -> Path:
-    return mac_application(output, ASSISTANT_IDENTIFIER, ASSISTANT_VERSION, {
-        "install.sh": (PROJECT_ROOT / "install" / "codex.sh").read_bytes(),
-        "antigravity.sh": (PROJECT_ROOT / "install" / "antigravity.sh").read_bytes(),
-    }, runner=runner, launcher=launcher, extra_info=URL_TYPES)
-
-
-def domestic_mac(output: Path, launcher: Path | None = None) -> Path:
-    return mac_application(output, "com.usegoodai.codex-models", DOMESTIC_VERSION, {
-        "install.sh": (PROJECT_ROOT / "install" / "codex-models.sh").read_bytes(),
-    }, launcher=launcher)
+def assistant_mac(output: Path, launcher: Path) -> Path:
+    files = {}
+    for name in ("codex-models.sh", "antigravity.sh"):
+        data = (PROJECT_ROOT / "install" / name).read_bytes()
+        if data != (PROJECT_ROOT.parent / "docs/public/install" / name).read_bytes():
+            raise SystemExit(f"Mac {name} 与站点副本不一致。")
+        files[name] = data
+    return mac_application(output, ASSISTANT_IDENTIFIER, ASSISTANT_VERSION,
+                           files, runner=None, launcher=launcher, extra_info=URL_TYPES)
 
 
 def check_mac_launcher(path: Path) -> Path:
@@ -105,13 +88,12 @@ def main() -> None:
     shutil.rmtree(OUTPUT_ROOT, ignore_errors=True)
     if mac_launcher is None:
         mac_launcher = check_mac_launcher(quick_connect.build_mac(OUTPUT_ROOT / ".mac-launcher" / "launcher"))
-    runner = quick_connect.MAC_RUNNER.read_text()
 
-    assistant_mac(MAC / f"{ASSISTANT_TOOL}.app", mac_launcher, runner)
+    assistant_mac(MAC / f"{ASSISTANT_TOOL}.app", mac_launcher)
     # Website download: fixed English name; the site's headers give the
     # Chinese file name. The Mac .app in the zip has no tool number.
     staging = OUTPUT_ROOT / ".download-staging"
-    zip_application(assistant_mac(staging / f"{ASSISTANT}.app", mac_launcher, runner), DOWNLOAD / MAC_DOWNLOAD)
+    zip_application(assistant_mac(staging / f"{ASSISTANT}.app", mac_launcher), DOWNLOAD / MAC_DOWNLOAD)
     shutil.rmtree(staging)
     shutil.rmtree(OUTPUT_ROOT / ".mac-launcher", ignore_errors=True)
     if options.mac_only:
@@ -123,18 +105,6 @@ def main() -> None:
     shutil.copyfile(WINDOWS / f"{ASSISTANT_TOOL}.exe", DOWNLOAD / WINDOWS_DOWNLOAD)
     windows_download = DOWNLOAD / WINDOWS_DOWNLOAD
     quick_connect.write_windows_release_manifest(windows_download, windows_download.with_suffix(".json"))
-
-    for title, script, identifier in TERMINAL_TOOLS:
-        powershell = (PROJECT_ROOT / "install" / f"{script}.ps1").read_bytes()
-        # Downloaded scripts must also parse correctly in Windows PowerShell 5.1.
-        if not powershell.startswith(b"\xef\xbb\xbf"):
-            powershell = b"\xef\xbb\xbf" + powershell
-        windows_executable(WINDOWS / f"{title}.exe", {
-            "start.ps1": powershell_runner("    & (Join-Path $PSScriptRoot 'install.ps1')"),
-            "install.ps1": powershell,
-        })
-        domestic_mac(MAC / f"{title}.app")
-
 
     write_checksums(OUTPUT_ROOT)
     print(OUTPUT_ROOT)

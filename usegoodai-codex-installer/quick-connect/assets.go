@@ -5,7 +5,7 @@ import (
 	"io/fs"
 )
 
-//go:embed all:frontend
+//go:embed frontend/index.html frontend/*.css frontend/app.js frontend/quick.js frontend/*.png
 var embeddedFrontend embed.FS
 
 // frontendFiles is the window's page: plain HTML, CSS and JavaScript with no

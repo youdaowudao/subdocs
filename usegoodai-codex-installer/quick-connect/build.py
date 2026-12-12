@@ -2,7 +2,7 @@
 """Build the quick-connect assistant's native programs.
 
 build_windows(): the Windows window (cross-compiled anywhere).
-build_mac(): the launcher of the Mac terminal .app (macapp/), which receives
+build_mac(): the Mac window (macapp/), which receives
 usegoodai:// links through Cocoa and so must be built on a Mac; the
 mac-quick-connect GitHub Actions workflow does that.
 ../desktop/build.py places both into the numbered tool set.
@@ -22,7 +22,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 WORK = ROOT / ".work"
 BUILD_TAGS = "desktop,production,wv2runtime.browser"
-MAC_RUNNER = ROOT / "macapp" / "run.command"
 MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024
 # The image tool release the window carries. Its source lives in
 # usegoodai-imagines-tool/; only the published program is copied in here.
@@ -142,9 +141,11 @@ def build_mac(output: Path) -> Path:
     """Write the arm64 launcher; needs macOS with the Xcode command line tools."""
     if sys.platform != "darwin":
         raise SystemExit("Mac 版启动器用到 Apple 的系统接口，只能在 Mac 上编译；请手动触发 GitHub Actions 的 mac-quick-connect 打包。")
+    bundle_image_tool("darwin-arm64")
     output.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([
-        go_command(), "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w", "-o", str(output), "./macapp",
+        go_command(), "build", "-trimpath", "-buildvcs=false", "-tags", "desktop,production",
+        "-ldflags", "-s -w", "-o", str(output), "./macapp",
     ], cwd=ROOT, env=environment(GOOS="darwin", GOARCH="arm64", CGO_ENABLED="1", MACOSX_DEPLOYMENT_TARGET="12.0"), check=True)
     output.chmod(0o755)
     return output

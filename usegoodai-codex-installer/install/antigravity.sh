@@ -3,7 +3,7 @@
 # Parse the complete downloaded script before executing any early-return action.
 main() {
 set -euo pipefail
-VERSION="1.0.7"
+VERSION="1.0.8"
 BASE_URL="https://api.usegoodai.com"
 system="$(uname -s)"
 case "$system" in
@@ -71,11 +71,18 @@ function run(argv) {
     var a=text.split("\n");return JSON.stringify({key:a[0],models:a[1].split(","),appPath:a[2]},null,2);
   }
   var p=JSON.parse(text);
+  if(argv[0]==="notice"){
+    var code=(p.error||{}).code||p.code;
+    var hints={INSUFFICIENT_BALANCE:"余额不足。",API_KEY_DISABLED:"密钥已停用。",
+      API_KEY_EXPIRED:"密钥已过期。",INVALID_API_KEY:"密钥无效。",ACCESS_DENIED:"当前 IP 受限。",
+      API_KEY_QUOTA_EXHAUSTED:"密钥额度已用完。",QUOTA_EXHAUSTED:"密钥额度已用完。"};
+    return Object.prototype.hasOwnProperty.call(hints,code)?hints[code]:"";
+  }
   if(argv[0]==="models"){
     if(p.nextPageToken||!Array.isArray(p.models))throw Error("模型列表不完整");
     return ids(p.models.filter(function(x){return !x.supportedGenerationMethods||!x.supportedGenerationMethods.length||x.supportedGenerationMethods.indexOf("generateContent")>=0||x.supportedGenerationMethods.indexOf("streamGenerateContent")>=0;}).map(function(x){return x.name;})).join(",");
   }
-  if(!/^sk-[A-Za-z0-9_-]+$/.test(p.key)||!Array.isArray(p.models))throw Error("配置无效");
+  if(!/^[A-Za-z0-9_-]{16,128}$/.test(p.key)||!Array.isArray(p.models))throw Error("配置无效");
   return p.key+"\n"+ids(p.models).join(",")+"\n"+(p.appPath||"");
 }' "$mode"
   else
@@ -260,7 +267,8 @@ linux_session_conflicts() {
 mac_clients() {
   local app cli ver bundle
   app_path=""
-  if [[ -f "$native_meta" ]];then app_path="$(mac_json app-path "$native_meta")" || return 1
+  if [[ "$system" = Darwin && "$action" = connect ]]; then :
+  elif [[ -f "$native_meta" ]];then app_path="$(mac_json app-path "$native_meta")" || return 1
   elif [[ -f "$profile" ]];then app_path="$(mac_json app-path "$profile")" || return 1;fi
   if app="$(find_app)"; then
     if [[ "$system" = Darwin ]];then
@@ -448,42 +456,55 @@ function run(argv) {
   function nativeModels(c){if(own(c,"models")&&!obj(c.models))fail();return c.models||{};}
   if(mode==="app-path"){var p=read(argv[1]);return typeof p.appPath==="string"?p.appPath:"";}
   if(mode==="legacy-file"){var p=read(argv[1]);if(own(p,"gateway"))fail();return "ok";}
-  if(mode==="legacy-profile"){var p=read(argv[1]);if(Object.keys(p).some(function(k){return ["key","models","appPath","name"].indexOf(k)<0;})||!/^sk-[A-Za-z0-9_-]+$/.test(p.key)||!Array.isArray(p.models)||!p.models.length||!p.models.every(validModel))fail();return "ok";}
+  if(mode==="legacy-profile"){var p=read(argv[1]);if(Object.keys(p).some(function(k){return ["key","models","appPath","name"].indexOf(k)<0;})||!/^[A-Za-z0-9_-]{16,128}$/.test(p.key)||!Array.isArray(p.models)||!p.models.length||!p.models.every(validModel))fail();return "ok";}
   if(mode==="hash-input"){
     var c=read(argv[1]),m=nativeModels(c);
     return JSON.stringify(sorted({gateway:field(c,"gateway"),defaultModelId:field(m,"defaultModelId"),list:field(m,"list")}));
   }
   if(mode==="extract"){var p=read(argv[1]);return p[argv[2]]===null?"":JSON.stringify(p[argv[2]],null,2);}
   if(mode==="stamp"){var p=read(argv[1]);p.fingerprint=argv[2];return JSON.stringify(p,null,2);}
-  var c=read(argv[1]),meta=read(argv[2]),fp=argv[3],existed=argv[4]==="1",hasMeta=argv[5]==="1",m=nativeModels(c);
-  // A foreign URL, header, CA or remote catalog must never be mixed with our key.
-  if(own(c,"caCertPath")||own(m,"listSource"))fail();
+  var c=read(argv[1]),meta={},fp=argv[3],existed=argv[4]==="1",hasMeta=argv[5]==="1",m=nativeModels(c);
+  // A previous helper record is needed for restore, never for a new import.
+  // Keep a previous provider as a whole so that its address and API key
+  // cannot be accidentally combined with ours during a restore.
+  var ours=obj(c.gateway)&&c.gateway.url===argv[6];
   if(hasMeta){
-    if(meta.version!==1||!/^([0-9a-f]{64})$/.test(meta.fingerprint)||meta.fingerprint!==fp||!obj(meta.previous)||typeof meta.createdConfig!=="boolean"||typeof meta.createdModels!=="boolean"||!obj(c.gateway)||c.gateway.enabled!==true||c.gateway.url!==argv[6]||c.gateway.wireProtocol!=="genai"||!/^sk-[A-Za-z0-9_-]+$/.test(c.gateway.apiKey))fail();
-    ["defaultModelId","list"].forEach(function(k){var f=meta.previous[k];if(!obj(f)||typeof f.present!=="boolean"||(f.present&&!own(f,"value")))fail();});
-  } else if(own(c,"gateway"))fail();
+    try{
+      meta=read(argv[2]);
+      if(meta.version!==1||!/^([0-9a-f]{64})$/.test(meta.fingerprint)||meta.fingerprint!==fp||!obj(meta.previous)||typeof meta.createdConfig!=="boolean"||typeof meta.createdModels!=="boolean"||!ours||c.gateway.enabled!==true||c.gateway.wireProtocol!=="genai"||!/^[A-Za-z0-9_-]{16,128}$/.test(c.gateway.apiKey))fail();
+      ["defaultModelId","list"].forEach(function(k){var f=meta.previous[k];if(!obj(f)||typeof f.present!=="boolean"||(f.present&&!own(f,"value")))fail();});
+    } catch(e) {
+      if(mode!=="connect")throw e;
+      hasMeta=false;meta={};
+    }
+  } else if(own(c,"gateway")&&mode!=="connect")fail();
+  if(mode!=="connect"&&(own(c,"caCertPath")||own(m,"listSource")))fail();
   if(mode==="status"){return hasMeta?"connected":"none";}
   if(mode==="restore"){
     if(!hasMeta)return JSON.stringify({config:c,meta:null,keepConfig:true});
-    delete c.gateway;
+    if(meta.previous.gateway && meta.previous.gateway.present)c.gateway=meta.previous.gateway.value;else delete c.gateway;
+    if(meta.previous.caCertPath && meta.previous.caCertPath.present)c.caCertPath=meta.previous.caCertPath.value;
+    if(meta.previous.listSource && meta.previous.listSource.present)m.listSource=meta.previous.listSource.value;
     ["defaultModelId","list"].forEach(function(k){var old=meta.previous[k];if(old.present)m[k]=old.value;else delete m[k];});
-    if(meta.createdModels&&Object.keys(m).length===0)delete c.models;
+    if(meta.createdModels&&Object.keys(m).length===0)delete c.models;else c.models=m;
     return JSON.stringify({config:meta.createdConfig&&Object.keys(c).length===0?null:c,meta:null,keepConfig:false});
   }
   if(mode!=="connect")fail();
   var input=ObjC.unwrap($.NSString.alloc.initWithDataEncoding($.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile,$.NSUTF8StringEncoding)).split("\n");
-  var key=input[0],ids=input[1].split(",");
-  if(!/^sk-[A-Za-z0-9_-]+$/.test(key)||!ids.length||!ids.every(validModel))fail();
+  var key=input[0],ids=input[1]?input[1].split(","):[];
+  if(!/^[A-Za-z0-9_-]{16,128}$/.test(key)||!ids.every(validModel))fail();
   if(!hasMeta){
-    // Only model options, never the original gateway or unrelated settings,
-    // enter the restore metadata. External gateway blocks are refused above.
-    if(own(m,"defaultModelId")&&(typeof m.defaultModelId!=="string"||!/^[-A-Za-z0-9._/]+$/.test(m.defaultModelId)))fail();
-    if(own(m,"list")&&(!Array.isArray(m.list)||m.list.some(function(v){return !obj(v)||Object.keys(v).some(function(k){return !/^(modelId|displayName|provider|maxTokens|maxOutputTokens|supportsImages|supportsPdf|supportsVideo|supportsThinking|thinkingBudget)$/.test(k)||["string","number","boolean"].indexOf(typeof v[k])<0;});})))fail();
-    meta={version:1,createdConfig:!existed,createdModels:!own(c,"models"),previous:{defaultModelId:field(m,"defaultModelId"),list:field(m,"list")}};
+    var prior=ours?{}:m;
+    meta={version:1,createdConfig:!existed,createdModels:!own(c,"models"),previous:{
+      gateway:field(ours?{}:c,"gateway"),caCertPath:field(c,"caCertPath"),listSource:field(m,"listSource"),
+      defaultModelId:field(prior,"defaultModelId"),list:field(prior,"list")}};
   }
   if(argv[7])meta.appPath=argv[7];
+  delete c.caCertPath; delete m.listSource;
   c.gateway={enabled:true,url:argv[6],apiKey:key,wireProtocol:"genai"};
-  m.defaultModelId=ids[0];m.list=ids.map(function(id){return {modelId:id};});c.models=m;
+  if(ids.length){m.defaultModelId=ids[0];m.list=ids.map(function(id){return {modelId:id};});}
+  else {delete m.defaultModelId;delete m.list;}
+  if(Object.keys(m).length)c.models=m;else delete c.models;
   return JSON.stringify({config:c,meta:meta,keepConfig:false});
 }' "$@" 2>/dev/null || { mac_fail '配置文件无法读取或存在冲突，未覆盖。';return 1; }
 }
@@ -523,7 +544,7 @@ mac_legacy_env() {
       esac
     fi
   done < "$path"
-  [[ "$u" = "$BASE_URL" && "$k" =~ ^sk-[A-Za-z0-9_-]+$ && "$w" = genai && "$m" =~ ^gemini-[a-z0-9.,-]+$ ]] || return 1
+  [[ "$u" = "$BASE_URL" && "$k" =~ ^[A-Za-z0-9_-]{16,128}$ && "$w" = genai && "$m" =~ ^gemini-[a-z0-9.,-]+$ ]] || return 1
   if [[ "${AGY_LLM_GATEWAY_URL:-}" = "$u" && "${AGY_LLM_GATEWAY_API_KEY:-}" = "$k" && "${AGY_LLM_GATEWAY_WIRE_PROTOCOL:-}" = "$w" && "${AGY_LLM_GATEWAY_MODELS:-}" = "$m" ]]; then mac_legacy_match=1; fi
   if [[ "$seenpath" = 1 ]]; then
     if [[ "$kind" = fish ]];then mac_keep_fish_path=1;else mac_keep_path=1;fi
@@ -545,7 +566,7 @@ mac_preflight() {
   for p in "$native_config" "$native_meta" "$profile"; do
     mac_safe_existing "$p" file || { mac_fail '配置文件所有者、链接或权限不安全，未改动。'; return 1; }
   done
-  if [[ -e "$native_meta" ]]; then
+  if [[ -e "$native_meta" && ! ( "$system" = Darwin && "$action" = connect ) ]]; then
     [[ "$(native_stat mode "$native_meta")" = 600 && -f "$native_config" && "$(native_stat mode "$native_config")" = 600 ]] || { mac_fail '受管配置缺失或权限不是 600，请先检查配置。'; return 1; }
   fi
   local admin
@@ -559,7 +580,7 @@ mac_preflight() {
   fi
   mac_legacy_files=(); mac_rc_files=(); mac_legacy_match=0;mac_keep_path=0;mac_keep_fish_path=0
   if [[ -f "$profile" ]]; then
-    mac_json legacy-profile "$profile" >/dev/null 2>&1 || { mac_fail '原助手接入记录无法识别，未改动。';return 1; }
+    [[ "$system" = Darwin && "$action" = connect ]] || mac_json legacy-profile "$profile" >/dev/null 2>&1 || { mac_fail '原助手接入记录无法识别，未改动。';return 1; }
     mac_legacy_files+=("$profile")
   fi
   mac_legacy_env "$cli_env" bash && mac_legacy_env "$cli_fish" fish || { mac_fail '原 CLI 配置存在外部修改，未覆盖。';return 1; }
@@ -740,12 +761,26 @@ mac_native_main() {
       printf '请输入 Gemini 分组 API Key：' >&2
       IFS= read -rs -u 3 key || return 1;printf '\n' >&2
     fi
-    [[ "$key" =~ ^sk-[A-Za-z0-9_-]+$ ]] || { mac_fail '请粘贴完整的 UseGoodAI 密钥，配置没有改动。';return 1; }
+    if [[ "$system" = Darwin ]];then
+      [[ "$key" =~ ^[A-Za-z0-9_-]{16,128}$ ]] || { mac_fail '请粘贴完整的 UseGoodAI 密钥，配置没有改动。';return 1; }
+    else
+      [[ "$key" =~ ^sk-[A-Za-z0-9_-]+$ ]] || { mac_fail '请粘贴完整的 UseGoodAI 密钥，配置没有改动。';return 1; }
+    fi
     response="$(mktemp "${TMPDIR:-/tmp}/usegoodai-agy-models.XXXXXX")"
-    local http_code
-    if ! http_code="$(printf 'Authorization: Bearer %s\n' "$key" | curl -q -sS --max-time 10 -H @- -H 'Accept: application/json' -o "$response" -w '%{http_code}' "$BASE_URL/v1beta/models")"; then /bin/rm -f "$response";mac_fail '无法连接 UseGoodAI 查询 Gemini 模型，配置没有改动。';return 1;fi
-    if [[ "$http_code" != 200 ]]; then /bin/rm -f "$response";mac_fail "Gemini 分组密钥或模型查询未通过（HTTP ${http_code}），配置没有改动。";return 1;fi
-    models="$(json_tool models < "$response")" || { /bin/rm -f "$response";mac_fail '模型列表返回异常，配置没有改动。';return 1; }
+    local http_code notice="" limit=10
+    [[ "$system" != Darwin ]] || limit=3
+    models=""
+    if ! http_code="$(printf 'Authorization: Bearer %s\n' "$key" | curl -q -sS --max-time "$limit" -H @- -H 'Accept: application/json' -o "$response" -w '%{http_code}' "$BASE_URL/v1beta/models" 2>/dev/null)"; then
+      notice='网络异常，暂未取得 Gemini 模型列表。'
+    elif [[ "$http_code" != 200 ]]; then
+      if [[ "$system" = Darwin ]];then notice="$(json_tool notice < "$response" 2>/dev/null || true)";fi
+      [[ -n "$notice" ]] || notice="暂未取得 Gemini 模型列表（HTTP ${http_code}）。"
+    elif ! models="$(json_tool models < "$response" 2>/dev/null)"; then
+      notice='模型列表返回异常。';models=""
+    fi
+    if [[ "$system" != Darwin && -z "$models" ]];then
+      /bin/rm -f "$response";mac_fail "${notice}配置没有改动。";return 1
+    fi
     /bin/rm -f "$response"
   fi
   mac_lock || { mac_fail '另一个接入操作正在进行或旧锁需检查，请稍后重试。';return 1; }
@@ -798,6 +833,7 @@ mac_native_main() {
     echo '已恢复接入前设置。请完全退出 App 和整个终端，再从原入口打开。'
   else
     echo '已保存 UseGoodAI Antigravity App / CLI 配置。App 和 CLI 共用一次接入。'
+    [[ -z "${notice:-}" ]] || echo "提示：$notice"
     # A legacy parent shell may still hold old values; do not inject them.
     unset AGY_LLM_GATEWAY_URL AGY_LLM_GATEWAY_API_KEY AGY_LLM_GATEWAY_WIRE_PROTOCOL AGY_LLM_GATEWAY_MODELS
     echo '请关闭整个终端程序再运行 agy；App 从原入口打开，新建对话发送“测试”。'

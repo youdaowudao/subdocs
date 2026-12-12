@@ -1,604 +1,145 @@
-//go:build darwin || linux
-
 package main
 
 import (
-	"bufio"
-	"bytes"
+	"context"
 	"encoding/json"
-	"fmt"
+	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
+	"reflect"
+	"runtime"
 	"strings"
-	"sync"
-	"syscall"
 	"testing"
-	"time"
 
 	"usegoodai-quick-connect/connect"
+	"usegoodai-quick-connect/frontend"
 )
 
-// Synthetic; no test uses a real key or the network.
-const fixtureKey = "sk-macapp_fixture-0123456789abcdefXYZ"
-
-// rig is one .app's Resources with the real run.command and a fake
-// install.sh that records what it was given, a fake pbpaste, and a
-// Terminal stand-in that runs the command line in the background.
-type rig struct {
-	t         *testing.T
-	home      string
-	resources string
-	record    string
-	assistant *Assistant
-
-	mu       sync.Mutex
-	commands []string
-	alerts   []string
-	shown    int
-	windows  []*window
+func TestWindowLoadsPickerAndNoTerminal(t *testing.T) {
+	f := frontend.MacFiles{}
+	for _, name := range []string{"index.html", "quick.css", "quick.js", "mac.js", "logo.png"} {
+		raw, err := fs.ReadFile(f, name)
+		if err != nil || len(raw) == 0 {
+			t.Fatal(name, err)
+		}
+		if name == "index.html" && (!strings.Contains(string(raw), "quick.js") || !strings.Contains(string(raw), "mac.js")) {
+			t.Error("picker missing")
+		}
+	}
+	if _, err := f.Open("app.js"); err == nil {
+		t.Error("unexpected Windows page")
+	}
 }
 
-type window struct {
-	done   chan struct{}
-	output bytes.Buffer
+func TestLinkQueueAndParsing(t *testing.T) {
+	var dispatched []string
+	a := &App{service: &connect.Service{CodexHome: t.TempDir()}, emit: func(s string) { dispatched = append(dispatched, s) }}
+	first := "usegoodai://import?v=2&app=image&key=synthetic_credential"
+	second := "usegoodai://import?v=1&app=codex&key=synthetic_credential"
+	a.receive(first)
+	a.receive(second)
+	if len(dispatched) != 0 || !reflect.DeepEqual(a.TakeLaunchLinks(), []string{first, second}) || len(a.TakeLaunchLinks()) > 0 {
+		t.Fatal("cold start link lost or duplicated")
+	}
+	a.receive(first)
+	if !reflect.DeepEqual(dispatched, []string{first}) {
+		t.Fatal("warm start link delivery")
+	}
+	if p := a.ParseLink(first); !p.OK || p.App != "image" || p.NeedsTarget {
+		t.Fatal("image misrouted")
+	}
+	if p := a.ParseLink(second); !p.OK || !p.NeedsTarget {
+		t.Fatal("legacy link lost choice")
+	}
+	for _, raw := range []string{"", first + "&url=https://example.invalid", first + "&key=synthetic_credential", strings.Replace(first, "v=2", "v=99", 1)} {
+		if p := a.ParseLink(raw); p.OK || p.Key != "" {
+			t.Error("invalid link accepted")
+		}
+	}
 }
-
-const fakeInstaller = `#!/bin/bash
-printf '%s' "${USEGOODAI_KEY-<unset>}" > "$RECORD/key"
-printf '%s\n' "$@" > "$RECORD/args"
-ps -o command= -p $$ > "$RECORD/ps"
-if [ -n "${HOLD:-}" ]; then
-  while [ ! -e "$HOLD" ]; do sleep 0.1; done
-fi
-exit "${EXIT_CODE:-0}"
-`
-
-func newRig(t *testing.T) *rig {
-	t.Helper()
-	root := t.TempDir()
-	r := &rig{t: t, home: filepath.Join(root, "家 o'brien"), resources: filepath.Join(root, "中文 app's $(x)", "Resources"), record: filepath.Join(root, "record")}
-	for _, directory := range []string{r.home, r.resources, r.record, filepath.Join(root, "bin")} {
-		if err := os.MkdirAll(directory, 0o755); err != nil {
+func TestNativeGatewayCredentialsAndReadBack(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX script adapter")
+	}
+	dir := filepath.Join(t.TempDir(), "中文 user's files")
+	cfg := filepath.Join(dir, ".gemini/config/config.json")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".local/bin"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".local/bin/agy"), []byte{}, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "script.sh")
+	g := gateway{home: dir, path: path, service: &connect.Service{BaseURL: connect.BaseURL}}
+	setup := func(script string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(script), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	runner, err := os.ReadFile("run.command")
-	if err != nil {
+	put := func(url string) {
+		raw, _ := json.Marshal(map[string]any{"gateway": map[string]any{"enabled": true, "wireProtocol": "genai", "url": url, "apiKey": "synthetic_credential"}})
+		if err := os.WriteFile(cfg, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("https://api.usegoodai.com.example.invalid")
+	if g.LocalKey() != "" {
+		t.Fatal("foreign credential")
+	}
+	setup("echo '已保存 UseGoodAI'\n")
+	if r := g.Connect(context.Background(), "synthetic_credential", "", ""); r.Imported {
+		t.Fatal("script success alone cannot prove import")
+	}
+	put(connect.BaseURL)
+	if g.LocalKey() != "synthetic_credential" || !g.Status().CLIDetected {
+		t.Fatal("native credential or client missing")
+	}
+	setup("exit 1\n")
+	if g.Status().State == connect.StateUseGoodAI {
+		t.Error("must check effective status")
+	}
+	setup(`set -e
+test "$CODEX_HOME" = "$HOME/.codex"
+test -z "$GEMINI_HOME"
+if [[ "$1" == status ]];then echo '已保存 UseGoodAI'; exit; fi
+test "$#" = 2 && test "$1" = connect && test "$2" = --from-assistant
+read -r credential
+test "$credential" = synthetic_credential
+echo '提示：余额不足。'`)
+	t.Setenv("CODEX_HOME", "incorrect")
+	t.Setenv("GEMINI_HOME", "incorrect")
+	got := g.Connect(context.Background(), "synthetic_credential", "", "")
+	if !got.Imported || !strings.Contains(got.Message, "余额不足") || strings.Contains(got.Message, "synthetic") {
+		t.Fatal("offline readback or secret redaction")
+	}
+}
+
+func TestCatalogUsesNoninteractiveScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX script adapter")
+	}
+	home := t.TempDir()
+	path := filepath.Join(home, "catalog.sh")
+	if err := os.WriteFile(path, []byte(`set -e
+test "$1" = --codex-home
+test "$2" = "$HOME/.codex"
+test "$CODEX_HOME" = "$2"
+if read -r line; then exit 2; fi
+test "$#" = 2`), 0700); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(r.resources, "run.command"), string(runner))
-	write(t, filepath.Join(r.resources, "install.sh"), fakeInstaller)
-	write(t, filepath.Join(root, "bin", "pbpaste"), "#!/bin/sh\ntouch \"$RECORD/pbpaste\"\nprintf 'sk-clipboard-0123456789'\n")
-	t.Setenv("PATH", filepath.Join(root, "bin")+":"+os.Getenv("PATH"))
-	t.Setenv("HOME", r.home)
-	t.Setenv("RECORD", r.record)
-	r.assistant = &Assistant{
-		Runner:         filepath.Join(r.resources, "run.command"),
-		StateDir:       filepath.Join(r.home, stateDirName),
-		OpenTerminal:   r.openTerminal,
-		Alert:          func(message string) { r.mu.Lock(); r.alerts = append(r.alerts, message); r.mu.Unlock() },
-		ShowTerminal:   func() { r.mu.Lock(); r.shown++; r.mu.Unlock() },
-		HandoffTimeout: 10 * time.Second,
+	c := catalog{path}
+	if !c.Available() {
+		t.Fatal("catalog missing")
 	}
-	t.Cleanup(r.waitWindows)
-	return r
-}
-
-func write(t *testing.T, path, text string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+	if _, err := c.Run(context.Background(), filepath.Join(home, ".codex"), false); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// openTerminal behaves like Terminal's "do script": the line goes to a shell
-// and keeps running after the call returns.
-func (r *rig) openTerminal(command string) error {
-	w := &window{done: make(chan struct{})}
-	shell := exec.Command("/bin/bash", "-c", command)
-	shell.Stdin = strings.NewReader("")
-	shell.Stdout, shell.Stderr = &w.output, &w.output
-	if err := shell.Start(); err != nil {
-		return err
-	}
-	go func() { _ = shell.Wait(); close(w.done) }()
-	r.mu.Lock()
-	r.commands = append(r.commands, command)
-	r.windows = append(r.windows, w)
-	r.mu.Unlock()
-	return nil
-}
-
-func (r *rig) waitWindows() {
-	r.mu.Lock()
-	windows := append([]*window(nil), r.windows...)
-	r.mu.Unlock()
-	for _, w := range windows {
-		select {
-		case <-w.done:
-		case <-time.After(40 * time.Second):
-			r.t.Fatal("terminal window did not finish")
-		}
-	}
-}
-
-func (r *rig) recorded(name string) (string, bool) {
-	data, err := os.ReadFile(filepath.Join(r.record, name))
-	return string(data), err == nil
-}
-
-func (r *rig) output() string {
-	r.waitWindows()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var all strings.Builder
-	for _, w := range r.windows {
-		all.Write(w.output.Bytes())
-	}
-	return all.String()
-}
-
-func (r *rig) assertClean() {
-	r.t.Helper()
-	entries, _ := os.ReadDir(r.assistant.StateDir)
-	for _, entry := range entries {
-		r.t.Errorf("left in state directory: %s", entry.Name())
-	}
-	if !r.assistant.Idle() {
-		r.t.Error("assistant not idle")
-	}
-}
-
-// mask keeps fixture keys out of failure messages.
-func mask(text string) string {
-	return regexp.MustCompile(`sk-[A-Za-z0-9_-]+`).ReplaceAllStringFunc(text, connect.MaskKey)
-}
-
-// Every link on test-link.html, with and without a name, gives what the
-// page's title promises: an import with the key passed as USEGOODAI_KEY,
-// or the same message the Windows window shows.
-func TestEveryLinkOnTheTestPage(t *testing.T) {
-	page, err := os.ReadFile(filepath.Join("..", "test-link.html"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cases := regexp.MustCompile(`\['(?:main)?', '([^']+)', \(k, n\) => `+"`([^`]+)`"+`\]`).FindAllStringSubmatch(string(page), -1)
-	if len(cases) != 7 {
-		t.Fatalf("test-link.html has %d links, this test knows 7; update both together", len(cases))
-	}
-	literal := regexp.MustCompile(`\$\{encodeURIComponent\('([^']*)'\)\}`)
-	for _, c := range cases {
-		for _, name := range []string{"", "我的 Key & 测试"} {
-			title := c[1]
-			href := literal.ReplaceAllStringFunc(c[2], func(m string) string {
-				return encodeURIComponent(literal.FindStringSubmatch(m)[1])
-			})
-			nameParameter := ""
-			if name != "" {
-				nameParameter = "&name=" + encodeURIComponent(name)
-			}
-			href = strings.NewReplacer("${k}", encodeURIComponent(fixtureKey), "${n}", nameParameter).Replace(href)
-			t.Run(fmt.Sprintf("%s/name=%q", title, name), func(t *testing.T) {
-				r := newRig(t)
-				r.assistant.OpenLink(href)
-				output := r.output()
-				switch {
-				case strings.Contains(title, "只有 Windows 支持"):
-					r.expectRejected(MessageNoClaude)
-				case strings.Contains(title, "导入链接不完整"):
-					r.expectRejected(connect.MessageLinkIncomplete)
-				case strings.Contains(title, "请下载新版助手"):
-					r.expectRejected(connect.MessageLinkUnsupported)
-				default:
-					r.expectImported(output, name)
-				}
-				r.assertClean()
-			})
-		}
-	}
-}
-
-func (r *rig) expectRejected(message string) {
-	r.t.Helper()
-	if len(r.alerts) != 1 || r.alerts[0] != message || len(r.commands) != 0 {
-		r.t.Fatalf("alerts %q, terminal commands %d; want only %q", r.alerts, len(r.commands), message)
-	}
-	if _, ran := r.recorded("args"); ran {
-		r.t.Fatal("install.sh ran for a rejected link")
-	}
-}
-
-func (r *rig) expectImported(output, name string) {
-	r.t.Helper()
-	if len(r.alerts) != 0 || len(r.commands) != 1 {
-		r.t.Fatalf("alerts %q, terminal commands %d", r.alerts, len(r.commands))
-	}
-	if strings.Contains(r.commands[0], fixtureKey) || !strings.Contains(r.commands[0], " --link ") {
-		r.t.Fatalf("terminal command line: %s", mask(r.commands[0]))
-	}
-	key, _ := r.recorded("key")
-	args, _ := r.recorded("args")
-	processes, _ := r.recorded("ps")
-	if key != fixtureKey || strings.TrimSpace(args) != "" || strings.Contains(processes, fixtureKey) {
-		r.t.Fatalf("install.sh got USEGOODAI_KEY %q, args %q, command line %q", mask(key), args, mask(processes))
-	}
-	if _, read := r.recorded("pbpaste"); read {
-		r.t.Fatal("an import link read the clipboard")
-	}
-	want := "已收到网页导入的密钥：" + connect.MaskKey(fixtureKey)
-	if name != "" {
-		want = "已收到网页导入的密钥：" + name + "（" + connect.MaskKey(fixtureKey) + "）"
-	}
-	if !strings.Contains(output, want+"\n") || strings.Contains(output, fixtureKey) {
-		r.t.Fatalf("terminal output: %s", mask(output))
-	}
-}
-
-func TestDoubleClickStillReadsTheClipboard(t *testing.T) {
-	t.Setenv("USEGOODAI_KEY", "")
-	r := newRig(t)
-	r.assistant.Open()
-	r.output()
-	args, _ := r.recorded("args")
-	key, _ := r.recorded("key")
-	if strings.TrimSpace(args) != "--from-app" || key != "" || len(r.alerts) != 0 {
-		t.Fatalf("args %q, USEGOODAI_KEY %q, alerts %q", args, mask(key), r.alerts)
-	}
-	if strings.Contains(r.commands[0], "--link") {
-		t.Fatalf("double click command: %s", r.commands[0])
-	}
-	r.assertClean()
-}
-
-func TestInstallerExitCodeIsShown(t *testing.T) {
-	t.Setenv("EXIT_CODE", "3")
-	r := newRig(t)
-	r.assistant.OpenLink("usegoodai://import?v=2&app=codex&key=" + fixtureKey)
-	if output := r.output(); !strings.Contains(output, "退出码：3") || !strings.Contains(output, "按回车结束") {
-		t.Fatalf("output: %s", mask(output))
-	}
-	r.assertClean()
-}
-
-// While a window is still configuring Codex, neither a link nor a double
-// click opens a second one; the first window is brought to the front.
-func TestSecondWindowIsRefusedWhileOneIsRunning(t *testing.T) {
-	r := newRig(t)
-	release := filepath.Join(r.record, "release")
-	t.Setenv("HOLD", release)
-	r.assistant.OpenLink("usegoodai://import?v=2&app=codex&key=" + fixtureKey)
-	waitFor(t, func() bool { _, ok := r.recorded("args"); return ok })
-
-	r.assistant.OpenLink("usegoodai://import?v=2&app=codex&key=sk-second-0123456789")
-	r.assistant.Open()
-	r.mu.Lock()
-	alerts, commands, shown := append([]string(nil), r.alerts...), len(r.commands), r.shown
-	r.mu.Unlock()
-	if commands != 1 || shown != 2 || len(alerts) != 2 || alerts[0] != MessageBusy || alerts[1] != MessageBusy {
-		t.Fatalf("commands %d, shown %d, alerts %q", commands, shown, alerts)
-	}
-
-	write(t, release, "")
-	r.output()
-	if key, _ := r.recorded("key"); key != fixtureKey {
-		t.Fatalf("the first import was replaced: %s", mask(key))
-	}
-	// Once the first window is done the next link imports again.
-	_ = os.Remove(filepath.Join(r.record, "args"))
-	t.Setenv("HOLD", "")
-	r.assistant.OpenLink("usegoodai://import?v=2&app=codex&key=sk-second-0123456789")
-	r.output()
-	if key, _ := r.recorded("key"); key != "sk-second-0123456789" {
-		t.Fatalf("second import: %s", mask(key))
-	}
-	r.assertClean()
-}
-
-// Two links in quick succession, before the first window has started: the
-// key waiting in the FIFO also counts as a running import.
-func TestQuickSecondLinkIsRefused(t *testing.T) {
-	r := newRig(t)
-	opened := make(chan struct{})
-	start := r.assistant.OpenTerminal
-	r.assistant.OpenTerminal = func(command string) error {
-		go func() { <-opened; _ = start(command) }()
-		return nil
-	}
-	done := make(chan struct{})
-	go func() { r.assistant.OpenLink("usegoodai://import?v=2&app=codex&key=" + fixtureKey); close(done) }()
-	waitFor(t, func() bool { r.assistant.mu.Lock(); defer r.assistant.mu.Unlock(); return r.assistant.handoffs == 1 })
-	r.assistant.OpenLink("usegoodai://import?v=2&app=codex&key=sk-second-0123456789")
-	r.mu.Lock()
-	alerts := append([]string(nil), r.alerts...)
-	r.mu.Unlock()
-	if len(alerts) != 1 || alerts[0] != MessageBusy {
-		t.Fatalf("alerts %q", alerts)
-	}
-	close(opened)
-	<-done
-	r.output()
-	if key, _ := r.recorded("key"); key != fixtureKey {
-		t.Fatalf("key %s", mask(key))
-	}
-	r.assertClean()
-}
-
-// run.command keeps its own lock, so two windows started some other way
-// still never run install.sh at the same time.
-func TestRunnerLockWithoutTheLauncher(t *testing.T) {
-	r := newRig(t)
-	release := filepath.Join(r.record, "release")
-	t.Setenv("HOLD", release)
-	if err := r.openTerminal("/bin/bash " + shellQuote(r.assistant.Runner)); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, func() bool { _, ok := r.recorded("args"); return ok })
-	if !lockHeld(r.assistant.StateDir) {
-		t.Fatal("lock not visible to the launcher")
-	}
-	_ = os.Remove(filepath.Join(r.record, "args"))
-
-	fifo, err := r.assistant.makeHandoff()
-	if err != nil {
-		t.Fatal(err)
-	}
-	second := exec.Command("/bin/bash", r.assistant.Runner, "--link", fifo)
-	second.Stdin = strings.NewReader("")
-	output, _ := second.CombinedOutput()
-	if !strings.Contains(string(output), "另一个快速接入助手窗口正在配置 Codex") {
-		t.Fatalf("second window: %s", output)
-	}
-	if _, err := os.Stat(fifo); !os.IsNotExist(err) {
-		t.Fatal("refused window left the FIFO, the launcher would wait for nothing")
-	}
-	if _, ran := r.recorded("args"); ran {
-		t.Fatal("second install.sh ran")
-	}
-	_ = os.RemoveAll(filepath.Dir(fifo))
-	write(t, release, "")
-	r.output()
-	r.assertClean()
-}
-
-func TestLockLeftByAClosedWindowIsIgnored(t *testing.T) {
-	r := newRig(t)
-	finished := exec.Command("/bin/sh", "-c", "exit 0")
-	if err := finished.Run(); err != nil {
-		t.Fatal(err)
-	}
-	lock := filepath.Join(r.assistant.StateDir, lockName)
-	if err := os.MkdirAll(lock, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(lock, "pid"), fmt.Sprintf("%d\n", finished.Process.Pid))
-	if lockHeld(r.assistant.StateDir) {
-		t.Fatal("dead pid counted as running")
-	}
-	// A live process that is not run.command (pid reused) does not count either.
-	write(t, filepath.Join(lock, "pid"), fmt.Sprintf("%d\n", os.Getpid()))
-	if lockHeld(r.assistant.StateDir) {
-		t.Fatal("unrelated process counted as running")
-	}
-	r.assistant.OpenLink("usegoodai://import?v=2&app=codex&key=" + fixtureKey)
-	r.output()
-	if key, _ := r.recorded("key"); key != fixtureKey || len(r.alerts) != 0 {
-		t.Fatalf("key %s, alerts %q", mask(key), r.alerts)
-	}
-	r.assertClean()
-}
-
-// If the window never collects the key, the launcher stops waiting and
-// removes the FIFO; a window that opens late reports the missing key.
-func TestKeyNotCollected(t *testing.T) {
-	r := newRig(t)
-	r.assistant.HandoffTimeout = 300 * time.Millisecond
-	var command string
-	r.assistant.OpenTerminal = func(line string) error { command = line; return nil }
-	r.assistant.OpenLink("usegoodai://import?v=2&app=codex&key=" + fixtureKey)
-	r.assertClean()
-	if err := r.openTerminal(command); err != nil {
-		t.Fatal(err)
-	}
-	if output := r.output(); !strings.Contains(output, "没有收到网页传来的密钥") {
-		t.Fatalf("output: %s", mask(output))
-	}
-	if _, ran := r.recorded("args"); ran {
-		t.Fatal("install.sh ran without a key")
-	}
-}
-
-func TestTerminalCannotBeOpened(t *testing.T) {
-	r := newRig(t)
-	r.assistant.OpenTerminal = func(string) error { return fmt.Errorf("不允许控制终端") }
-	r.assistant.OpenLink("usegoodai://import?v=2&app=codex&key=" + fixtureKey)
-	r.assistant.Open()
-	if len(r.alerts) != 2 || r.alerts[0] != MessageOpenFailed+"不允许控制终端" || r.alerts[1] != r.alerts[0] {
-		t.Fatalf("alerts %q", r.alerts)
-	}
-	r.assertClean()
-}
-
-func waitFor(t *testing.T, condition func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if condition() {
-			return
-		}
-	}
-	t.Fatal("timed out")
-}
-
-// encodeURIComponent matches the JavaScript function used by the website.
-func encodeURIComponent(text string) string {
-	var out strings.Builder
-	for _, b := range []byte(text) {
-		if 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9' || strings.IndexByte("-_.!~*'()", b) >= 0 {
-			out.WriteByte(b)
-		} else {
-			fmt.Fprintf(&out, "%%%02X", b)
-		}
-	}
-	return out.String()
-}
-
-// imageWindow stands in for 2.UseGoodAI生图工具 waiting for a key: it makes
-// the FIFO and keeps it open for reading, as appkey.go does.
-func (r *rig) imageWindow() (fifo string, reader *bufio.Reader, closeWindow func()) {
-	r.t.Helper()
-	directory := filepath.Join(r.assistant.StateDir, imageHandoffDirName)
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		r.t.Fatal(err)
-	}
-	fifo = filepath.Join(directory, imageHandoffFIFO)
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		r.t.Fatal(err)
-	}
-	file, err := os.OpenFile(fifo, os.O_RDWR, 0)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	return fifo, bufio.NewReader(file), func() { file.Close(); os.RemoveAll(directory) }
-}
-
-func TestLegacyAndImageLinksGoToTheWaitingImageWindow(t *testing.T) {
-	for target, name := range map[string]string{"v=1&app=codex": "", "v=2&app=image": "画图 Key & 测试"} {
-		r := newRig(t)
-		_, reader, closeWindow := r.imageWindow()
-		nameParameter := ""
-		if name != "" {
-			nameParameter = "&name=" + encodeURIComponent(name)
-		}
-		r.assistant.OpenLink("usegoodai://import?" + target + "&key=" + encodeURIComponent(fixtureKey) + nameParameter)
-		line := make(chan string, 1)
-		go func() { text, _ := reader.ReadString('\n'); line <- text }()
-		var message struct{ Key, Name string }
-		select {
-		case text := <-line:
-			if err := json.Unmarshal([]byte(text), &message); err != nil {
-				t.Fatalf("%v: %s", err, mask(text))
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("the image window got nothing")
-		}
-		if message.Key != fixtureKey || message.Name != name {
-			t.Fatalf("handed over %q %q", mask(message.Key), message.Name)
-		}
-		if len(r.commands) != 0 || len(r.alerts) != 0 || r.shown != 1 {
-			t.Fatalf("terminal commands %d, alerts %q, shown %d: Codex must not be touched", len(r.commands), r.alerts, r.shown)
-		}
-		if _, ran := r.recorded("args"); ran {
-			t.Fatal("install.sh ran although the image window took the key")
-		}
-		closeWindow()
-		r.assertClean()
-	}
-}
-
-func TestClaudeLinkIsNotHandedToTheImageWindow(t *testing.T) {
-	r := newRig(t)
-	_, _, closeWindow := r.imageWindow()
-	defer closeWindow()
-	r.assistant.OpenLink("usegoodai://import?v=1&app=claude&key=" + encodeURIComponent(fixtureKey))
-	r.output()
-	r.expectRejected(MessageNoClaude)
-}
-
-func TestImageLinkNeverFallsThroughToCodex(t *testing.T) {
-	r := newRig(t)
-	r.assistant.OpenLink("usegoodai://import?v=2&app=image&key=" + fixtureKey)
-	r.expectRejected(MessageOpenImageTool)
-	r.assertClean()
-}
-
-func TestImageLinkOpensTheImageToolOnceWhileWaiting(t *testing.T) {
-	r := newRig(t)
-	const raw = "usegoodai://import?v=2&app=image&key=" + fixtureKey
-	started := make(chan struct{})
-	ready := make(chan struct{})
-	opened := 0
-	r.assistant.OpenImageTool = func() error {
-		opened++
-		close(started)
-		<-ready
-		return nil
-	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		r.assistant.OpenLink(raw)
-	}()
-	<-started
-	r.assistant.OpenLink(raw)
-	_, reader, closeWindow := r.imageWindow()
-	defer closeWindow()
-	close(ready)
-	<-done
-	if opened != 1 || len(r.commands) != 0 || len(r.alerts) != 0 || r.shown != 1 {
-		t.Fatalf("image launches=%d codex launches=%d alerts=%q handed off=%d", opened, len(r.commands), r.alerts, r.shown)
-	}
-	line, err := reader.ReadString('\n')
-	var message struct{ Key string }
-	if err != nil || json.Unmarshal([]byte(line), &message) != nil || message.Key != fixtureKey {
-		t.Fatal("the image app did not receive the fixture key")
-	}
-}
-
-func TestLegacyLinkWithoutAWaitingImageWindowRequiresAChoice(t *testing.T) {
-	r := newRig(t)
-	raw := "usegoodai://import?v=1&app=codex&key=" + fixtureKey
-	asked := 0
-	r.assistant.ChooseTarget = func() string { asked++; return "" }
-	r.assistant.OpenLink(raw)
-	if asked != 1 || len(r.commands) != 0 {
-		t.Fatalf("asked=%d commands=%d", asked, len(r.commands))
-	}
-	r.assistant.ChooseTarget = func() string { return connect.LinkAppCodex }
-	r.assistant.OpenLink(raw)
-	r.expectImported(r.output(), "")
-	r.assertClean()
-}
-
-// A FIFO nobody reads is left by a closed or killed image window, and a
-// file that is not the user's FIFO was not made by it: the link connects
-// Codex as before and nothing is written there.
-func TestNoWaitingImageWindowConnectsCodex(t *testing.T) {
-	for _, planted := range []string{"stale fifo", "regular file", "symlink"} {
-		t.Run(planted, func(t *testing.T) {
-			r := newRig(t)
-			directory := filepath.Join(r.assistant.StateDir, imageHandoffDirName)
-			if err := os.MkdirAll(directory, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			fifo := filepath.Join(directory, imageHandoffFIFO)
-			target := filepath.Join(t.TempDir(), "target")
-			write(t, target, "")
-			switch planted {
-			case "stale fifo":
-				if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-					t.Fatal(err)
-				}
-			case "regular file":
-				write(t, fifo, "")
-			case "symlink":
-				if err := os.Symlink(target, fifo); err != nil {
-					t.Fatal(err)
-				}
-			}
-			r.assistant.OpenLink("usegoodai://import?v=2&app=codex&key=" + encodeURIComponent(fixtureKey))
-			r.expectImported(r.output(), "")
-			if planted != "stale fifo" {
-				for _, path := range []string{fifo, target} {
-					if data, _ := os.ReadFile(path); len(data) != 0 {
-						t.Fatalf("the key was written to %s", path)
-					}
-				}
-			}
-			if err := os.RemoveAll(directory); err != nil {
-				t.Fatal(err)
-			}
-			r.assertClean()
-		})
+	if _, err := c.Run(context.Background(), filepath.Join(home, ".codex"), true); err == nil {
+		t.Fatal("nonzero exit ignored")
 	}
 }

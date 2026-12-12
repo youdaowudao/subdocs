@@ -8,6 +8,11 @@ on:
   push:
     paths:
       - usegoodai-codex-installer/quick-connect/macapp/**
+      - usegoodai-codex-installer/quick-connect/frontend/**
+      - usegoodai-codex-installer/quick-connect/imagetool/**
+      - usegoodai-codex-installer/quick-connect/build.py
+      - usegoodai-codex-installer/install/antigravity.sh
+      - usegoodai-codex-installer/install/codex-models.sh
       - usegoodai-codex-installer/quick-connect/connect/**
       - usegoodai-codex-installer/install/codex.sh
       - usegoodai-codex-installer/desktop/**
@@ -56,17 +61,26 @@ jobs:
         env:
           USEGOODAI_MAC_ONLY: "1"
         working-directory: usegoodai-codex-installer/desktop
-        run: python3 test_packaging.py -v -k test_assistant_mac_artifacts -k test_only_the_assistant_runner -k test_zip_application
+        run: python3 test_packaging.py -v -k test_assistant_mac_artifacts -k test_native_assistant -k test_zip_application
 
-      - name: 在本机打开导入链接
+      - name: 签名并从 App 实际验证前台、遮挡、离线写入和网站链接
         run: |
-          mkdir -p "$RUNNER_TEMP/smoke"
-          ditto -x -k dist/desktop/download/usegoodai-quick-connect-mac-arm64.zip "$RUNNER_TEMP/smoke"
+          mkdir -p "$RUNNER_TEMP/smoke" "$RUNNER_TEMP/signed"
+          zip=usegoodai-quick-connect-mac-arm64.zip
+          python3 desktop/sign_mac.py "dist/desktop/download/$zip" "$RUNNER_TEMP/signed/$zip"
+          ditto -x -k "$RUNNER_TEMP/signed/$zip" "$RUNNER_TEMP/smoke"
           bash quick-connect/macapp/smoke_test.sh "$RUNNER_TEMP/smoke/UseGoodAI中转快速接入助手.app"
 
       - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: mac-signed-picker-evidence
+          path: ${{ runner.temp }}/helper-screen/
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v5
         with:
           name: usegoodai-quick-connect-mac-arm64
-          path: usegoodai-codex-installer/dist/desktop/download/usegoodai-quick-connect-mac-arm64.zip
+          path: ${{ runner.temp }}/signed/usegoodai-quick-connect-mac-arm64.zip
           if-no-files-found: error
           retention-days: 30

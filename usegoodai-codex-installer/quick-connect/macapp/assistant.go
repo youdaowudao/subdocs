@@ -1,327 +1,195 @@
-//go:build darwin || linux
-
-// Command macapp is the launcher inside the Mac .app of the quick-connect
-// assistant. It has no window: a double click opens Terminal on run.command,
-// which reads a key from the clipboard; a usegoodai://import link is checked
-// with the same rules as the Windows window (connect.ParseImportLink) and its
-// key is handed to run.command through a private FIFO, so the key never
-// appears in a command line, the shell history or a log.
-//
-// This file holds everything except the Cocoa event loop, so it is tested on
-// Linux and on the macOS runner alike.
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"usegoodai-quick-connect/connect"
 )
 
-// Shown when another Terminal window of the assistant is still configuring
-// Codex: only one window may write the configuration at a time.
-const MessageBusy = "另一个快速接入助手窗口正在配置 Codex。请先在那个终端窗口完成或关闭它，再点一次「一键导入」。"
-
-// MessageOpenFailed prefixes the reason Terminal could not be opened.
-const MessageOpenFailed = "无法打开终端："
-
-// MessageNoClaude answers an app=claude link: Claude Desktop import is in the
-// Windows assistant only.
-const MessageNoClaude = "Mac 版助手只能接入 Codex，一键导入 Claude 只有 Windows 版支持。Mac 上请按教程「Claude Desktop 接入」手动配置。"
-
-// The state directory is shared with run.command, which takes the lock
-// "run.lock" (a directory holding the owner's pid) for the whole time
-// install.sh runs.
-const (
-	stateDirName = "Library/Caches/com.usegoodai.codex-config"
-	lockName     = "run.lock"
-	runnerMarker = "run.command"
-)
-
-// The Mac image tool's window (2.UseGoodAI生图工具, "install --from-app")
-// reads stateDirName/image-key/key.fifo while it waits for a key.
-const (
-	imageHandoffDirName = "image-key"
-	imageHandoffFIFO    = "key.fifo"
-)
-
-// MessageImageHandoffFailed prefixes why the key did not reach the image
-// tool's window.
-const MessageImageHandoffFailed = "没能把密钥交给「2.UseGoodAI生图工具」的窗口："
-const MessageOpenImageTool = "请打开「2.UseGoodAI生图工具」，等它提示可以导入密钥后，再点网站的「一键导入」。"
-
-// Assistant reacts to a double click (Open) and to import links (OpenLink).
-type Assistant struct {
-	Runner   string // Contents/Resources/run.command
-	StateDir string // see stateDirName
-
-	// OpenTerminal runs one shell command line in a new Terminal window and
-	// returns once the window is open; the command keeps running there.
-	OpenTerminal func(command string) error
-	// Alert shows a message without waiting for it to be dismissed.
-	Alert func(message string)
-	// ShowTerminal brings Terminal to the front.
-	ShowTerminal      func()
-	OpenImageTool     func() error
-	ImportAntigravity func(connect.ImportLink)
-	ChooseTarget      func() string
-
-	// HandoffTimeout bounds how long the key waits for run.command, which
-	// includes the first-run "control Terminal" permission prompt.
-	HandoffTimeout time.Duration
-
-	mu           sync.Mutex
-	handoffs     int // keys not yet collected by run.command
-	working      int // calls in progress, for Idle
-	imageMu      sync.Mutex
-	activeImages map[connect.ImportLink]bool
+// App queues cold-start links until the window has registered its listener.
+// No key or URL is stored on disk and no terminal receives the link.
+type App struct {
+	service *connect.Service
+	mu      sync.Mutex
+	ready   bool
+	links   []string
+	emit    func(string)
 }
 
-// Idle reports whether nothing is in progress, so the launcher may quit.
-func (a *Assistant) Idle() bool {
+func (a *App) receive(raw string) {
+	a.mu.Lock()
+	if !a.ready {
+		a.links = append(a.links, raw)
+		a.mu.Unlock()
+		return
+	}
+	a.mu.Unlock()
+	a.emit(raw)
+}
+
+func (a *App) TakeLaunchLinks() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.handoffs == 0 && a.working == 0
+	a.ready = true
+	links := a.links
+	a.links = nil
+	return links
 }
 
-func (a *Assistant) begin() { a.mu.Lock(); a.working++; a.mu.Unlock() }
-func (a *Assistant) end()   { a.mu.Lock(); a.working--; a.mu.Unlock() }
-
-// Open is the double click: unchanged behaviour, run.command reads the key
-// from the clipboard.
-func (a *Assistant) Open() {
-	a.begin()
-	defer a.end()
-	if a.busy() {
-		a.reportBusy()
-		return
-	}
-	if err := a.OpenTerminal("/bin/bash " + shellQuote(a.Runner)); err != nil {
-		a.Alert(MessageOpenFailed + err.Error())
-	}
+func (a *App) ParseLink(raw string) connect.LinkResult {
+	return a.service.ParseLink(raw)
 }
 
-// OpenLink handles one usegoodai:// link from the browser.
-func (a *Assistant) OpenLink(raw string) {
-	a.begin()
-	defer a.end()
-	link, problem := connect.ParseImportLink(raw)
-	if problem == connect.LinkOK && link.App == connect.LinkAppClaude {
-		a.Alert(MessageNoClaude) // the Mac assistant connects Codex only
-		return
+// Finder provides a minimal environment. Set the default tool directories
+// explicitly without running shell login files or reading custom homes.
+func appPath(home string) string {
+	return strings.Join([]string{"/usr/bin", "/bin", "/usr/sbin", "/sbin", "/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, ".local/bin"), filepath.Join(home, ".npm-global/bin")}, ":")
+}
+
+func script(ctx context.Context, home, file string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "/bin/bash", append([]string{file}, args...)...)
+	cmd.Dir = home
+	cmd.Env = []string{"HOME=" + home, "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8", "PATH=" + appPath(home), "CODEX_HOME=" + filepath.Join(home, ".codex")}
+	if temp := os.Getenv("TMPDIR"); temp != "" {
+		cmd.Env = append(cmd.Env, "TMPDIR="+temp)
 	}
-	switch problem {
-	case connect.LinkOK:
-	case connect.LinkUnsupported:
-		a.Alert(connect.MessageLinkUnsupported)
-		return
-	default:
-		a.Alert(connect.MessageLinkIncomplete)
-		return
+	return cmd
+}
+
+type catalog struct{ path string }
+
+func exists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.Mode().IsRegular()
+}
+func (c catalog) Available() bool { return exists(c.path) }
+
+func (c catalog) Run(ctx context.Context, codexHome string, uninstall bool) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	args := []string{"--codex-home", codexHome}
+	if uninstall {
+		args = append(args, "--uninstall")
 	}
-	if link.NeedsTarget {
-		if a.handToImageTool(link) {
-			return
+	// A nil Stdin is /dev/null. The bundled importer is non-interactive.
+	_, err := script(ctx, filepath.Dir(codexHome), c.path, args...).CombinedOutput()
+	if ctx.Err() != nil {
+		return nil, errors.New("国产模型导入超时")
+	}
+	if err != nil {
+		return nil, errors.New("请关闭 Codex 并检查默认配置目录是否可写")
+	}
+	return nil, nil
+}
+
+type gateway struct {
+	home, path string
+	service    *connect.Service
+	closeApp   func()
+}
+
+func (g gateway) LocalKey() string {
+	raw, err := os.ReadFile(filepath.Join(g.home, ".gemini/config/config.json"))
+	if err != nil {
+		return ""
+	}
+	var cfg struct {
+		Gateway struct {
+			Enabled      bool   `json:"enabled"`
+			URL          string `json:"url"`
+			APIKey       string `json:"apiKey"`
+			WireProtocol string `json:"wireProtocol"`
+		} `json:"gateway"`
+	}
+	if json.Unmarshal(raw, &cfg) != nil {
+		return ""
+	}
+	v := cfg.Gateway
+	if !v.Enabled || strings.TrimRight(v.URL, "/") != g.service.BaseURL || v.WireProtocol != "genai" {
+		return ""
+	}
+	key, ok := connect.NormalizeKey(v.APIKey)
+	if !ok {
+		return ""
+	}
+	return key
+}
+
+func (g gateway) Status() connect.AntigravityStatus {
+	var s connect.AntigravityStatus
+	for _, root := range []string{"/Applications", filepath.Join(g.home, "Applications")} {
+		for _, name := range []string{"Antigravity", "antigravity"} {
+			if exists(filepath.Join(root, "Antigravity.app/Contents/MacOS", name)) {
+				s.AppDetected = true
+			}
 		}
-		if a.ChooseTarget == nil {
-			return
-		}
-		link.App = a.ChooseTarget()
 	}
-	switch link.App {
-	case connect.LinkAppAntigravity:
-		if a.ImportAntigravity != nil {
-			a.ImportAntigravity(link)
+	for _, dir := range filepath.SplitList(appPath(g.home)) {
+		if exists(filepath.Join(dir, "agy")) {
+			s.CLIDetected = true
+			break
+		}
+	}
+	if g.LocalKey() != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		// The bundled command also checks admin settings and environment
+		// priority. A readable file alone cannot establish an active gateway.
+		out, err := script(ctx, g.home, g.path, "status").Output()
+		if err == nil && strings.Contains(string(out), "已保存 UseGoodAI") {
+			s.State = connect.StateUseGoodAI
+		}
+	}
+	return s
+}
+
+func (g gateway) Connect(ctx context.Context, raw, name, appPath string) connect.AntigravityResult {
+	key, ok := connect.NormalizeKey(raw)
+	if !ok {
+		return connect.AntigravityResult{Tone: connect.ToneError, Message: connect.MessageBadFormat}
+	}
+	if g.closeApp != nil {
+		g.closeApp()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := script(ctx, g.home, g.path, "connect", "--from-assistant")
+	cmd.Stdin = strings.NewReader(key + "\n")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		info := "Antigravity 配置未完成。"
+		if ctx.Err() != nil {
+			info = "Antigravity 配置超时，请重试。"
 		} else {
-			a.Alert(connect.MessageLinkUnsupported)
-		}
-		return
-	case connect.LinkAppImage:
-		a.importImage(link)
-		return
-	case connect.LinkAppCodex:
-	default:
-		return
-	}
-
-	// Checking and reserving under one lock keeps two quick clicks from
-	// both opening a window.
-	a.mu.Lock()
-	if a.handoffs > 0 || lockHeld(a.StateDir) {
-		a.mu.Unlock()
-		a.reportBusy()
-		return
-	}
-	a.handoffs++
-	a.mu.Unlock()
-	defer func() { a.mu.Lock(); a.handoffs--; a.mu.Unlock() }()
-
-	fifo, err := a.makeHandoff()
-	if err != nil {
-		a.Alert(MessageOpenFailed + err.Error())
-		return
-	}
-	defer os.RemoveAll(filepath.Dir(fifo))
-	if err := a.OpenTerminal("/bin/bash " + shellQuote(a.Runner) + " --link " + shellQuote(fifo)); err != nil {
-		a.Alert(MessageOpenFailed + err.Error())
-		return
-	}
-	shown := connect.MaskKey(link.Key)
-	if link.Name != "" {
-		shown = link.Name + "（" + shown + "）"
-	}
-	// Errors here mean run.command gave up or never started; it reports
-	// that in its own window, so nothing more is shown.
-	_ = deliver(fifo, []byte(link.Key+"\n"+shown+"\n"), a.HandoffTimeout)
-}
-
-func (a *Assistant) importImage(link connect.ImportLink) {
-	link.NeedsTarget = false
-	a.mu.Lock()
-	if a.activeImages[link] {
-		a.mu.Unlock()
-		return
-	}
-	if a.activeImages == nil {
-		a.activeImages = make(map[connect.ImportLink]bool)
-	}
-	a.activeImages[link] = true
-	a.mu.Unlock()
-	defer func() {
-		a.mu.Lock()
-		delete(a.activeImages, link)
-		a.mu.Unlock()
-	}()
-	a.imageMu.Lock()
-	defer a.imageMu.Unlock()
-	if a.handToImageTool(link) {
-		return
-	}
-	if a.OpenImageTool != nil && a.OpenImageTool() == nil {
-		deadline := time.Now().Add(30 * time.Second)
-		for time.Now().Before(deadline) {
-			time.Sleep(100 * time.Millisecond)
-			if a.handToImageTool(link) {
-				return
+			// Only display the script's own short Chinese diagnostic.
+			for _, line := range strings.Split(string(output), "\n") {
+				if strings.ContainsAny(line, "请配置权限运行检查管理员") && !strings.Contains(line, key) && len([]rune(line)) <= 140 {
+					info = line
+					break
+				}
 			}
 		}
+		return connect.AntigravityResult{Tone: connect.ToneError, Message: info}
 	}
-	a.Alert(MessageOpenImageTool)
-}
-
-// handToImageTool gives the key to a waiting image tool window and reports
-// whether the window took ownership of the import.
-func (a *Assistant) handToImageTool(link connect.ImportLink) bool {
-	fifo := filepath.Join(a.StateDir, imageHandoffDirName, imageHandoffFIFO)
-	info, err := os.Lstat(fifo)
-	if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
-		return false
+	if g.LocalKey() != key || g.Status().State != connect.StateUseGoodAI {
+		return connect.AntigravityResult{Tone: connect.ToneError, Message: "未能确认 Antigravity 已使用新配置，请重试。"}
 	}
-	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || int(stat.Uid) != os.Getuid() {
-		return false
-	}
-	file, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return false
-	}
-	payload, _ := json.Marshal(struct {
-		Key  string `json:"key"`
-		Name string `json:"name"`
-	}{link.Key, link.Name})
-	_, err = file.Write(append(payload, '\n'))
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if a.ShowTerminal != nil {
-		a.ShowTerminal()
-	}
-	if err != nil {
-		a.Alert(MessageImageHandoffFailed + err.Error())
-	}
-	return true
-}
-
-func (a *Assistant) busy() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.handoffs > 0 || lockHeld(a.StateDir)
-}
-
-func (a *Assistant) reportBusy() {
-	if a.ShowTerminal != nil {
-		a.ShowTerminal()
-	}
-	a.Alert(MessageBusy)
-}
-
-// makeHandoff creates a FIFO in a fresh directory only the user can enter.
-func (a *Assistant) makeHandoff() (string, error) {
-	if err := os.MkdirAll(a.StateDir, 0o700); err != nil {
-		return "", err
-	}
-	directory, err := os.MkdirTemp(a.StateDir, "import-")
-	if err != nil {
-		return "", err
-	}
-	fifo := filepath.Join(directory, "key")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		_ = os.RemoveAll(directory)
-		return "", err
-	}
-	return fifo, nil
-}
-
-// deliver writes payload once run.command has opened the FIFO. Until then a
-// non-blocking open fails with ENXIO; run.command removes the FIFO when it
-// will not read it, which ends the wait early.
-func deliver(fifo string, payload []byte, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for {
-		file, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
-		if err == nil {
-			_, err = file.Write(payload)
-			if closeErr := file.Close(); err == nil {
-				err = closeErr
-			}
-			return err
+	msg := "请重新打开 Antigravity 或终端。"
+	tone := connect.ToneSuccess
+	for _, line := range strings.Split(string(output), "\n") {
+		if warning, ok := strings.CutPrefix(line, "提示："); ok && !strings.Contains(warning, key) {
+			tone = connect.ToneWarning
+			msg = warning + msg
+			break
 		}
-		if !errors.Is(err, syscall.ENXIO) {
-			return err
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("终端没有接收密钥：%w", err)
-		}
-		time.Sleep(100 * time.Millisecond)
 	}
-}
-
-// lockHeld reports whether a live run.command owns the lock. A lock left by
-// a closed window, or a pid now used by another program, does not count.
-func lockHeld(stateDir string) bool {
-	data, err := os.ReadFile(filepath.Join(stateDir, lockName, "pid"))
-	if err != nil {
-		return false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || pid <= 0 {
-		return false
-	}
-	if err := syscall.Kill(pid, 0); err != nil && !errors.Is(err, syscall.EPERM) {
-		return false
-	}
-	command, err := exec.Command("/bin/ps", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
-	return err == nil && strings.Contains(string(command), runnerMarker)
-}
-
-func shellQuote(text string) string {
-	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
+	return connect.AntigravityResult{Imported: true, Tone: tone, Message: msg}
 }

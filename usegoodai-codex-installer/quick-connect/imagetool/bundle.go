@@ -1,4 +1,5 @@
-package main
+// Package imagetool embeds the verified release for the target platform.
+package imagetool
 
 import (
 	"embed"
@@ -10,16 +11,16 @@ import (
 // The image tool program build.py places in imagetool/ (see its README).
 // Without it the window still works and says the image tool is not bundled.
 //
-//go:embed all:imagetool
+//go:embed *
 var imageBundle embed.FS
 
-func bundledImageTool(cacheDir string) *connect.BundledImageTool {
-	program, err := imageBundle.ReadFile("imagetool/program")
+func Bundled(cacheDir string) *connect.BundledImageTool {
+	program, err := imageBundle.ReadFile("program")
 	if err != nil {
 		return nil
 	}
-	release, _ := imageBundle.ReadFile("imagetool/VERSION")
-	sum, _ := imageBundle.ReadFile("imagetool/SHA256")
+	release, _ := imageBundle.ReadFile("VERSION")
+	sum, _ := imageBundle.ReadFile("SHA256")
 	return &connect.BundledImageTool{
 		Program:  program,
 		Release:  strings.TrimSpace(string(release)),

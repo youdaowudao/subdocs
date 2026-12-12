@@ -264,6 +264,18 @@ func (b *QuickConnect) finishModels() {
 }
 
 func (b *QuickConnect) Run(selected []string, pasted map[string]string) QuickView {
+	return b.run(selected, pasted, "")
+}
+
+// ImportOne applies a single targeted website link in the Mac window.
+func (b *QuickConnect) ImportOne(app, key, name string) QuickView {
+	if app != LinkAppImage && app != LinkAppCodex && app != LinkAppAntigravity {
+		return QuickView{}
+	}
+	return b.run([]string{app}, map[string]string{app: key}, displayName(name))
+}
+
+func (b *QuickConnect) run(selected []string, pasted map[string]string, name string) QuickView {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.endWebsite()
@@ -291,7 +303,7 @@ func (b *QuickConnect) Run(selected []string, pasted map[string]string) QuickVie
 		}
 		credential, retry := b.retry[r.App]
 		if raw, provided := pasted[r.App]; provided {
-			credential = Credential{App: r.App, Key: raw}
+			credential = Credential{App: r.App, Key: raw, Name: name}
 			retry = false
 		} else if !retry {
 			if keys[r.App] == "" {

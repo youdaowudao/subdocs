@@ -4,7 +4,7 @@ package connect
 
 // Actual Mac candidate command/normal-entry integration using a synthetic local gateway.
 // The actual App and CLI must read the same synthetic per-user file;
-// no gateway settings are passed in session or process environment.
+// During the first pair of launches an alternate local URL tests precedence.
 import (
 	"context"
 	"encoding/json"
@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -53,7 +54,8 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		}
 	}
 	const key = "sk-synthetic-mac-native-file"
-	const rotatedKey = "sk-synthetic-mac-native-rotated"
+	const rotatedKey = "synthetic_mac_native_rotated"
+	var noModels atomic.Bool
 	token := fmt.Sprint(time.Now().UnixNano() % 100000000)
 	var mu sync.Mutex
 	var requests []string
@@ -70,11 +72,17 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		mu.Lock()
 		requests = append(requests, fmt.Sprintf("%s %s fixture=%s", r.Method, r.URL.Path, label))
 		mu.Unlock()
+		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/environment")
+		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/legacy-file")
 		if !ok {
 			w.WriteHeader(401)
 			return
 		}
 		if r.Method == "GET" && r.URL.Path == "/v1beta/models" {
+			if noModels.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"models": []map[string]string{{"name": "models/gemini-3.8-flash"}}})
 			return
 		}
@@ -195,10 +203,19 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 			t.Fatal("missing conflicting gateway field")
 		}
 	}
-	// Invalid and external mixed credentials must leave baseline untouched.
-	invoke(true, "sk-synthetic-rejected", "connect", false)
+	// An incomplete input cannot be installed. A complete key still installs
+	// when the service rejects it; the refusal must appear as a warning.
+	invoke(true, "short", "connect", false)
 	if out, _ := os.ReadFile(user); string(out) != string(baselineBytes) {
-		t.Fatal("invalid key changed configuration")
+		t.Fatal("short input overwrote baseline")
+	}
+	invoke(true, "sk-synthetic-rejected", "connect", true)
+	if out, _ := os.ReadFile(user); !strings.Contains(string(out), "sk-synthetic-rejected") {
+		t.Fatal("refusal prevented local configuration")
+	}
+	invoke(true, "", "restore", true)
+	if err := os.WriteFile(user, baselineBytes, 0600); err != nil {
+		t.Fatal(err)
 	}
 	invoke(false, key, "connect", false, "AGY_LLM_GATEWAY_URL=http://127.0.0.1:1")
 	if out, _ := os.ReadFile(user); string(out) != string(baselineBytes) {
@@ -236,7 +253,10 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 			t.Fatal("metadata leaked key or missing")
 		}
 	}
+	discover := os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1"
+	noModels.Store(discover)
 	writeConfig(key)
+	noModels.Store(false)
 	t.Log("Candidate wrote 0600 shared native configuration; no gateway environment or machine policy")
 	inspectConfig := func(label, expected string) {
 		info, err := os.Stat(user)
@@ -272,17 +292,14 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		t.Fatal("candidate modified unrelated initial settings")
 	}
 
-	discover := os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1"
+	m, _ := firstReadback["models"].(map[string]any)
 	if discover {
-		delete(firstReadback, "models")
-		data, err := json.Marshal(firstReadback)
-		if err != nil {
-			t.Fatal(err)
+		if m["defaultModelId"] != nil || m["list"] != nil {
+			t.Fatal("failed lookup left stale models")
 		}
-		if err := os.WriteFile(user, data, 0600); err != nil {
-			t.Fatal(err)
-		}
-		t.Log("Discovery experiment: no list or default before opening App and CLI")
+		t.Log("503 on import; signed command wrote no list or default before opening App and CLI")
+	} else if m["defaultModelId"] != "gemini-3.8-flash" || m["list"] == nil {
+		t.Fatal("successful model list not installed")
 	}
 	apple := func(script string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -323,6 +340,21 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		t.Fatal("refusing existing App process")
 	}
 	defer quitApp()
+	// Keep the same synthetic server but identify the source of the chosen
+	// URL from its path. Do not change an existing launchd binding or file.
+	legacySettings := filepath.Join(os.Getenv("HOME"), ".antigravity", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(legacySettings), 0700); err != nil {
+		t.Fatal(err)
+	}
+	legacyJSON, _ := json.Marshal(map[string]any{"gateway": map[string]any{"enabled": true, "wireProtocol": "genai", "apiKey": key, "url": gateway.URL + "/legacy-file"}})
+	if err := os.WriteFile(legacySettings, legacyJSON, 0600); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(legacySettings)
+	if err := exec.Command("launchctl", "setenv", "AGY_LLM_GATEWAY_URL", gateway.URL+"/environment").Run(); err != nil {
+		t.Fatal(err)
+	}
+	defer exec.Command("launchctl", "unsetenv", "AGY_LLM_GATEWAY_URL").Run()
 	for i := 1; i <= 2; i++ {
 		name := fmt.Sprintf("app%d", i)
 		if i == 1 {
@@ -384,7 +416,7 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 	// LaunchServices, not via AppleEvents automation of Terminal. No gateway
 	// values are passed to this shell. It is a disposable test artifact.
 	script := filepath.Join(dir, "mac-session-cli.command")
-	contents := "#!/bin/zsh -l\n" + quote(cli) + " --print-timeout 30s -p " + quote("test-cli-"+token) + " >" + quote(terminalOut) + " 2>&1\n" +
+	contents := "#!/bin/zsh -l\nexport AGY_LLM_GATEWAY_URL=" + quote(gateway.URL+"/environment") + "\n" + quote(cli) + " --print-timeout 30s -p " + quote("test-cli-"+token) + " >" + quote(terminalOut) + " 2>&1\n" +
 		"result=$?\ncat " + quote(terminalOut) + "\nprintf '%s\\n' \"$result\" >" + quote(terminalCode) + "\n"
 	if err := os.WriteFile(script, []byte(contents), 0700); err != nil {
 		t.Fatal(err)
@@ -446,14 +478,24 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		t.Fatal("client processes did not normally exit; leave product safety guard enabled")
 	}
 	waitClients()
+	if err := exec.Command("launchctl", "unsetenv", "AGY_LLM_GATEWAY_URL").Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(legacySettings); err != nil {
+		t.Fatal(err)
+	}
 	// The new process must observe a replacement key from the same file,
 	// without environment refresh or a dedicated App launcher.
-	if discover {
-		if err := os.WriteFile(user, originalData, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	writeConfig(rotatedKey)
+	rotated, _ := os.ReadFile(user)
+	var fresh map[string]any
+	if json.Unmarshal(rotated, &fresh) != nil {
+		t.Fatal("new key invalid configuration")
+	}
+	freshModels, _ := fresh["models"].(map[string]any)
+	if freshModels["defaultModelId"] != "gemini-3.8-flash" || freshModels["list"] == nil {
+		t.Fatal("normal model path unproven")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, cli, "--print-timeout", "30s", "-p", "test-rotated-"+token)

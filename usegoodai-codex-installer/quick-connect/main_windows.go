@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"usegoodai-quick-connect/connect"
+	"usegoodai-quick-connect/imagetool"
 )
 
 // singleInstanceID keeps one window per user; later launches hand their
@@ -83,7 +84,7 @@ func runWindow(eventName string) {
 		ImageHome:   codexHome,
 	}
 	// A nil *BundledImageTool must not become a non-nil interface.
-	if tool := bundledImageTool(filepath.Join(webviewDataPath(), "image-tool")); tool != nil {
+	if tool := imagetool.Bundled(filepath.Join(webviewDataPath(), "image-tool")); tool != nil {
 		service.Image = tool
 	}
 	service.ModelsHome = codexHome

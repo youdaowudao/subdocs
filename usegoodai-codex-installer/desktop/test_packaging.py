@@ -18,7 +18,6 @@ import packaging
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 POWERSHELL = PROJECT_ROOT / "codex-domestic-models/.dev-tools/pwsh/pwsh"
-ASSISTANT_RUNNER = PROJECT_ROOT / "quick-connect/macapp/run.command"
 # The macOS runner of GitHub Actions builds only the Mac assistant.
 MAC_ONLY = os.environ.get("USEGOODAI_MAC_ONLY") == "1"
 
@@ -60,9 +59,13 @@ class DesktopPackagingTests(unittest.TestCase):
             self.assertIn("退出码：7", result.stdout)
             self.assertIn("按回车结束", result.stdout)
 
-    def test_only_the_assistant_runner_reads_the_clipboard(self) -> None:
-        self.assertIn('/bin/bash "$resource_dir/install.sh"\nresult=$?', packaging.TERMINAL_RUNNER)
-        self.assertIn('/bin/bash "$resource_dir/install.sh" --from-app\n', ASSISTANT_RUNNER.read_text())
+    def test_native_assistant_does_not_require_terminal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "launcher"
+            source.write_bytes(b"launcher")
+            app = packaging.mac_application(Path(tmp) / "test.app", "test", "1.2.0", {}, runner=None, launcher=source)
+            self.assertFalse((app / "Contents/Resources/run.command").exists())
+            self.assertNotIn("NSAppleEventsUsageDescription", plistlib.loads((app / "Contents/Info.plist").read_bytes()))
 
     def test_zip_application_keeps_folder_and_execute_bits(self) -> None:
         with tempfile.TemporaryDirectory(dir=packaging.WORK_ROOT) as temporary:
@@ -80,31 +83,9 @@ class DesktopPackagingTests(unittest.TestCase):
             self.assertEqual(modes["测试.app/Contents/Info.plist"], 0o100644)
 
     @unittest.skipIf(MAC_ONLY, "Mac 打包只生成快速接入助手")
-    def test_actual_artifacts_have_correct_architecture_and_original_payloads(self) -> None:
-        output = PROJECT_ROOT / "dist/desktop"
-        for title, script in (("3.Codex国产模型导入", "codex-models"),):
-            executable = output / "Windows-x64" / f"{title}.exe"
-            data = executable.read_bytes()
-            self.assertEqual(data[:2], b"MZ")
-            pe_offset = struct.unpack_from("<I", data, 0x3C)[0]
-            self.assertEqual(data[pe_offset:pe_offset + 4], b"PE\0\0")
-            self.assertEqual(struct.unpack_from("<H", data, pe_offset + 4)[0], 0x8664)
-            self.assertEqual(struct.unpack_from("<H", data, pe_offset + 24 + 68)[0], 3, "双击必须打开控制台窗口")
-            with zipfile.ZipFile(executable) as archive:
-                self.assertEqual(set(archive.namelist()), {"start.ps1", "install.ps1"})
-                original = (PROJECT_ROOT / "install" / f"{script}.ps1").read_bytes().removeprefix(b"\xef\xbb\xbf")
-                self.assertEqual(archive.read("install.ps1").removeprefix(b"\xef\xbb\xbf"), original)
-            app = output / "Mac-Apple芯片" / f"{title}.app/Contents"
-            info = plistlib.loads((app / "Info.plist").read_bytes())
-            self.assertEqual(info["CFBundleDisplayName"], title)
-            version = (PROJECT_ROOT / "codex-domestic-models/VERSION").read_text().strip()
-            self.assertEqual(info["CFBundleShortVersionString"], version)
-            self.assertEqual(info["CFBundleVersion"], version)
-            launcher = app / "MacOS" / info["CFBundleExecutable"]
-            self.assertEqual(struct.unpack_from("<II", launcher.read_bytes()), (0xFEEDFACF, 0x0100000C))
-            self.assertTrue(os.access(launcher, os.X_OK))
-            self.assertEqual((app / "Resources/install.sh").read_bytes(), (PROJECT_ROOT / "install" / f"{script}.sh").read_bytes())
-            self.assertEqual((app / "Resources/run.command").read_text(), packaging.TERMINAL_RUNNER)
+    def test_one_window_per_platform(self) -> None:
+        for folder, suffix in (("Mac-Apple芯片", "*.app"), ("Windows-x64", "*.exe")):
+            self.assertEqual(len(list((PROJECT_ROOT / "dist/desktop" / folder).glob(suffix))), 1)
 
     @unittest.skipIf(MAC_ONLY, "Mac 打包只生成快速接入助手")
     def test_assistant_windows_artifacts(self) -> None:
@@ -130,19 +111,25 @@ class DesktopPackagingTests(unittest.TestCase):
             info = plistlib.loads((contents / "Info.plist").read_bytes())
             self.assertEqual(info["CFBundleDisplayName"], name)
             self.assertEqual(info["CFBundleIdentifier"], "com.usegoodai.codex-config")
-            self.assertEqual(info["CFBundleShortVersionString"], "1.1.20")
-            self.assertEqual(info["CFBundleVersion"], "1.1.20")
+            self.assertEqual(info["CFBundleShortVersionString"], "1.2.0")
+            self.assertEqual(info["CFBundleVersion"], "1.2.0")
             self.assertEqual(info["CFBundleURLTypes"], [{"CFBundleURLName": "com.usegoodai.import", "CFBundleURLSchemes": ["usegoodai"]}])
-            self.assertIs(info["LSUIElement"], True)
-            self.assertEqual((contents / "Resources/install.sh").read_bytes(), (PROJECT_ROOT / "install/codex.sh").read_bytes())
-            self.assertEqual((contents / "Resources/run.command").read_bytes(), ASSISTANT_RUNNER.read_bytes())
-            self.assertEqual((contents / "Resources/antigravity.sh").read_bytes(), (PROJECT_ROOT / "install/antigravity.sh").read_bytes())
-            self.assertEqual(sorted(path.name for path in (contents / "Resources").iterdir()), ["antigravity.sh", "install.sh", "run.command"])
+            self.assertFalse(info.get("LSUIElement", False))
+            self.assertNotIn("NSAppleEventsUsageDescription", info)
+            resources = contents / "Resources"
+            scripts = ["antigravity.sh", "codex-models.sh"]
+            self.assertEqual(sorted(path.name for path in resources.iterdir()), scripts)
+            for script in scripts:
+                self.assertEqual((resources / script).read_bytes(), (PROJECT_ROOT / "install" / script).read_bytes())
             launcher = contents / "MacOS" / info["CFBundleExecutable"]
             self.assertEqual(struct.unpack_from("<II", launcher.read_bytes()), (0xFEEDFACF, 0x0100000C))
             # The link-aware launcher, not the generic terminal one.
             self.assertIn(b"usegoodai-quick-connect/macapp", launcher.read_bytes())
-            for path in (launcher, contents / "Resources/run.command", contents / "Resources/install.sh"):
+            self.assertIn(b"usegoodai-quick-connect/frontend", launcher.read_bytes())
+            release = PROJECT_ROOT.parent / "docs/public/install/usegoodai-imagines-tool/releases"
+            image = next((release / "v0.10.12").glob("*-darwin-arm64"))
+            self.assertIn(image.read_bytes(), launcher.read_bytes(), "完整内置生图程序")
+            for path in (launcher, *(resources / name for name in scripts)):
                 self.assertTrue(os.access(path, os.X_OK), path)
             if sys.platform == "darwin":
                 subprocess.run(["/usr/bin/plutil", "-lint", str(contents / "Info.plist")], check=True)
