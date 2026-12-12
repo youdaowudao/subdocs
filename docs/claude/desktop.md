@@ -12,13 +12,15 @@ Claude Desktop 是 Anthropic 的桌面应用，包含 Chat、Cowork 和 Code 等
 
 ## Windows 推荐：用接入助手一键连接
 
-适用于从 [Claude 下载页](https://claude.com/download) 或 Microsoft Store 安装的 Claude Desktop。微软商店版使用 1.2.3 或更新的接入助手。
+适用于从 [Claude 下载页](https://claude.com/download) 或 Microsoft Store 安装的 Claude Desktop。电脑上装了 Claude Code CLI 时，助手会用同一把密钥一起接入。
 
-1. 打开接入助手（没有就按 [快速开始第 2 步](/quick-start#quick-connect-helper) 获取），切到 **Claude** 页签。还没装 Claude Desktop 时，点卡片里的 **官网下载**；打不开官网就进 QQ 群在群文件下载。
-2. 点 **打开中转站 API 密钥页**，选 Claude 分组的密钥，点 **一键导入 Claude**，浏览器询问时点 **打开**。网站导入不了时，复制密钥，点助手里的 **手动粘贴 Key**，粘贴后点 **一键连接**。助手会先关闭 Claude，再写入这把密钥能用的全部 Claude 模型（Fable、Opus、Sonnet、Haiku）。
-3. 重新打开 Claude Desktop，新建对话，发送 `测试`。能回复就接入完成了。
+1. 保存任务，打开[接入助手](/quick-start#quick-connect-helper)。没看到小窗时，点 **一键接入**。
+2. 只勾选 **Claude**，点 **接入**。浏览器打开密钥页后，在 Claude 分组那一行点 **一键导入 Claude**。浏览器询问时点 **打开**。
+3. 看到 **导入成功** 后，重新打开 Claude Desktop，新建对话，发送 `测试`。
 
-电脑装了 Claude Code CLI 时，助手会用同一个 Key 自动一起接入；没装 CLI 就跳过，不提示。余额为 0 时助手会提示先充值。要改回官方账号，在助手 Claude 页点右下角 **恢复官方登录**。
+有密钥时，点 Claude 这一行右边的粘贴图标就能直接填写。余额不足或暂时断网时，已有的完整密钥仍会保存。恢复后重新打开 Claude 获取模型。
+
+要改回官方账号，关闭小窗，在助手 **Claude** 页点 **恢复官方登录**。
 
 <a id="claude-powershell"></a>
 

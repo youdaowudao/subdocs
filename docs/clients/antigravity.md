@@ -22,31 +22,16 @@ Antigravity（反重力）是 Google 的 AI 编程助手，能写代码、改文
 
 ## 3. 一键接入
 
-### Windows
+### Windows 和 Apple 芯片 Mac
 
-1. [下载接入助手](/download/usegoodai-quick-connect-windows-x64.exe)，双击打开。提示“已保护你的电脑”时点 **更多信息** → **仍要运行**。
-2. 切到 **Antigravity** 页签，点 **手动粘贴 Key**，粘贴密钥，点 **一键连接**。
-3. App：彻底退出后从开始菜单或桌面重新打开。CLI：关闭整个终端程序（包括 Windows Terminal），从开始菜单重新打开，运行 `agy`。
+1. 退出 Antigravity App 和正在运行的 `agy`。Mac 的 App 低于 2.37.0、CLI 低于 1.5.22 时先升级。
+2. 打开[Windows 接入助手](/download/usegoodai-quick-connect-windows-x64.exe)或 [Mac 接入助手](/download/usegoodai-quick-connect-mac-arm64.zip)。[首次打开遇到拦截](/quick-start#quick-connect-helper)时按系统提示放行。
+3. 在小窗只勾选 **Antigravity**，点这一行右边的粘贴图标，填入 Gemini 分组密钥，点 **接入**。Windows 没看到小窗时点 **一键接入**。
+4. 看到 **导入成功** 后，从原来的入口重新打开 App。用 CLI 时，关闭整个终端程序再打开，运行 `agy`。
 
-App 和 CLI 共用这份设置，接一次两个都能用。
+### Linux 和 Mac 终端
 
-### Mac
-
-已实测 Antigravity App 2.37.0、CLI 1.5.22。低于这两个版本先升级。App 和 CLI 共用当前用户的配置，接一次两个都能用。
-
-1. 彻底退出 App（Cmd-Q）及正在运行的 agy。
-2. 打开 [Mac 接入助手](/download/usegoodai-quick-connect-mac-arm64.zip)，首次打开到「系统设置 → 隐私与安全性」点「仍要打开」。选择 **Antigravity** → **1. 接入/换 Key**，按提示输入密钥；也可在网站 API 密钥页点一键导入。
-3. 从程序坞（Dock）或「应用程序」正常打开 App；CLI 关闭整个终端程序再打开，运行 `agy`。
-
-不使用助手时，第 2 步也可直接在终端运行：
-
-```bash
-curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash
-```
-
-### Linux
-
-已实测 App 2.37.0、CLI 1.5.22 所用的原生配置。低于这两个版本先升级；本机需已有 Python 3。App 和 CLI 接一次即可。
+Mac 和 Linux 也能通过终端接入。Linux 需有 Python 3，App 低于 2.37.0、CLI 低于 1.5.22 时先升级。
 
 1. 完全退出 Antigravity App 和正在运行的 agy。
 2. 打开终端，运行下面命令，按提示输入密钥：
@@ -66,7 +51,7 @@ curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash
 <details>
 <summary>改了哪些设置</summary>
 
-Windows 改当前用户注册表环境变量；Mac 和 Linux 改当前用户的 `~/.gemini/config/config.json`。不需要管理员权限。Mac 和 Linux 的密钥保存在权限为 600 的用户配置文件中。
+Windows 改当前用户的环境变量。Mac 和 Linux 改当前用户的 `~/.gemini/config/config.json`。不需要管理员权限。Mac 和 Linux 的密钥保存在权限为 600 的用户配置文件中。
 
 </details>
 
@@ -81,7 +66,7 @@ Mac / Linux：退出 App 和 agy，在终端运行：
 curl -fsSL https://docs.usegoodai.com/install/antigravity.sh | bash -s -- restore
 ```
 
-App 和 CLI 同时恢复。Mac 也可双击助手选 **Antigravity** → **3. 恢复官方登录**。
+App 和 CLI 一起恢复到首次接入前的持久配置。Mac 临时网关变量的备份位置会在终端显示。
 
 重新打开 App 或终端，就回到原来的登录方式。
 

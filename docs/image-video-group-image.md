@@ -23,7 +23,10 @@ title: 安装生图工具
 
 ## 2. 安装生图工具
 
-用接入助手的，按 [快速开始 → 一键导入](/quick-start#_3-一键导入) 点画图那把密钥的「一键导入」即可，不用运行下面的命令。
+Windows 和 Apple 芯片 Mac 打开[接入助手](/quick-start#quick-connect-helper)，只勾选 **生图工具**。点该行右边的粘贴图标，填入专门画图分组密钥，点 **接入**。看到 **导入成功** 就做第 3 步。
+
+<details>
+<summary>Linux、Intel 芯片 Mac 或使用终端安装</summary>
 
 Windows 按 `Win + X`，点击 **终端** 或 **Windows PowerShell**；Mac 和 Linux 打开 **终端**。粘贴对应命令运行：
 
@@ -40,11 +43,6 @@ curl -fsSL https://docs.usegoodai.com/install/usegoodai-imagines-tool/install.sh
 :::
 
 首次安装看到“请输入专门画图分组 Key”时，粘贴第 1 步复制的 Key，按回车。没有 Key 时直接回车，先装好工具，之后再补；不会反复要求输入。支持 x64 Windows、x64 Linux 和 Mac（Apple 芯片和 Intel 芯片）。
-
-<details>
-<summary>不想用 PowerShell？</summary>
-
-直接[下载工具合集 ZIP](/download/usegoodai-tools.zip)，解压后按系统打开。Windows 只有一个 `1.UseGoodAI中转快速接入助手.exe`，在助手下方点**生图工具**，再点**打开中转站 API 密钥页**，选画图分组的密钥点**一键导入**。Mac 先双击打开一次 `1.UseGoodAI中转快速接入助手.app`，再双击 `2.UseGoodAI生图工具.app`，装好后保持窗口打开，到网站选**专门画图分组**的密钥点「一键导入」，或把 Key 粘贴进窗口。
 
 </details>
 
@@ -131,7 +129,7 @@ curl -fsSL https://docs.usegoodai.com/install/usegoodai-imagines-tool/install.sh
 
 | 遇到的问题 | 处理方法 |
 | --- | --- |
-| 安装器提示 Key 无效，或生图返回鉴权错误 | 在 Windows 助手或 Mac 第二个 App 里重新导入画图 Key；终端用户打开下方“终端更换画图 Key” |
+| 安装器提示 Key 无效，或生图返回鉴权错误 | 在助手中勾选 **生图工具**，粘贴新的画图密钥，再点 **接入**。终端用户打开下方“终端更换画图 Key” |
 | 刚安装或更新后，生图时弹出权限申请 | 完全退出 Codex 再重新打开，新建任务后再试 |
 | 提示连不上 api.usegoodai.com | 按提示处理，不用重启 Codex：开着 VPN 时，在 VPN 软件里打开「系统代理」或「TUN / 增强模式」（不支持 PAC 自动代理）；提示 VPN 没有响应时，先打开 VPN 软件；没开 VPN 时检查网络 |
 | Codex 只回复图片路径，没有显示图片 | 对 Codex 说“把图片直接显示在对话里” |
