@@ -102,6 +102,16 @@ def inspect(archive, index, info):
         info['foreground'] = run([str(WORK / 'window'), str(app), str(screen), '一键接入.*Antigravity'])
         info['actual_first_launch'] = 'foreground picker observed'
     info['quarantine_check'] = 'expected prompt and Open Anyway verified'
+    if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(summary, 'a', encoding='utf-8') as out:
+            print(f"### {archive.name} 的隔离下载检查", file=out)
+            print("已核对整体签名、首次拦截和系统设置中的「仍要打开」。", file=out)
+            if info.get('admin_prompt'):
+                print("\n**放行后首次启动未验证。** 系统认证窗口在前台，等待管理员密码。"
+                      "本项到此结束，普通解压副本的窗口验收单独记录。", file=out)
+            else:
+                print("\n已在前台识别助手的接入小窗。", file=out)
+            print(f"\nSHA-256 `{info['sha256']}`", file=out)
     print(json.dumps({k: info[k] for k in ('sha256', 'quarantine_check', 'actual_first_launch')}), flush=True)
 
 

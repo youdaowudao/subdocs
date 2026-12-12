@@ -87,6 +87,10 @@ case "scroll":
     Thread.sleep(forTimeInterval:0.2)
     CGEvent(scrollWheelEvent2Source:nil,units:.line,wheelCount:1,wheel1:-22,wheel2:0,wheel3:0)?.post(tap:.cghidEventTap)
 case "auth":
-    guard flat.contains("password") || flat.contains("authenticate") || flat.contains("密码") else {exit(10)}
+    // A password label in the underlying settings window is not a challenge.
+    guard front == "com.apple.LocalAuthentication.UIAgent",
+          flat.contains("administrator") || flat.contains("管理员"),
+          flat.contains("password") || flat.contains("密码"),
+          flat.contains("cancel") || flat.contains("取消") else {exit(10)}
 default: exit(2)
 }
