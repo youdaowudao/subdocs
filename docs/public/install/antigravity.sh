@@ -805,8 +805,8 @@ mac_native_main() {
     elif [[ -n "${USEGOODAI_KEY:-}" ]]; then key="$USEGOODAI_KEY";unset USEGOODAI_KEY
     else
       if ! { exec 3</dev/tty; } 2>/dev/null; then mac_fail '请在终端运行接入命令并输入 Key。';return 1;fi
-      printf '请输入 Gemini 分组 API Key：' >&2
-      IFS= read -rs -u 3 key || return 1;printf '\n' >&2
+      # read -s turns off echo before it displays its own prompt (-p).
+      IFS= read -rs -u 3 -p '请输入 Gemini 分组 API Key：' key || return 1;printf '\n' >&2
     fi
     if [[ "$system" = Darwin ]];then
       [[ "$key" =~ ^[A-Za-z0-9_-]{16,128}$ ]] || { mac_fail '请粘贴完整的 UseGoodAI 密钥，配置没有改动。';return 1; }

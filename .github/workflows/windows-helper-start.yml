@@ -7,7 +7,7 @@ name: Windows 助手打开稳妥性测试
 on:
   workflow_dispatch:
   push:
-    branches: [actions-test]
+    branches: [actions-test, actions-test-2]
     paths:
       - docs/public/download/usegoodai-quick-connect-windows-x64.exe
       - usegoodai-codex-installer/quick-connect/tools/windows_start_check.ps1

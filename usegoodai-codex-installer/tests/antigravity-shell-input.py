@@ -10,6 +10,7 @@ import select
 import signal
 import subprocess
 import tempfile
+import termios
 import time
 import unittest
 
@@ -87,6 +88,8 @@ class InputTests(unittest.TestCase):
                 self.assertTrue(receive(), output)
             if manual is None:
                 self.assertNotIn(PATH_PROMPT, output)
+            self.assertFalse(termios.tcgetattr(master)[3] & termios.ECHO,
+                             "echo must already be off when the Key prompt is visible")
             os.write(master, KEY + b"\n")
             while receive():
                 pass

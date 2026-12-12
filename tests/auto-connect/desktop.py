@@ -52,6 +52,13 @@ def wait_for(fn, message, timeout=65):
     raise RuntimeError(message)
 
 
+class FixtureServer(ThreadingHTTPServer):
+    # On macOS a non-root user may bind a low port only on the wildcard
+    # address. Accept requests exclusively from this disposable runner.
+    def verify_request(self, request, address):
+        return address[0] == '127.0.0.1'
+
+
 class SyntheticSite(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -165,7 +172,7 @@ def prepare():
     support['impersonate_api'](paths,report)
     assert socket.gethostbyname(host)=='127.0.0.1'
     assert all(step['code']==0 for step in report['impersonation']['steps'])
-    server=ThreadingHTTPServer(('127.0.0.1',443),SyntheticSite)
+    server=FixtureServer(('127.0.0.1' if WIN else '0.0.0.0',443),SyntheticSite)
     tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(str(paths['cert']),str(paths['key']))
     server.socket=tls.wrap_socket(server.socket,server_side=True)
