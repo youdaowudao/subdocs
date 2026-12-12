@@ -53,4 +53,3 @@
 #quick-submit:disabled{color:#627484;background:#ebf0f4}
 .quick-pane[aria-busy=true] #quick-submit{color:#0b685f;background:#e3f6f3}
 @media (max-height:460px){.quick-pane,.quick-pane.quick-mac{padding:15px 19px}.quick-line{min-height:43px}.quick-header{padding-bottom:6px}}
-
