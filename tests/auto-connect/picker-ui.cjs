@@ -21,7 +21,7 @@ function bridge({mac, ready}) {
     Info: async () => ({version:'test'}), Status:status, ClaudeStatus:status, ImageStatus:status,
     ModelsStatus:status, AntigravityStatus:status, CheckUpdate: async () => ({}),
     TakeLaunchLinks: async () => [], ClipboardKey: async () => '',
-    ParseLink: async app => ({ ok: true, app, key:'example_test_website', name:'example' }),
+    ParseLink: async app => app==='bad' ? {ok:false, result:{tone:'error',message:'链接不完整。'}} : ({ ok: true, app, key:'example_test_website', name:'example' }),
   }
   const picker = {
     async Choices() {
@@ -49,8 +49,10 @@ function bridge({mac, ready}) {
     async CopyLink() { window.calls.push('copy'); return true },
     async Supply(app) {
       window.calls.push(['supply', app])
+      if (window.slowLink) await new Promise(resolve=>setTimeout(resolve,450))
       rows = rows.map(row => app === row.app ? {...row, selected:false, waiting:false, ready:true, imported:true} : row)
-      return {rows: structuredClone(rows)}
+      return {rows: structuredClone(rows), ...(rows.some(row => row.waiting)
+        ? {website:'keys',note:'在网站点对应的「一键导入」。没有密钥时先点「创建密钥」。'} : {})}
     }
   }
   window.go = { main: {App:main}, connect:{QuickConnect:picker} }
@@ -118,6 +120,34 @@ async function main() {
     await image.evaluate(() => emit('import-link','image'))
     await front(image,'#quick-total')
     assert.deepEqual(await image.evaluate(() => calls), [['run',['image'],[]],'website','copy',['supply','image']])
+    for (const mac of [false,true]) {
+      const active=await pageFor(mac,['antigravity','models','claude'])
+      await front(active,'#quick-submit')
+      await active.evaluate(()=>{window.needKeys=true;window.slowLink=true})
+      await active.click('#quick-submit')
+      await front(active,'#quick-copy')
+      await active.evaluate(()=>emit('import-link','bad'))
+      await active.getByText('链接不完整。',{exact:true}).waitFor()
+      await active.evaluate(()=>emit('import-link','antigravity'))
+      await active.getByRole('button',{name:'正在接入…'}).waitFor()
+      assert.equal(await active.locator('#quick-submit').isDisabled(),true)
+      await front(active,'#quick-total')
+      assert.deepEqual(await checked(active),['codex','image'])
+      assert.match(await active.innerText('#quick-total'),/1 项，2 项未完成/)
+      for (let i=0;i<2;i++) {
+        await active.evaluate(()=>emit('import-link','codex'))
+        await active.waitForFunction(n=>calls.filter(a=>Array.isArray(a)&&a[0]==='supply').length===n,i+2)
+        await active.waitForFunction(()=>!document.querySelector('#quick-submit').disabled)
+        assert.deepEqual(await checked(active),['image'])
+        assert.match(await active.innerText('#quick-total'),/2 项，1 项未完成/)
+        assert.match(await active.innerText('#quick-hint'),/还缺生图工具/)
+      }
+      await capture(active,mac?'mac-pending-legacy':'pending-legacy')
+      await active.evaluate(()=>emit('import-link','image'))
+      await active.locator('#quick-total').filter({hasText:'✓ 导入成功'}).waitFor()
+      assert.equal((await active.evaluate(()=>calls)).includes('cancel'),false)
+      await active.close()
+    }
     const manual = await pageFor(false, ['codex','image','claude','antigravity'])
     await manual.click('#quick-open')
     await manual.getByLabel('填写Codex密钥').click()

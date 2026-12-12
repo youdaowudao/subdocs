@@ -111,8 +111,8 @@ func TestBatchDefaultsAndNoImplicitWrites(t *testing.T) {
 	if !v.Rows[1].Waiting || calls.Load() != 0 {
 		t.Fatal("shared key masqueraded as image key")
 	}
-	if x := b.Supply("codex", fixtureKey+"z", ""); x.Rows != nil {
-		t.Fatal("unselected link changed the batch")
+	if x := b.Supply("unknown", fixtureKey+"z", ""); x.Rows != nil {
+		t.Fatal("unknown link changed the batch")
 	}
 	v = b.Supply("image", "custom-fixture-1234", "画图")
 	if !v.Rows[1].Imported || !strings.Contains(v.Rows[1].Message, "IP") || calls.Load() != 1 || *stops != 0 {
@@ -195,6 +195,42 @@ func TestBatchOnlyOneMissingWebsite(t *testing.T) {
 	b.receive(h, []Credential{{App: "antigravity", Key: fixtureKey}})
 	if len(notify) != 0 {
 		t.Fatal("late callback accepted")
+	}
+}
+
+func TestLegacyLinkKeepsOtherPendingRows(t *testing.T) {
+	for _, mac := range []bool{false, true} {
+		b, s, g, stops := fixtureBatch(t)
+		b.opts.Mac = mac
+		stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/auto-connect.json" {
+				w.WriteHeader(404)
+				return
+			}
+			w.WriteHeader(503)
+		}))
+		defer stub.Close()
+		s.BaseURL = stub.URL
+		b.Run([]string{"codex", "image"}, nil)
+		b.Website()
+		if v := b.Supply("antigravity", fixtureKey, ""); len(v.Rows) == 0 || !v.Rows[0].Waiting || !v.Rows[1].Waiting || g.attempts != 1 || v.Website != "keys" {
+			t.Fatal("independent explicit link discarded pending choices", v)
+		}
+		for i := 0; i < 2; i++ {
+			v := b.Supply("codex", fixtureKey+"a", "")
+			if len(v.Rows) == 0 || !v.Rows[0].Imported || !v.Rows[1].Selected || !v.Rows[1].Waiting || v.Website != "keys" || *stops != 1 {
+				t.Fatal("duplicate link restarted completed work", v)
+			}
+		}
+		if v := b.Supply("codex", fixtureKey+"b", ""); len(v.Rows) == 0 || *stops != 2 || !v.Rows[1].Waiting {
+			t.Fatal("replacement link ignored", v)
+		}
+		if v := b.Supply("image", fixtureKey+"c", ""); !v.Rows[1].Imported || v.Website != "" || !v.Rows[0].Imported || len(b.waiting()) != 0 {
+			t.Fatal(v)
+		}
+		if _, key := readStatus(s.CodexHome); key != fixtureKey+"b" {
+			t.Fatal("Codex credential not replaced")
+		}
 	}
 }
 

@@ -352,7 +352,7 @@ func (b *QuickConnect) Website() QuickView {
 	}
 	if b.site == "" {
 		b.site, b.link = "keys", site+"/keys"
-		b.note = "请在网站点「一键导入」，或粘贴密钥。"
+		b.note = "在网站点对应的「一键导入」。没有密钥时先点「创建密钥」。"
 		if offline {
 			b.note = ""
 			for i := range b.rows {

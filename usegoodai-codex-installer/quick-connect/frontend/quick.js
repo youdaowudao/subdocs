@@ -131,7 +131,10 @@ window.createQuickPicker = function createQuickPicker(api, { mac = false, refres
     heading.hidden = !count;
     copy.hidden = !view.website;
     copy.textContent = '复制链接';
-    setHint(view.note || (view.website === 'auto' ? '正在等待浏览器返回密钥…' : ''));
+    const missing = view.rows.filter(row => row.waiting && row.app !== 'models').map(row => names[row.app]);
+    setHint(view.website === 'keys' && missing.length
+      ? '还缺' + missing.join('、') + '。' + view.note
+      : view.note || (view.website === 'auto' ? '正在等待浏览器返回密钥…' : ''));
     setWorking(working);
     if (count) list.scrollTop = 0;
   }
@@ -167,15 +170,14 @@ window.createQuickPicker = function createQuickPicker(api, { mac = false, refres
     dismissed = value;
     try { localStorage.setItem('quick-dismissed', value); } catch {}
   }
-  async function close() {
+  async function close(dismiss = true) {
     if (working) return;
     generation++;
     if (mac) {
       if (done()) await open();
       return;
     }
-    if (!done()) remember(signature);
-    else remember('');
+    if (dismiss) remember(done() ? '' : signature);
     pane.close();
     list.replaceChildren();
     await api.Cancel();
@@ -226,12 +228,8 @@ window.createQuickPicker = function createQuickPicker(api, { mac = false, refres
     onIdle();
   });
   async function supply(app, key, name) {
-    if (!submitted || !opened() || !view.rows.some(row => row.app === app && row.selected)) return false;
-    const result = await api.Supply(app,key,name);
-    if (!result?.rows) return false;
-    generation++;
-    working = false;
-    render(result);
+    if (!submitted || !opened() || !view.rows.some(row => row.app === app)) return false;
+    await execute(() => api.Supply(app, key, name), false);
     return true;
   }
   return { open, opened, close, supply, render, setHint, execute, get working() {return working;} };

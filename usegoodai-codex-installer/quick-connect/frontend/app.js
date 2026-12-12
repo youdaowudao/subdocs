@@ -449,11 +449,13 @@ async function importLink({ raw, imageWasOpen }) {
   try {
     parsed = await bridge().ParseLink(raw);
   } catch (error) {
-    showNotice('error', '操作没有完成，请再试一次。');
+    if (quickPicker?.opened()) quickPicker.setHint('链接未能导入，请重试。');
+    else showNotice('error', '操作没有完成，请再试一次。');
     return;
   }
   if (!parsed.ok) {
-    showResult(parsed.result);
+    if (quickPicker?.opened()) quickPicker.setHint(parsed.result.message);
+    else showResult(parsed.result);
     return;
   }
   const target = parsed.needsTarget
@@ -462,7 +464,7 @@ async function importLink({ raw, imageWasOpen }) {
   const name = parsed.name || '';
   if (target && quickPicker?.opened()) {
     if (await quickPicker.supply(target, parsed.key, name)) return;
-    await quickPicker.close();
+    await quickPicker.close(false);
   }
   switch (target) {
     case 'image': {

@@ -367,15 +367,21 @@ func (b *QuickConnect) run(selected []string, pasted map[string]string, name str
 	return b.view()
 }
 
-// A website import or an explicit paste can satisfy one pending row. Never
-// apply a link to a different row. Dispatch unclaimed legacy links normally.
+// A website link is an explicit request for its own target. Keep all other
+// results and pending selections when that target was not in the first batch.
 func (b *QuickConnect) Supply(app, key, name string) QuickView {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for i := range b.rows {
 		r := &b.rows[i]
-		if r.App != app || !r.Selected || app == ToolModels {
+		if r.App != app || app == ToolModels {
 			continue
+		}
+		if r.Imported {
+			fresh, keys := b.inspect()
+			if fresh[i].Ready && keys[app] != "" && keys[app] == strings.TrimSpace(key) {
+				return b.view()
+			}
 		}
 		b.apply(r, Credential{App: app, Key: key, Name: displayName(name)}, false)
 		b.finishModels()

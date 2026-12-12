@@ -32,10 +32,18 @@ let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
 print("front=\(front) observed=\(text)")
 if flat.contains("damaged") || flat.contains("已损坏") || flat.contains("willdamage") {exit(20)}
 let notOpened = flat.contains("notopened") || flat.contains("未打开") || flat.contains("无法打开")
-let unverified = flat.contains("couldnotverify") || flat.contains("无法验证")
+let unverified = flat.contains("couldnotverify") || flat.contains("isnotabletoverify") || flat.contains("无法验证")
 let product = flat.contains("usegood") || flat.contains("接入助手")
 func click(_ labels: [String]) {
-    let matches = lines.filter { labels.contains($0.0) }
+    var matches = lines.filter { labels.contains($0.0) }
+    if action == "confirm" {
+        // Settings still shows a second "Open Anyway" behind the alert.
+        // Require the foreground button between Trash and Done, never the
+        // obscured button in the background pane.
+        guard let top = lines.first(where:{["movetotrash","移到废纸篓"].contains($0.0)})?.1,
+              let bottom = lines.first(where:{["done","完成"].contains($0.0)})?.1 else { exit(10) }
+        matches = matches.filter { $0.1.midY < top.midY && $0.1.midY > bottom.midY && abs($0.1.midX-bottom.midX) < 0.04 }
+    }
     guard matches.count==1 else {exit(10)}
     let rect = matches[0].1
     let p = CGPoint(x:rect.midX*display.width,y:(1-rect.midY)*display.height)
@@ -57,7 +65,7 @@ case "settings":
           flat.contains("blocked") || flat.contains("已阻止") || flat.contains("已阻止打开") else {exit(10)}
     click(["openanyway","仍要打开"])
 case "confirm":
-    guard product && unverified && (flat.contains("openanyway") || flat.contains("仍要打开")) else {exit(10)}
+    guard front=="com.apple.systempreferences" && product && unverified && (flat.contains("openanyway") || flat.contains("仍要打开")) else {exit(10)}
     click(["openanyway","仍要打开"])
 case "scroll":
     guard front=="com.apple.systempreferences", !notOpened,
