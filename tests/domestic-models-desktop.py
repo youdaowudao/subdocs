@@ -104,6 +104,8 @@ class Model(support['StandInModel']):
 
 def install_and_import():
     if win:
+        # Let inbox Windows PowerShell load its own modules, not the pwsh runner's.
+        os.environ.pop('PSModulePath', None)
         backend, launch, executable = driver['windows_app'](work, report)
         with zipfile.ZipFile(bundle) as archive:
             program = Path(archive.extract('Windows-x64/1.UseGoodAI中转快速接入助手.exe', work))
@@ -127,10 +129,16 @@ def install_and_import():
     tool = work/'tools/Mac-Apple芯片/3.Codex国产模型导入.app'
     run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(tool)])
     (home/'config.toml').write_text('model = "gpt-6.1-sol"\n')
+    prompt = work/'terminal-prompt'
+    run(['swiftc', str(repo/'tests/domestic-terminal-prompt.swift'), '-o', str(prompt)])
     run(['/usr/bin/open', '-n', str(tool)])
-    time.sleep(15)
+    time.sleep(8)
     run(['/usr/sbin/screencapture', '-x', str(report/'import.png')])
     state['entry'] = 'Mac App (no quarantine)'
+    if not (home/'usegoodai-models.managed.json').exists():
+        state['prompt'] = run([str(prompt), str(report/'import.png')]).strip()
+        time.sleep(15)
+        run(['/usr/sbin/screencapture', '-x', str(report/'after-prompt.png')])
     if not (home/'usegoodai-models.managed.json').exists():
         state['entry'] = 'Terminal runner fallback; App launch unverified'
         run(['/bin/bash', str(tool/'Contents/Resources/run.command')], input='\n')

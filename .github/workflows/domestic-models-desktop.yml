@@ -5,6 +5,7 @@ on:
     branches: [actions-test]
     paths:
       - tests/domestic-models-desktop.py
+      - tests/domestic-terminal-prompt.swift
       - .github/workflows/domestic-models-desktop.yml
 permissions:
   contents: read
@@ -39,6 +40,7 @@ jobs:
           ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence "$env:RUNNER_TEMP/domestic-desktop/readiness"
           if (-not $?) { throw 'Runner desktop not ready' }
       - name: 从合集导入后在官方 App 新建任务，核对本机模拟请求和文件
+        shell: bash
         run: python -B tests/domestic-models-desktop.py
       - uses: actions/upload-artifact@v5
         if: always()
