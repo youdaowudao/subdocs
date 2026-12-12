@@ -180,8 +180,17 @@ function Run-Case([string]$Name, [bool]$Success, [bool]$CloseEarly = $false) {
     if (!$Success) {
         Require ($text -match '\[失败\]' -and $text -match '尚未安装官方 ChatGPT 桌面版') 'Expected missing-app failure was not shown.'
     }
-    Assert-VisibleTarget ([IntPtr]$console.Current.NativeWindowHandle) ($Name+'-console')
+    $consoleHandle = [IntPtr]$console.Current.NativeWindowHandle
+    Assert-VisibleTarget $consoleHandle ($Name+'-console')
+    Assert-ConsoleBody $consoleHandle
+    $visibleText = Read-ConsoleText $consoleHandle
     Save-Screen ($Name+'-console')
+    Assert-ConsoleBody $consoleHandle
+    if ($Success) {
+        Require ($visibleText -match '已完成，[1-5]秒后自动关闭') 'Countdown missing from visible terminal text.'
+    } else {
+        Require ($visibleText -match '尚未安装官方ChatGPT桌面版') 'Missing-app error not visible in terminal.'
+    }
     if ($Success) {
         Require ($null -ne $firstCountdown -and -not $process.HasExited) 'Success did not leave a visible five-second countdown.'
         if ($CloseEarly) {

@@ -317,6 +317,38 @@ function Assert-VisibleTarget([IntPtr]$h,[string]$name,[scriptblock]$BeforeAttem
   }
   Capture "$name-obscured";throw "Actual target window not visibly foreground for $name"
 }
+# Read the visible terminal's text provider, never a prompt guessed from
+# the process name. The legacy broken console scrolls the same prompt forever.
+function Read-ConsoleText([IntPtr]$Window) {
+  $panel = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
+  $text = ''
+  foreach ($node in (@($panel) + @($panel.FindAll($desc,$all)))) {
+    $pattern = $null
+    if ($node.Current.IsOffscreen -or !$node.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {continue}
+    $value = ($pattern.GetVisibleRanges() | ForEach-Object { $_.GetText(-1) }) -join ''
+    $value = $value -replace '\s+', ''
+    if ($value.Length -gt $text.Length) {$text = $value}
+  }
+  return $text
+}
+function Assert-ConsoleBody([IntPtr]$window) {
+  # A floating dialog may cover the prompt while leaving the centre visible.
+  # Check text rows across the visible client area, including the left edge.
+  $rect=New-Object DesktopReadyNative+Rect
+  if (![DesktopReadyNative]::GetWindowRect($window,[ref]$rect) -or
+      (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $window) {throw 'Terminal is not in front'}
+  $area=[System.Windows.Forms.Screen]::FromHandle($window).WorkingArea
+  $bottom=[Math]::Min($rect.Bottom-12,$area.Bottom-1)
+  $right=[Math]::Min($rect.Right-18,$area.Right-1)
+  for ($y=$rect.Top+43; $y -lt $bottom; $y+=16) {
+    for ($x=$rect.Left+17; $x -lt $right; $x+=52) {
+      $point=[DesktopReadyNative+Point]::new($x,$y)
+      if ((Owner-Root ([DesktopReadyNative]::WindowFromPoint($point))) -ne $window) {
+        throw "Terminal text area obstructed at ($x,$y)"
+      }
+    }
+  }
+}
 function Dismiss-QuickPicker([IntPtr]$Handle, [string]$Label) {
   # Only for tests of the pre-existing tools on the home screen. A repeated
   # start with the same missing tools may remember a dismissal.

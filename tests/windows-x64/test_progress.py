@@ -108,6 +108,42 @@ class IdleTest(unittest.TestCase):
             self.assertEqual(execute.call_count, 1)
 
 
+    def test_diagnostics_keep_their_scope_and_never_override_failures(self):
+        (self.report/'environment.json').write_text(json.dumps({
+            'architecture': 'AMD64', 'productType': 1, 'session': 1, 'caption': 'Windows 10'
+        }))
+        (self.report/'completion.json').write_text('{"passed":true}')
+        (self.report/'scope.txt').write_text('Diagnostics only', encoding='utf-8-sig')
+        with patch.dict(vm.os.environ, GITHUB_RUN_ID='fixture', GITHUB_SHA='test'), \
+                patch.object(vm, 'run', return_value=vm.subprocess.CompletedProcess([], 0, '', '')), \
+                patch('builtins.print') as output:
+            self.storage.rmdir()
+            vm.run_guest(self.root, '10', {}, 1)
+            output.assert_called_once_with('Windows 10: Diagnostics only', flush=True)
+            self.storage.rmdir()
+            (self.report/'failure.txt').write_text('failed')
+            with self.assertRaisesRegex(RuntimeError, 'did not pass'):
+                vm.run_guest(self.root, '10', {}, 1)
+
+    def test_stalled_vm_start_has_same_limit_and_one_retry(self):
+        self.storage.rmdir()
+        attempts = []
+
+        def docker(args, **options):
+            if args[:2] == ['docker', 'run']:
+                attempts.append(options['timeout'])
+                raise vm.subprocess.TimeoutExpired(args, options['timeout'])
+            if args[0] == 'sudo':
+                self.storage.rmdir()
+            return vm.subprocess.CompletedProcess(args, 0, '', '')
+
+        with patch.dict(vm.os.environ, GITHUB_RUN_ID='fixture', GITHUB_SHA='test'), \
+                patch.object(vm, 'run', side_effect=docker):
+            with self.assertRaisesRegex(vm.NoProgress, 'starting Windows VM'):
+                vm.run_with_retry(self.root, '11', {})
+        self.assertEqual(attempts, [600, 600])
+        self.assertTrue((self.report/'failed-first-attempt/timeout.txt').exists())
+
     def test_host_stops_stalled_guest_before_clean_retry(self):
         # The real host polling loop runs on a virtual clock. The guest is
         # alive and screenshots keep arriving without any test progress.

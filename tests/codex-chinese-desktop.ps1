@@ -20,7 +20,14 @@ $report = [ordered]@{ script = $Script; network = $Network; expect = $Expect; au
 $reportPath = Join-Path $ReportDir 'report.json'
 
 function Save-Report { $report | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $reportPath -Encoding UTF8 }
-function Add-Failure([string]$Text) { $report.failures += $Text; Write-Warning $Text; Save-Report }
+function Add-Failure([string]$Text) {
+    if ($env:X64_REPORT -and !$report.failures.Count) {
+        'Localization assertion failed. Inspect the guest report.' | Set-Content "$env:X64_REPORT/failure.txt" -Encoding UTF8
+    }
+    $report.failures += $Text
+    Write-Warning $Text
+    Save-Report
+}
 function Wait-Until([scriptblock]$Condition, [double]$Seconds, [int]$StepMs = 250) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -424,6 +431,13 @@ function Invoke-OneLine([string]$Label) {
     $row.windowEvidence = Save-Screen "closed-$Label"
     $report["run_$Label"] = $row
     Save-Report
+    if ($env:X64_REPORT) {
+        # Publish each real run once. Avoid copying raw command lines.
+        "Localization completed $Label" | Set-Content "$env:X64_REPORT/stage.txt" -Encoding UTF8
+        "$Label exit=$($row.exitCode) seconds=$($row.seconds) success=$($row.success)" |
+            Add-Content "$env:X64_REPORT/steps.txt" -Encoding UTF8
+        Copy-Item -LiteralPath "$ReportDir/closed-$Label.png" -Destination "$env:X64_REPORT/last-operation.png" -Force
+    }
     return $row
 }
 

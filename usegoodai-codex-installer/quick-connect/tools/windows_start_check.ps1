@@ -175,27 +175,16 @@ function Save-Screen([string]$Name,[IntPtr]$Target=[IntPtr]::Zero) {
   } catch { if($Target -ne [IntPtr]::Zero){throw};Write-Host "截图失败：$($_.Exception.Message)" }
 }
 
-# Read the visible terminal's text provider, never a prompt guessed from
-# the process name. The legacy broken console scrolls the same prompt forever.
-function Read-ConsoleText([IntPtr]$Window) {
-  $panel = [System.Windows.Automation.AutomationElement]::FromHandle($Window)
-  $text = ''
-  foreach ($node in (@($panel) + @($panel.FindAll($desc,$all)))) {
-    $pattern = $null
-    if ($node.Current.IsOffscreen -or !$node.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {continue}
-    $value = $pattern.DocumentRange.GetText(-1) -replace '\s+', ''
-    if ($value.Length -gt $text.Length) {$text = $value}
-  }
-  return $text
-}
 function Check-Prompt([IntPtr]$Window, [int]$Count, [string]$Label) {
   Assert-VisibleTarget $Window $Label
+  Assert-ConsoleBody $Window
   $text = Read-ConsoleText $Window
   $prompts = [regex]::Matches($text,'请粘贴从UseGoodAI中转站复制过来的APIKey').Count
   $empty = [regex]::Matches($text,'APIKey不能为空').Count
   $bad = [regex]::Matches($text,'APIKey格式错误').Count
   $typed = $text.Contains('72618539')
   Save-Screen $Label $Window
+  Assert-ConsoleBody $Window
   Step "$Label prompts=$prompts empty=$empty invalid=$bad typed=$typed"
   if (!$text.Contains('欢迎使用UseGoodAI') -or $prompts -ne $Count -or
       $empty -ne [int]($Count -ge 2) -or $bad -ne [int]($Count -ge 3) -or

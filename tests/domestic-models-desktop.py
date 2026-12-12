@@ -274,7 +274,15 @@ def main():
     assert len(managed) == 10 and config['model'] == 'gpt-6.1-sol'
     assert all(sum(m['slug'] == key for m in rows) == 1 for key in [*managed, target])
     assert 'persistent' in config['desktop']['enabled-reasoning-efforts']
-    record('import_verified', backend=run([str(backend), '--version']).strip(), managed=managed)
+    if win:
+        # Store packages can launch normally even when Windows refuses to
+        # execute resources/codex.exe directly outside the package context.
+        installed = json.loads((report/'windows-app.json').read_text(encoding='utf-8-sig'))
+        assert installed['codex']['signatureKind'] == 'Store' and installed['codex']['version']
+        record('import_verified', official_app={'app_version': installed['codex']['version'],
+               'sha256': installed.get('download', {}).get('sha256')}, managed=managed)
+    else:
+        record('import_verified', backend=run([str(backend), '--version']).strip(), managed=managed)
     model = Model()
     filename = marker + '.txt'
     cmd = (f'cmd.exe /d /c "echo {marker}>{filename} && cd"' if win else
@@ -291,7 +299,11 @@ def main():
     cfg.write_text('model_provider="fixture"\ncheck_for_update_on_startup=false\n' + original +
                    '\n[model_providers.fixture]\nname="Fixture"\nwire_api="responses"\nrequires_openai_auth=false\n'
                    f'base_url="http://127.0.0.1:{server.server_port}/v1"\n', encoding='utf-8')
-    run([str(backend), 'login', '--with-api-key'], input='sk-desktop-fixture-only\n')
+    if win:
+        with (home/'auth.json').open('x', encoding='utf-8') as auth:
+            json.dump({'OPENAI_API_KEY': 'sk-desktop-fixture-only'}, auth)
+    else:
+        run([str(backend), 'login', '--with-api-key'], input='sk-desktop-fixture-only\n')
     launch()
     record('onboarding')
     intro = (repo/'tests/chinese-onboarding.js').read_text(encoding='utf-8').replace(

@@ -452,8 +452,14 @@ def main():
     rule = checks.get('Codex 放行规则', {})
     report['doctor_after_fresh_install'] = {'rule': rule, 'skill': checks.get('Skill', {})}
     failures = []
+    def fail(message):
+        if not failures and os.environ.get('X64_REPORT'):
+            (Path(os.environ['X64_REPORT'])/'failure.txt').write_text(
+                'Image progress assertion failed. Inspect the guest report.', encoding='utf-8')
+        failures.append(message)
+
     if not rule.get('ok') or not checks.get('Skill', {}).get('ok'):
-        failures.append(f'全新安装后 doctor：Skill={checks.get("Skill")} 规则={rule}')
+        fail(f'全新安装后 doctor：Skill={checks.get("Skill")} 规则={rule}')
 
     paths = make_certificates(work)
     impersonate_api(paths, report)
@@ -462,7 +468,7 @@ def main():
     direct = run_direct(tool, work / 'direct-images')
     report['direct_outside_codex'] = direct
     if not direct['ok']:
-        failures.append(f"Codex 外直接运行：退出 {direct['exit']}，实时输出 {direct['streamed_in_real_time']}，等待心跳 {direct['waiting_heartbeats']}")
+        fail(f"Codex 外直接运行：退出 {direct['exit']}，实时输出 {direct['streamed_in_real_time']}，等待心跳 {direct['waiting_heartbeats']}")
 
     env_change = None
     if args.powershell51:
@@ -488,7 +494,8 @@ def main():
         if len(matching) != 1:
             result['problems'].append(f'预期一次且仅一次 POST，实际 {len(matching)} 次')
         scenarios[name] = result
-        failures += [f'{name}：{problem}' for problem in result['problems']]
+        for problem in result['problems']:
+            fail(f'{name}：{problem}')
         print(json.dumps({name: {k: result[k] for k in ['codex_exit', 'seconds', 'exit_code', 'tool_result', 'problems']}},
                          ensure_ascii=False), flush=True)
     model_server.shutdown()
@@ -501,7 +508,7 @@ def main():
             shells = {Path(cmd.split('"')[1] if cmd.startswith('"') else cmd.split(' ')[0]).name.lower()
                       for cmd in result['executed_commands'] if cmd}
             if shells != {expected}:
-                failures.append(f'{name} 未在预期的 {expected} 下运行，实际为 {sorted(shells)}')
+                fail(f'{name} 未在预期的 {expected} 下运行，实际为 {sorted(shells)}')
     report['scenarios'] = scenarios
     report['failures'] = failures
     (report_dir / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')

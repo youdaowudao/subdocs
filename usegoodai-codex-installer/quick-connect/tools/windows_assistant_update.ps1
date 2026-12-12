@@ -101,7 +101,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 ThreadingHTTPServer(("127.0.0.1", 19473), Handler).serve_forever()
 '@ | Set-Content -LiteralPath $serverScript -Encoding ASCII
-  $server = Start-Process -FilePath 'python' -ArgumentList "`"$serverScript`"" -WorkingDirectory $serve -RedirectStandardError (Join-Path $work 'download-server.log') -PassThru
+  $server = Start-Process -FilePath 'python' -WindowStyle Hidden -ArgumentList "`"$serverScript`"" -WorkingDirectory $serve -RedirectStandardError (Join-Path $work 'download-server.log') -PassThru
   Wait-For {
     try {
       (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "http://127.0.0.1:19473/$([IO.Path]::GetFileName($manifestPath))").StatusCode -eq 200

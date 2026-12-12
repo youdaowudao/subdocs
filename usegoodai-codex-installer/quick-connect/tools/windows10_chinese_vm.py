@@ -167,7 +167,7 @@ def run_guest(root, version, extra, attempt):
              '--cap-add=NET_ADMIN', '-p', '127.0.0.1:8006:8006', '-e', f'VERSION={version}e',
              '-e', 'LANGUAGE=Chinese', '-e', 'USERNAME=UseGoodAITest', '-e', 'RAM_SIZE=4G',
              '-e', 'CPU_CORES=2', '-e', 'DISK_SIZE=64G',
-             '-v', f'{storage}:/storage', '-v', f'{oem}:/oem', '-v', f'{root / "shared"}:/shared', IMAGE], timeout=600)
+             '-v', f'{storage}:/storage', '-v', f'{oem}:/oem', '-v', f'{root / "shared"}:/shared', IMAGE], timeout=IDLE_SECONDS)
         progress = Progress()
         while True:
             completion = report / 'completion.json'
@@ -181,15 +181,23 @@ def run_guest(root, version, extra, attempt):
                 if (environment['architecture'] != 'AMD64' or environment['productType'] != 1
                         or not environment['session'] or ('Windows '+version) not in environment['caption']):
                     raise RuntimeError('Unexpected Windows desktop/CPU/session')
-                if result.get('passed') is not True:
+                if result.get('passed') is not True or (report/'failure.txt').exists():
                     raise RuntimeError(f'Windows {version} did not pass: ' + json.dumps(result, ensure_ascii=False))
-                print(f'Windows {version} desktop UI integration passed.', flush=True)
+                scope = report/'scope.txt'
+                if scope.is_file():
+                    print(f'Windows {version}: {scope.read_text(encoding="utf-8-sig").strip()}', flush=True)
+                else:
+                    print(f'Windows {version} {extra.get("suite", "chinese")} checks passed.', flush=True)
                 return
             remaining = progress.observe(report, storage)
             state = run(['docker', 'inspect', '-f', '{{.State.Running}}', name], timeout=10, check=False).stdout.strip()
             if state != 'true':
                 raise RuntimeError(f'Windows {version} VM stopped before producing a test result.')
             time.sleep(min(10, remaining))
+    except subprocess.TimeoutExpired as error:
+        if error.cmd[:2] == ['docker', 'run']:
+            raise NoProgress(f'No progress for {IDLE_SECONDS}s. Last step: starting Windows VM') from error
+        raise
     finally:
         try:
             logs = run(['docker', 'logs', name], timeout=10, check=False)
