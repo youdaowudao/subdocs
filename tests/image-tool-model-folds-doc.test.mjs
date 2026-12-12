@@ -22,8 +22,8 @@ const modelSections = [
     required: ['`grok-imagine-image-2.0`', '`size`', '`aspect_ratio`', '`1K`、`2K`、`4K`', '`low`、`medium`、`high`', '`image[]`', '每次请求填 `1`', '1 至 9 张'],
   },
   {
-    heading: '## Nano Banana 2、2.1 和 Nano Banana Pro {#nano-banana-2-和-nano-banana-pro}',
-    required: ['`nano-banana-2.1`', '`response_format.image_size`','`512`、`1K`、`2K`、`4K`', '`1K`、`2K`、`4K`', '`1:4`、`4:1`', '`1024x1024`'],
+    heading: '## Nano Banana 2、2.1、3 和 Nano Banana Pro {#nano-banana-2-和-nano-banana-pro}',
+    required: ['`nano-banana-2.1`', '`nano-banana-3`', '透明 PNG', '`response_format.image_size`','`512`、`1K`、`2K`、`4K`', '`1K`、`2K`、`4K`', '`1:4`、`4:1`', '`1024x1024`'],
   },
 ]
 
@@ -56,6 +56,7 @@ test('lists every model endpoint in one table', () => {
     'grok-imagine-image-2.0',
     'nano-banana-2',
     'nano-banana-2.1',
+    'nano-banana-3',
     'nano-banana-pro',
   ]) {
     assert.ok(content.includes(`| \`${model}\` |`), `missing endpoint row: ${model}`)

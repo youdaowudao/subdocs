@@ -1,4 +1,4 @@
-name: 生图 V0.10.12 视频计费与原媒体回归
+name: 生图 V0.10.13 Nano Banana 3 与原媒体回归
 on:
   push:
     branches: [actions-test]
@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   native:
-    name: 原生音色与四格式旁白及原媒体回归-${{ matrix.os }}
+    name: 原生 Banana 3 与媒体回归-${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -38,8 +38,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
-      IMAGE_TOOL_BINARY: docs/public/install/usegoodai-imagines-tool/releases/v0.10.12/usegoodai-imagines-tool-v0.10.12-${{ matrix.target }}
-      OLD_TOOL_BINARY: docs/public/install/usegoodai-imagines-tool/releases/v0.10.11/usegoodai-imagines-tool-v0.10.11-${{ matrix.target }}
+      IMAGE_TOOL_BINARY: docs/public/install/usegoodai-imagines-tool/releases/v0.10.13/usegoodai-imagines-tool-v0.10.13-${{ matrix.target }}
+      OLD_TOOL_BINARY: docs/public/install/usegoodai-imagines-tool/releases/v0.10.12/usegoodai-imagines-tool-v0.10.12-${{ matrix.target }}
       PYTHONUTF8: '1'
     steps:
       - run: git config --global core.autocrlf false
@@ -54,7 +54,7 @@ jobs:
       - name: 冻结候选、真实安装升级、音色与四格式 与原行为
         shell: bash
         run: |
-          python -c "import hashlib,pathlib; p=pathlib.Path('docs/public/install/usegoodai-imagines-tool/releases/v0.10.12'); assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==h for h,n in (line.split() for line in (p/'SHA256SUMS').read_text().splitlines()))"
+          python -c "import hashlib,pathlib; p=pathlib.Path('docs/public/install/usegoodai-imagines-tool/releases/v0.10.13'); assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==h for h,n in (line.split() for line in (p/'SHA256SUMS').read_text().splitlines()))"
           python -B tests/video-media-v0109.py --tool "$IMAGE_TOOL_BINARY" --previous "$OLD_TOOL_BINARY" --output "$RUNNER_TEMP/video-media-native" --audio tests/fixtures/video-media-v01012/synthetic-tone.mp3
       - uses: actions/upload-artifact@v5
         if: always()
@@ -64,7 +64,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   desktop:
-    name: 官方 Codex 桌面旁白与回归-${{ matrix.os }}
+    name: 官方 Codex 桌面改图与媒体回归-${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -78,7 +78,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 32
     env:
-      IMAGE_TOOL_BINARY: docs/public/install/usegoodai-imagines-tool/releases/v0.10.12/usegoodai-imagines-tool-v0.10.12-${{ matrix.target }}
+      IMAGE_TOOL_BINARY: docs/public/install/usegoodai-imagines-tool/releases/v0.10.13/usegoodai-imagines-tool-v0.10.13-${{ matrix.target }}
       PYTHONUTF8: '1'
     steps:
       - run: git config --global core.autocrlf false
@@ -114,7 +114,7 @@ jobs:
       - name: 实际官方 Codex 主窗口新建任务、旁白文件及播放验收
         shell: bash
         run: |
-          python -c "import hashlib,pathlib; p=pathlib.Path('docs/public/install/usegoodai-imagines-tool/releases/v0.10.12'); assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==h for h,n in (line.split() for line in (p/'SHA256SUMS').read_text().splitlines()))"
+          python -c "import hashlib,pathlib; p=pathlib.Path('docs/public/install/usegoodai-imagines-tool/releases/v0.10.13'); assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==h for h,n in (line.split() for line in (p/'SHA256SUMS').read_text().splitlines()))"
           driver=tests/video-media-desktop-v0109.py
           if [ "$RUNNER_OS" = "Windows" ]; then driver=tests/video-media-desktop-v0109-windows.py; fi
           python -B "$driver" --tool "$IMAGE_TOOL_BINARY" --output "$RUNNER_TEMP/video-media-desktop" --audio tests/fixtures/video-media-v01012/synthetic-tone.mp3

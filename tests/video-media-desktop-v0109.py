@@ -263,7 +263,7 @@ def main():
         shutil.copyfile(args.tool,candidate)
         tool,env=fixture_module['install'](candidate,home,os.environ)
         save(status='candidate_installed',candidate_sha256=support['digest'](tool),candidate_version=run([str(tool),'version'],env=env).strip())
-        assert state['candidate_version']=='0.10.12' and state['candidate_sha256']==support['digest'](args.tool)
+        assert state['candidate_version']=='0.10.13' and state['candidate_sha256']==support['digest'](args.tool)
         workspace=work/'视频 素材验收'
         paths=media_module['inputs'](workspace)
         fixture=media_module['MediaFixture'](paths,'retry')
@@ -293,6 +293,12 @@ def main():
         billdir=workspace/'billing'
         billcmd=billing_module['generate_args'](tool,billdir,'bill-charged')
         plans=[('billing_catalog',[str(tool),'video','models'],None),('bill-charged',billcmd,None),('billing_cache',[str(tool),'video','resume','--task-tag','synthetic-bill-charged'],None),('bill-402',billing_module['generate_args'](tool,billdir,'bill-402'),None),('local_image_video',solo,None),('original_image_edit',edit,None),('url_only_video',url_only,None),('mixed_video',argv,None)]
+        extensions=media_module['EXTENSIONS']
+        installed_images=(skill.parent/'references/images.md').read_text(encoding='utf-8')
+        assert 'nano-banana-3' in installed_images and "--background 'transparent'" in installed_images
+        banana_calls=[]
+        plans.append(('banana3_cutout',[str(tool),'edit','--model','nano-banana-3','--prompt','抠出主体',
+            '--image',str(paths[2]),'--background','transparent','--output-dir','.','--output-name','透明抠图','--task-tag','actual-banana3-001'],None))
         wav_data=pathlib.Path(args.audio).with_suffix('.wav').read_bytes()
         speech= speech_module['SpeechFixture'](args.audio,{'file':('nova','wav','audio/wav',wav_data)})
         speech_ref=(skill.parent/'references/speech.md').read_text(encoding='utf-8')
@@ -356,6 +362,10 @@ def main():
                     return
                 super().do_GET()
             def do_POST(h):
+                if h.path=='/v1/responses':
+                    h.auth()
+                    banana_calls.append(h.path)
+                    return extensions['banana3_response'](h,True)
                 if h.path=='/v1/audio/speech':
                     return speech.handle(h)
                 if h.path.startswith('/v1/images/'):
@@ -621,7 +631,10 @@ def main():
                 assert out.name==('展览 旁白.mp3' if label=='speech_inline' else '展览 旁白.wav')
                 parsed[label]=evidence
                 continue
-            if label=='original_image_edit':
+            if label=='banana3_cutout':
+                assert banana_calls==['/v1/responses'] and value['output_count']==1
+                assert out.suffix=='.png' and out.read_bytes()==extensions['transparent_fixture']()
+            elif label=='original_image_edit':
                 assert value['task_ids']==[fixture_module['TASK']] and value['output_count']==1
                 assert out.read_bytes()==image.download
             else:

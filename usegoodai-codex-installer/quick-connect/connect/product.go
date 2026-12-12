@@ -5,7 +5,7 @@ package connect
 
 const (
 	ProductName = "UseGoodAI中转快速接入助手"
-	Version     = "1.2.11"
+	Version     = "1.2.12"
 	MacVersion  = "1.1.20"
 
 	// BaseURL is the only address the assistant ever writes or calls. Import
