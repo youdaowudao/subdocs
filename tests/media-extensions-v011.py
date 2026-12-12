@@ -111,6 +111,11 @@ def extensions_native(tool,env,work,ctx,audio,mp4):
         call('banana_generate',('banana',0),['generate',*banana],PNG,'.png')
         call('banana_edit',('banana',1),['edit',*banana,'--image',ref],PNG,'.png')
         banana3=['--model','nano-banana-3','--output-dir',output]
+        before=len(state['requests'])
+        rejected=subprocess.run([str(tool),'generate',*map(str,banana3),'--prompt','无原图透明贴纸','--background','transparent'],env=env,capture_output=True,timeout=30)
+        assert rejected.returncode!=0 and '请提供原图' in json.loads(rejected.stderr)['diagnostic']
+        assert len(state['requests'])==before
+        results['banana3_no_source']={'num_requests':0}
         base=call('banana3_generate',('banana3',False),['generate',*banana3,'--prompt','生成杯子'],PNG,'.png')
         call('banana3_cutout',('banana3',True),['edit',*banana3,'--image',base['output_file'],'--prompt','抠出主体','--background','transparent'],transparent_fixture(),'.png')
         call('grok_generate',('grok',),['generate','--sync','--model','grok-imagine-image-2.0','--prompt','合成图像','--resolution','4k','--aspect-ratio','3:4','--quality','high','--output-dir',output],PNG,'.png')

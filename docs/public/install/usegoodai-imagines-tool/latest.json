@@ -4,22 +4,22 @@
   "files": {
     "windows/amd64": {
       "path": "releases/v0.10.13/usegoodai-imagines-tool-v0.10.13-windows-amd64.exe",
-      "sha256": "45d66ea98db1d1ddeb5ed633122a2ea1a52d727048804fbc29d6d098680f47c3",
-      "size": 7687168
+      "sha256": "04f78e1c15b45b1411cfd91515904c32c107239e157c6ecdb324486d4b727a80",
+      "size": 7687680
     },
     "darwin/arm64": {
       "path": "releases/v0.10.13/usegoodai-imagines-tool-v0.10.13-darwin-arm64",
-      "sha256": "86965d96d29886176f8d99da45d3eec5c6fb3d83d44201d336283be4a3cca6ac",
+      "sha256": "249f18cd5bf18281bf4038298d8f87b9ac5f9e5c10fc56473ea90448f99321ce",
       "size": 7114370
     },
     "darwin/amd64": {
       "path": "releases/v0.10.13/usegoodai-imagines-tool-v0.10.13-darwin-amd64",
-      "sha256": "5effbcdbe8fae73a84669b2eb6b9ad4baf3740314f37d51bae877d7a285cccf1",
+      "sha256": "a8379a993e005e2a036a09a512eab990649430ae38eb88b9aa12c4103199ec04",
       "size": 7640960
     },
     "linux/amd64": {
       "path": "releases/v0.10.13/usegoodai-imagines-tool-v0.10.13-linux-amd64",
-      "sha256": "1c041a05d4ac1cfa61c90cb3f3b3dc68f4898a4e04efc249865cd13ef2edaafd",
+      "sha256": "52a52b339d1063e0fb78cf53f837c081f4c8975e3f61ebb313454f2136c50e5a",
       "size": 7499960
     }
   }
