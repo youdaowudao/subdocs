@@ -298,7 +298,7 @@ def main():
         assert 'nano-banana-3' in installed_images and "--background 'transparent'" in installed_images
         banana_calls=[]
         plans.append(('banana3_cutout',[str(tool),'edit','--model','nano-banana-3','--prompt','抠出主体',
-            '--image',str(paths[2]),'--background','transparent','--output-dir','.','--output-name','透明抠图','--task-tag','actual-banana3-001'],None))
+            '--image',str(paths[2]),'--background','transparent','--output-dir',str(workspace),'--output-name','透明抠图','--task-tag','actual-banana3-001'],None))
         wav_data=pathlib.Path(args.audio).with_suffix('.wav').read_bytes()
         speech= speech_module['SpeechFixture'](args.audio,{'file':('nova','wav','audio/wav',wav_data)})
         speech_ref=(skill.parent/'references/speech.md').read_text(encoding='utf-8')
@@ -633,7 +633,7 @@ def main():
                 continue
             if label=='banana3_cutout':
                 assert banana_calls==['/v1/responses'] and value['output_count']==1
-                assert out.suffix=='.png' and out.read_bytes()==extensions['transparent_fixture']()
+                assert out==workspace/'透明抠图.png' and out.read_bytes()==extensions['transparent_fixture']()
             elif label=='original_image_edit':
                 assert value['task_ids']==[fixture_module['TASK']] and value['output_count']==1
                 assert out.read_bytes()==image.download
