@@ -330,6 +330,24 @@ def run_case(evidence, listener, origin, browser, path, mode):
                 screenshots.append(capture(filename))
             except (OSError, subprocess.TimeoutExpired):
                 screenshots.append(False)
+        # WSL's optional installation prompt sometimes arrives long after
+        # desktop readiness. Save the obscured frame, dismiss only an identified
+        # system prompt and require a new, unobstructed capture of the result.
+        if WINDOWS:
+            check = r"""
+$ErrorActionPreference='Stop'
+. ./usegoodai-codex-installer/quick-connect/tools/windows_desktop_ready.ps1 -Evidence $env:CASE_PATH -Library
+$fg = Describe ([DesktopReadyNative]::GetForegroundWindow())
+if ($fg.name -in @('wsl','WindowsTerminal','OpenConsole','SystemPropertiesPerformance') -and $fg.name -ne $env:EXPECTED_BROWSER) {
+  Complete-Transient @{foreground=$fg}
+  exit 12
+}
+"""
+            retry = powershell(check, env={**os.environ, "CASE_PATH": str(directory),
+                "EXPECTED_BROWSER":Path(WINDOWS_BROWSERS[browser][0]).stem}, timeout=90)
+            if retry.returncode == 12:
+                filename = directory / "desktop-after-prompt.png"
+                screenshots.append(capture(filename))
         closed = wait_for_path(directory / "closed", 28)
         result.update(
             preview_url=origin + PROBE_PATH + "/auto-connect",

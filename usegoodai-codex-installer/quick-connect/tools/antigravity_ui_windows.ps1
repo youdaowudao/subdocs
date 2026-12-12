@@ -27,12 +27,22 @@ if($composer){Click-Visible $composer $h}else{
  if($ask.Count -ne 1){throw 'Visible composer location ambiguous'}
  $b=$ask[0].BoundingRect;Click-PrivacyPoint ([int]($b.X+$b.Width/2)) ([int]($b.Y+$b.Height/2)) $h
 }
+if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){
+ Assert-VisibleTarget $h 'composer-refocus'
+ if($composer){Click-Visible $composer $h}else{Click-PrivacyPoint ([int]($b.X+$b.Width/2)) ([int]($b.Y+$b.Height/2)) $h}
+}
 $focused=[System.Windows.Automation.AutomationElement]::FocusedElement
 $fp=Get-Process -Id $focused.Current.ProcessId -ErrorAction SilentlyContinue
 if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Conversation input lost real foreground'}
 $focusProven=($fp.ProcessName -eq 'Antigravity' -and $focused.Current.IsKeyboardFocusable)
 Write-Host "App visible input clicked; accessible keyboard focus=$focusProven"
 [System.Windows.Forms.SendKeys]::SendWait($env:AGY_TEST_PROMPT);Start-Sleep -Milliseconds 600;Capture 'prompt-entered'
+if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){
+ Assert-VisibleTarget $h 'app-submit'
+ if($composer){Click-Visible $composer $h}else{Click-PrivacyPoint ([int]($b.X+$b.Width/2)) ([int]($b.Y+$b.Height/2)) $h}
+ Capture 'prompt-recovered'
+ if((Read-PrivacyScreen (Join-Path $Evidence 'prompt-recovered.png')).text -notlike ('*'+$env:AGY_TEST_PROMPT+'*')){ throw 'Cannot confirm pending prompt after restoring App foreground' }
+}
 if((Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'App lost foreground before submit'}
 [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
 $replySeen=$false

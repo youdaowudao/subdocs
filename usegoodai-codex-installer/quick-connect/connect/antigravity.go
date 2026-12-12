@@ -361,6 +361,7 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 		return a.result(ToneError, issue+" 配置没有改动。")
 	}
 	old, err := a.read()
+	first := errors.Is(err, os.ErrNotExist)
 	if err != nil {
 		old = antigravityProfile{}
 	}
@@ -393,17 +394,19 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 		}
 		p.Previous = map[string]antigravityEnvValue{}
 		p.Applied = a.values(p)
-		// Restore credentials as a unit. Never carry our own key over to
-		// another gateway if only the address was edited between imports.
+		// Keep the first restore target as a whole, even if a later edit
+		// changed just the URL. A corrupt record cannot identify a safe pair.
 		ours := strings.TrimRight(current[antigravityVariables[0]].Value, "/") == a.BaseURL
-		for _, n := range antigravityVariables {
-			switch {
-			case ours && a.validApplied(old):
-				p.Previous[n] = old.Previous[n]
-			case ours: // No trustworthy record of the previous provider.
-			case n == antigravityVariables[1] && old.Key != "" && current[n].Value == old.Key:
-			default:
-				p.Previous[n] = current[n]
+		var previous map[string]antigravityEnvValue
+		switch {
+		case old.Key != "" && a.validApplied(old):
+			previous = old.Previous
+		case first && !ours:
+			previous = current
+		}
+		if previous[antigravityVariables[1]].Value != key && strings.TrimRight(previous[antigravityVariables[0]].Value, "/") != a.BaseURL {
+			for _, n := range antigravityVariables {
+				p.Previous[n] = previous[n]
 			}
 		}
 		if err = a.Store.Write(current, p.Applied); err != nil {

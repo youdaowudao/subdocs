@@ -124,8 +124,42 @@ func TestAntigravityWindowsExternalCredentialConflict(t *testing.T) {
 	if r := a.Connect(context.Background(), "sk-fake-second-key", "", ""); !r.Imported || store.values[antigravityVariables[0]].Value != a.BaseURL {
 		t.Fatal("explicit import refused", r)
 	}
-	if r := a.Restore(); r.Tone != ToneSuccess || store.values[antigravityVariables[0]].Value != "https://other.example" || store.values[antigravityVariables[1]].Present {
+	if r := a.Restore(); r.Tone != ToneSuccess || len(store.values) != 0 {
 		t.Fatal("restore mixed gateway credentials", r)
+	}
+}
+
+func TestAntigravityFirstRestoreTarget(t *testing.T) {
+	for _, test := range []string{"intact", "corrupt", "missing-same-key"} {
+		t.Run(test, func(t *testing.T) {
+			a, store, _ := antigravityTestGateway(t)
+			store.values[antigravityVariables[0]] = antigravityEnvValue{Value: "https://prior.example", Type: 1, Present: true}
+			store.values[antigravityVariables[1]] = antigravityEnvValue{Value: "prior_synthetic_key", Type: 1, Present: true}
+			original, _ := store.Read()
+			if r := a.Connect(context.Background(), fixtureKey, "", ""); !r.Imported {
+				t.Fatal(r.Message)
+			}
+			store.values[antigravityVariables[0]] = antigravityEnvValue{Value: "https://changed.example", Type: 1, Present: true}
+			next := fixtureKey + "x"
+			switch test {
+			case "corrupt":
+				writeFile(t, a.profilePath(), "{")
+			case "missing-same-key":
+				if err := os.Remove(a.profilePath()); err != nil {
+					t.Fatal(err)
+				}
+				next = fixtureKey
+			}
+			if r := a.Connect(context.Background(), next, "", ""); !r.Imported {
+				t.Fatal(r.Message)
+			}
+			if r := a.Restore(); r.Tone != ToneSuccess {
+				t.Fatal(r.Message)
+			}
+			if test == "intact" && !reflect.DeepEqual(store.values, original) || test != "intact" && len(store.values) > 0 {
+				t.Fatal("incorrect first restore target")
+			}
+		})
 	}
 }
 

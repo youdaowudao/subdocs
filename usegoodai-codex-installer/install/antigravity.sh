@@ -467,11 +467,12 @@ function run(argv) {
   // A previous helper record is needed for restore, never for a new import.
   // Keep a previous provider as a whole so that its address and API key
   // cannot be accidentally combined with ours during a restore.
-  var ours=obj(c.gateway)&&c.gateway.url===argv[6];
+  var recordPresent=hasMeta,ours=obj(c.gateway)&&typeof c.gateway.url==="string"&&c.gateway.url.replace(/\/+$/,"")===argv[6];
   if(hasMeta){
     try{
       meta=read(argv[2]);
-      if(meta.version!==1||!/^([0-9a-f]{64})$/.test(meta.fingerprint)||meta.fingerprint!==fp||!obj(meta.previous)||typeof meta.createdConfig!=="boolean"||typeof meta.createdModels!=="boolean"||!ours||c.gateway.enabled!==true||c.gateway.wireProtocol!=="genai"||!/^[A-Za-z0-9_-]{16,128}$/.test(c.gateway.apiKey))fail();
+      if(meta.version!==1||!/^([0-9a-f]{64})$/.test(meta.fingerprint)||!obj(meta.previous)||typeof meta.createdConfig!=="boolean"||typeof meta.createdModels!=="boolean")fail();
+      if(mode!=="connect"&&(meta.fingerprint!==fp||!ours||c.gateway.enabled!==true||c.gateway.wireProtocol!=="genai"||!/^[A-Za-z0-9_-]{16,128}$/.test(c.gateway.apiKey)))fail();
       ["defaultModelId","list"].forEach(function(k){var f=meta.previous[k];if(!obj(f)||typeof f.present!=="boolean"||(f.present&&!own(f,"value")))fail();});
     } catch(e) {
       if(mode!=="connect")throw e;
@@ -494,11 +495,14 @@ function run(argv) {
   var key=input[0],ids=input[1]?input[1].split(","):[];
   if(!/^[A-Za-z0-9_-]{16,128}$/.test(key)||!ids.every(validModel))fail();
   if(!hasMeta){
-    var prior=ours?{}:m;
+    var capture=!recordPresent&&!ours&&(!obj(c.gateway)||c.gateway.apiKey!==key);
+    var prior=capture?m:{},source=capture?c:{};
     meta={version:1,createdConfig:!existed,createdModels:!own(c,"models"),previous:{
-      gateway:field(ours?{}:c,"gateway"),caCertPath:field(c,"caCertPath"),listSource:field(m,"listSource"),
+      gateway:field(source,"gateway"),caCertPath:field(source,"caCertPath"),listSource:field(prior,"listSource"),
       defaultModelId:field(prior,"defaultModelId"),list:field(prior,"list")}};
   }
+  var old=meta.previous.gateway;
+  if(old&&old.present&&obj(old.value)&&(old.value.apiKey===key||old.value.url===argv[6]))meta.previous.gateway={present:false};
   if(argv[7])meta.appPath=argv[7];
   delete c.caCertPath; delete m.listSource;
   c.gateway={enabled:true,url:argv[6],apiKey:key,wireProtocol:"genai"};
@@ -551,6 +555,29 @@ mac_legacy_env() {
   fi
   mac_legacy_files+=("$path")
 }
+# Keep unrelated shell startup code byte-for-byte. Only pause complete,
+# literal gateway assignments. Never run a user's shell during setup.
+mac_rc_stage() {
+  local line nl candidate value paused='# UseGoodAI paused: '
+  local assignment='^[[:space:]]*(export[[:space:]]+)?AGY_LLM_GATEWAY_[A-Z_]+=(.*)$'
+  local fish='^[[:space:]]*set[[:space:]]+-[gx]+[[:space:]]+AGY_LLM_GATEWAY_[A-Z_]+[[:space:]]+(.+)$'
+  local literal='^([A-Za-z0-9_./@,:?%+=-]*|"[^"$`\\]*"|'\''[^'\'']*'\'')[[:space:]]*(#.*)?$'
+  while :; do
+    nl=$'\n'
+    if ! IFS= read -r line;then [[ -n "$line" ]] || break;nl="";fi
+    [[ "$line" != "$cli_hook" ]] || continue
+    candidate="$line"
+    if [[ "$line" = "$paused"* && "$mode" = restore ]];then candidate="${line#"$paused"}";fi
+    if [[ "$candidate" =~ $assignment || "$candidate" =~ $fish ]]; then
+      value="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
+      if [[ ! "$value" =~ $literal ]];then return 1;fi
+      if [[ "$mode" = connect ]];then line="$paused$candidate";else line="$candidate";fi
+    elif [[ "$candidate" = *AGY_LLM_GATEWAY_* && ! "$candidate" =~ ^[[:space:]]*# ]];then
+      return 1
+    fi
+    printf '%s%s' "$line" "$nl" || return 1
+  done
+}
 mac_preflight() {
   local p rc n val
   [[ -z "${GEMINI_HOME:-}" ]] || { mac_fail '检测到自定义 GEMINI_HOME，未覆盖。'; return 1; }
@@ -566,7 +593,7 @@ mac_preflight() {
   for p in "$native_config" "$native_meta" "$profile"; do
     mac_safe_existing "$p" file || { mac_fail '配置文件所有者、链接或权限不安全，未改动。'; return 1; }
   done
-  if [[ -e "$native_meta" && ! ( "$system" = Darwin && "$action" = connect ) ]]; then
+  if [[ -e "$native_meta" && ! ( "$system" = Darwin && ( "$action" = connect || "$action" = cli ) ) ]]; then
     [[ "$(native_stat mode "$native_meta")" = 600 && -f "$native_config" && "$(native_stat mode "$native_config")" = 600 ]] || { mac_fail '受管配置缺失或权限不是 600，请先检查配置。'; return 1; }
   fi
   local admin
@@ -575,34 +602,44 @@ mac_preflight() {
   if [[ -e "$admin" || -L "$admin" ]];then
     mac_fail '检测到管理员 Antigravity 配置，未覆盖。';return 1
   fi
-  if [[ -e "$HOME/.antigravity/settings.json" || -L "$HOME/.antigravity/settings.json" ]]; then
+  if [[ "$system" = Linux && ( -e "$HOME/.antigravity/settings.json" || -L "$HOME/.antigravity/settings.json" ) ]]; then
     mac_json legacy-file "$HOME/.antigravity/settings.json" >/dev/null 2>&1 || { mac_fail '检测到旧版或外部用户网关配置，未覆盖。';return 1; }
   fi
   mac_legacy_files=(); mac_rc_files=(); mac_legacy_match=0;mac_keep_path=0;mac_keep_fish_path=0
   if [[ -f "$profile" ]]; then
-    [[ "$system" = Darwin && "$action" = connect ]] || mac_json legacy-profile "$profile" >/dev/null 2>&1 || { mac_fail '原助手接入记录无法识别，未改动。';return 1; }
+    [[ "$system" = Darwin && ( "$action" = connect || "$action" = cli ) ]] || mac_json legacy-profile "$profile" >/dev/null 2>&1 || { mac_fail '原助手接入记录无法识别，未改动。';return 1; }
     mac_legacy_files+=("$profile")
   fi
   mac_legacy_env "$cli_env" bash && mac_legacy_env "$cli_fish" fish || { mac_fail '原 CLI 配置存在外部修改，未覆盖。';return 1; }
   for rc in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile" "${ZDOTDIR:-$HOME}/.zshrc" "${ZDOTDIR:-$HOME}/.zprofile" "${ZDOTDIR:-$HOME}/.zshenv" "${ZDOTDIR:-$HOME}/.zlogin" "${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"; do
     [[ -f "$rc" ]] || continue
-    if /usr/bin/grep -q 'AGY_LLM_GATEWAY_' "$rc" || { [[ "$system" = Linux ]] && /usr/bin/grep -q 'GEMINI_HOME' "$rc"; };then mac_fail "检测到外来终端网关设置：${rc}。未改动。";return 1;fi
-    if /usr/bin/grep -Fxq -- "$cli_hook" "$rc"; then
+    local change=0
+    if [[ "$system" = Darwin ]];then
+      if /usr/bin/grep -Eq '^[[:space:]]*[^#[:space:]].*AGY_LLM_GATEWAY_|^[[:space:]]*AGY_LLM_GATEWAY_' "$rc";then
+        [[ "$action" = connect || "$action" = cli ]] || { mac_fail "终端网关设置尚未更新，请重新接入。";return 1; }
+        change=1
+      elif [[ "$action" = restore ]] && /usr/bin/grep -q '^# UseGoodAI paused: ' "$rc";then change=1;fi
+    elif /usr/bin/grep -Eq 'AGY_LLM_GATEWAY_|GEMINI_HOME' "$rc";then mac_fail "检测到外来终端网关设置：${rc}。未改动。";return 1;fi
+    if [[ "$change" = 1 ]] || /usr/bin/grep -Fxq -- "$cli_hook" "$rc"; then
       mac_owned_path "$rc" file || { mac_fail '原终端配置文件权限或链接不安全，未改动。';return 1; }
       mac_rc_files+=("$rc")
     fi
   done
   for n in $(compgen -e); do
+    if [[ "$system" = Darwin && ( "$action" = connect || "$action" = cli ) ]];then break;fi
     case "$n" in
       AGY_LLM_GATEWAY_URL|AGY_LLM_GATEWAY_API_KEY|AGY_LLM_GATEWAY_WIRE_PROTOCOL|AGY_LLM_GATEWAY_MODELS)
         [[ "$mac_legacy_match" = 1 ]] || { mac_fail "当前终端有外来 ${n}，未覆盖。";return 1; };;
       AGY_LLM_GATEWAY_*) mac_fail "当前终端有外来 ${n}，未覆盖。";return 1;;
     esac
   done
+  mac_session_names=(); mac_session_values=()
   if [[ "$system" = Darwin ]];then
     for n in URL API_KEY WIRE_PROTOCOL MODELS CA_CERT HEADERS PROXY_URL ROUTE_WEB_FETCH; do
       val="$(/bin/launchctl getenv "AGY_LLM_GATEWAY_$n" 2>/dev/null || true)"
-      [[ -z "$val" ]] || { mac_fail "当前图形会话有外来 AGY_LLM_GATEWAY_${n}，未覆盖。";return 1; }
+      [[ -n "$val" ]] || continue
+      [[ "$action" = connect || "$action" = cli ]] || { mac_fail "图形会话网关设置尚未更新，请重新接入。";return 1; }
+      mac_session_names+=("AGY_LLM_GATEWAY_$n");mac_session_values+=("$val")
     done
   else
     linux_session_conflicts || return 1
@@ -610,7 +647,8 @@ mac_preflight() {
 }
 
 # Small multi-file transaction. Staged copies live in a private, short-lived
-# directory; no persistent key backup. Each write uses same-directory rename,
+# directory. A single private session backup preserves displaced bindings.
+# Each write uses same-directory rename,
 # compare-before-write, and verified rollback of our own completed changes.
 mac_tx_add() {
   local path="$1" i
@@ -675,6 +713,15 @@ mac_tx_commit() {
     path="${tx_paths[i]}"
     if [[ "${tx_kind[i]}" = delete ]]; then [[ ! -e "$path" && ! -L "$path" ]] || return 1
     else [[ "$(native_stat mode "$path")" = "${tx_target_mode[i]}" ]] && /usr/bin/cmp -s "$path" "$txn/new.$i" || return 1;fi
+  done
+  # Do this last. Do not copy a previous credential into process arguments.
+  for i in "${!mac_session_names[@]}";do
+    local n="${mac_session_names[i]}"
+    [[ "$(/bin/launchctl getenv "$n" 2>/dev/null)" = "${mac_session_values[i]}" ]] || return 1
+  done
+  for n in "${mac_session_names[@]}"; do
+    /bin/launchctl unsetenv "$n" || return 1
+    [[ -z "$(/bin/launchctl getenv "$n" 2>/dev/null || true)" ]] || return 1
   done
   tx_success=1
 }
@@ -821,13 +868,25 @@ mac_native_main() {
   done
   for p in "${mac_rc_files[@]}"; do
     mac_tx_add "$p" || return 1;i="$tx_index"
-    /usr/bin/grep -Fxv -- "$cli_hook" "$txn/old.$i" > "$txn/new.$i" || [[ $? = 1 ]] || return 1
+    if [[ "$system" = Darwin ]];then
+      mac_rc_stage < "$txn/old.$i" > "$txn/new.$i" || { mac_fail "终端启动文件有无法自动更新的网关命令：$p";return 1; }
+    else
+      /usr/bin/grep -Fxv -- "$cli_hook" "$txn/old.$i" > "$txn/new.$i" || [[ $? = 1 ]] || return 1
+    fi
     if [[ "$mac_keep_path" = 1 ]] && ! /usr/bin/grep -Fxq 'export PATH="$HOME/.local/bin:$PATH"' "$txn/new.$i";then
       printf '\n%s\n' 'export PATH="$HOME/.local/bin:$PATH"' >> "$txn/new.$i"
     fi
     tx_kind[i]=write;tx_target_mode[i]="${tx_mode[i]}"
   done
-  mac_preflight || return 1
+  if [[ "${#mac_session_names[@]}" -gt 0 ]];then
+    mac_safe_existing "$profile_dir/session.backup" file || return 1
+    # The last private backup must survive even if clearing a later variable fails.
+    for i in "${!mac_session_names[@]}";do
+      printf '%s=%q\n' "${mac_session_names[i]}" "${mac_session_values[i]}"
+    done > "$txn/session" || return 1
+    mac_tx_write "$profile_dir/session.backup" "$txn/session" 600 || return 1
+    if ! /usr/bin/cmp -s "$txn/session" "$profile_dir/session.backup";then return 1;fi
+  fi
   mac_tx_commit || { mac_fail '接入配置写入失败或被其他程序修改，正在回退。';return 1; }
   if [[ "$mode" = restore ]]; then
     echo '已恢复接入前设置。请完全退出 App 和整个终端，再从原入口打开。'

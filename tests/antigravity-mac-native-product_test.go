@@ -4,7 +4,7 @@ package connect
 
 // Actual Mac candidate command/normal-entry integration using a synthetic local gateway.
 // The actual App and CLI must read the same synthetic per-user file;
-// During the first pair of launches an alternate local URL tests precedence.
+// Competing URL and key fixtures must never appear in an actual client request.
 import (
 	"context"
 	"encoding/json"
@@ -72,8 +72,11 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		mu.Lock()
 		requests = append(requests, fmt.Sprintf("%s %s fixture=%s", r.Method, r.URL.Path, label))
 		mu.Unlock()
-		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/environment")
-		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/legacy-file")
+		if strings.HasPrefix(r.URL.Path, "/environment") || strings.HasPrefix(r.URL.Path, "/legacy-file") || strings.HasPrefix(r.URL.Path, "/shell") {
+			t.Error("client followed a stale endpoint", r.URL.Path)
+			w.WriteHeader(400)
+			return
+		}
 		if !ok {
 			w.WriteHeader(401)
 			return
@@ -90,7 +93,7 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 			_, _ = w.Write([]byte("{}"))
 			return
 		}
-		if r.Method != "POST" || !strings.HasSuffix(r.URL.Path, ":streamGenerateContent") {
+		if r.Method != "POST" || r.URL.Path != "/v1beta/models/gemini-3.8-flash:streamGenerateContent" {
 			w.WriteHeader(404)
 			return
 		}
@@ -199,9 +202,6 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		if k == "sk-synthetic-rejected" && !strings.Contains(string(out), "HTTP 401") {
 			t.Fatal("missing HTTP rejection code")
 		}
-		if len(extraEnv) > 0 && !strings.Contains(string(out), "AGY_LLM_GATEWAY_URL") {
-			t.Fatal("missing conflicting gateway field")
-		}
 	}
 	// An incomplete input cannot be installed. A complete key still installs
 	// when the service rejects it; the refusal must appear as a warning.
@@ -217,9 +217,49 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 	if err := os.WriteFile(user, baselineBytes, 0600); err != nil {
 		t.Fatal(err)
 	}
-	invoke(false, key, "connect", false, "AGY_LLM_GATEWAY_URL=http://127.0.0.1:1")
-	if out, _ := os.ReadFile(user); string(out) != string(baselineBytes) {
-		t.Fatal("foreign URL changed configuration")
+	invoke(false, key, "connect", true, "AGY_LLM_GATEWAY_URL=http://127.0.0.1:1")
+	invoke(true, "", "restore", true)
+	// Reconnect after a partial external edit. Recovery must never pair a
+	// previously imported synthetic API key with the edited URL.
+	for _, broken := range []bool{false, true} {
+		prior := map[string]any{"enabled": true, "url": "https://initial.invalid", "apiKey": "prior_synthetic_value", "wireProtocol": "genai"}
+		initial, _ := json.Marshal(map[string]any{"gateway": prior})
+		if err := os.WriteFile(user, initial, 0600); err != nil {
+			t.Fatal(err)
+		}
+		invoke(true, key, "connect", true)
+		buf, err := os.ReadFile(user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var changed map[string]any
+		if json.Unmarshal(buf, &changed) != nil {
+			t.Fatal("bad configuration")
+		}
+		changed["gateway"].(map[string]any)["url"] = "https://changed.invalid"
+		buf, _ = json.Marshal(changed)
+		if err := os.WriteFile(user, buf, 0600); err != nil {
+			t.Fatal(err)
+		}
+		invoke(true, "", "restore", false)
+		if broken {
+			if err := os.WriteFile(filepath.Join(profile, "native.json"), []byte("{"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		invoke(true, rotatedKey, "connect", true)
+		invoke(true, "", "restore", true)
+		raw, err := os.ReadFile(user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var final map[string]any
+		if json.Unmarshal(raw, &final) != nil || broken && final["gateway"] != nil || !broken && !reflect.DeepEqual(final["gateway"], prior) {
+			t.Fatal("restoration target did not match initial state", broken)
+		}
+	}
+	if err := os.WriteFile(user, baselineBytes, 0600); err != nil {
+		t.Fatal(err)
 	}
 	// Existing old managed files must be migrated, not retained as duplicate keys.
 	if err := os.MkdirAll(profile, 0700); err != nil {
@@ -253,10 +293,52 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 			t.Fatal("metadata leaked key or missing")
 		}
 	}
+	// Keep the same synthetic server but identify the source of the chosen
+	// URL from its path. Do not change an existing launchd binding or file.
+	legacySettings := filepath.Join(os.Getenv("HOME"), ".antigravity", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(legacySettings), 0700); err != nil {
+		t.Fatal(err)
+	}
+	legacyJSON, _ := json.Marshal(map[string]any{"gateway": map[string]any{"enabled": true, "wireProtocol": "genai", "apiKey": "synthetic_legacy_no_use", "url": gateway.URL + "/legacy-file"}})
+	if err := os.WriteFile(legacySettings, legacyJSON, 0600); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(legacySettings)
+	if err := exec.Command("launchctl", "setenv", "AGY_LLM_GATEWAY_URL", gateway.URL+"/environment").Run(); err != nil {
+		t.Fatal(err)
+	}
+	defer exec.Command("launchctl", "unsetenv", "AGY_LLM_GATEWAY_URL").Run()
+	rc := filepath.Join(os.Getenv("HOME"), ".zshrc")
+	priorRC, rcErr := os.ReadFile(rc)
+	if rcErr != nil && !os.IsNotExist(rcErr) {
+		t.Fatal(rcErr)
+	}
+	if rcErr == nil {
+		info, err := os.Lstat(rc)
+		if err != nil || !info.Mode().IsRegular() || strings.Contains(string(priorRC), "AGY_LLM_GATEWAY_") {
+			t.Fatal("refusing existing Zsh setup")
+		}
+		defer os.WriteFile(rc, priorRC, info.Mode().Perm())
+	} else {
+		defer os.Remove(rc)
+	}
+	rcFixture := string(priorRC) + "\n# unrelated marker\nexport AGY_LLM_GATEWAY_URL='" + gateway.URL + "/shell'\nexport AGY_LLM_GATEWAY_API_KEY=synthetic_shell_no_use\n"
+	if err := os.WriteFile(rc, []byte(rcFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
 	discover := os.Getenv("AUTO_CONNECT_DISCOVERY_TEST") == "1"
 	noModels.Store(discover)
 	writeConfig(key)
 	noModels.Store(false)
+	if v, _ := exec.Command("launchctl", "getenv", "AGY_LLM_GATEWAY_URL").Output(); len(strings.TrimSpace(string(v))) != 0 {
+		t.Fatal("user graphical override remained")
+	}
+	if stat, e := os.Stat(filepath.Join(profile, "session.backup")); e != nil || stat.Mode().Perm() != 0600 {
+		t.Fatal("displaced session setting not backed up privately")
+	}
+	if buf, e := os.ReadFile(rc); e != nil || !strings.Contains(string(buf), "# unrelated marker") || strings.Count(string(buf), "# UseGoodAI paused: ") != 2 {
+		t.Fatal("shell override not scoped to gateway settings")
+	}
 	t.Log("Candidate wrote 0600 shared native configuration; no gateway environment or machine policy")
 	inspectConfig := func(label, expected string) {
 		info, err := os.Stat(user)
@@ -340,21 +422,6 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		t.Fatal("refusing existing App process")
 	}
 	defer quitApp()
-	// Keep the same synthetic server but identify the source of the chosen
-	// URL from its path. Do not change an existing launchd binding or file.
-	legacySettings := filepath.Join(os.Getenv("HOME"), ".antigravity", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(legacySettings), 0700); err != nil {
-		t.Fatal(err)
-	}
-	legacyJSON, _ := json.Marshal(map[string]any{"gateway": map[string]any{"enabled": true, "wireProtocol": "genai", "apiKey": key, "url": gateway.URL + "/legacy-file"}})
-	if err := os.WriteFile(legacySettings, legacyJSON, 0600); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(legacySettings)
-	if err := exec.Command("launchctl", "setenv", "AGY_LLM_GATEWAY_URL", gateway.URL+"/environment").Run(); err != nil {
-		t.Fatal(err)
-	}
-	defer exec.Command("launchctl", "unsetenv", "AGY_LLM_GATEWAY_URL").Run()
 	for i := 1; i <= 2; i++ {
 		name := fmt.Sprintf("app%d", i)
 		if i == 1 {
@@ -416,7 +483,7 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 	// LaunchServices, not via AppleEvents automation of Terminal. No gateway
 	// values are passed to this shell. It is a disposable test artifact.
 	script := filepath.Join(dir, "mac-session-cli.command")
-	contents := "#!/bin/zsh -l\nexport AGY_LLM_GATEWAY_URL=" + quote(gateway.URL+"/environment") + "\n" + quote(cli) + " --print-timeout 30s -p " + quote("test-cli-"+token) + " >" + quote(terminalOut) + " 2>&1\n" +
+	contents := "#!/bin/zsh -l\n" + quote(cli) + " --print-timeout 30s -p " + quote("test-cli-"+token) + " >" + quote(terminalOut) + " 2>&1\n" +
 		"result=$?\ncat " + quote(terminalOut) + "\nprintf '%s\\n' \"$result\" >" + quote(terminalCode) + "\n"
 	if err := os.WriteFile(script, []byte(contents), 0700); err != nil {
 		t.Fatal(err)
@@ -478,12 +545,6 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		t.Fatal("client processes did not normally exit; leave product safety guard enabled")
 	}
 	waitClients()
-	if err := exec.Command("launchctl", "unsetenv", "AGY_LLM_GATEWAY_URL").Run(); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(legacySettings); err != nil {
-		t.Fatal(err)
-	}
 	// The new process must observe a replacement key from the same file,
 	// without environment refresh or a dedicated App launcher.
 	writeConfig(rotatedKey)
@@ -538,6 +599,19 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 	// Demonstrate native gateway detachment, not Google sign-in. Preserve
 	// unrelated keys and do not send a real sign-in or a real service request.
 	writeConfig("")
+	if buf, e := os.ReadFile(rc); e != nil || string(buf) != rcFixture {
+		t.Fatal("initial shell configuration was not restored")
+	}
+	if rcErr == nil {
+		if e := os.WriteFile(rc, priorRC, 0600); e != nil {
+			t.Fatal(e)
+		}
+	} else if e := os.Remove(rc); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Remove(legacySettings); e != nil {
+		t.Fatal(e)
+	}
 	data, err = os.ReadFile(user)
 	if err != nil {
 		t.Fatal(err)
