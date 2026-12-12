@@ -83,3 +83,62 @@ sleep 3
 check finder 'Codex.*Antigravity'
 test "$(pgrep -x launcher | wc -l | tr -d ' ')" = 1
 echo 'PASS one visible signed picker, offline readback for distinct Codex and image links; no Terminal'
+
+# The old second Mac App upgraded files without requiring credentials.
+# The directory being moved here was created by this disposable suite above.
+stop_picker() {
+  local pid
+  pid="$(pgrep -x launcher)"
+  [[ "$(ps -p "$pid" -o command=)" == "$app/Contents/MacOS/launcher"* ]] || return 1
+  kill -TERM "$pid"
+  for _ in $(seq 1 20); do
+    if ! kill -0 "$pid" 2>/dev/null; then return; fi
+    sleep 0.25
+  done
+  return 1
+}
+stop_picker
+mv "$HOME/.codex" "$RUNNER_TEMP/new-install"
+published=docs/public/install/usegoodai-imagines-tool
+current="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["version"])' "$published/latest.json")"
+old_tool="$(find "$published/releases" -type f -name '*-darwin-arm64' ! -path "*/v$current/*")"
+test -f "$old_tool"
+cp "$old_tool" "$RUNNER_TEMP/previous-image"
+chmod 700 "$RUNNER_TEMP/previous-image"
+for kind in saved missing; do
+  mkdir -m 700 "$HOME/.codex"
+  printf 'synthetic_old_image_key\n' | CODEX_HOME="$HOME/.codex" "$RUNNER_TEMP/previous-image" install --key-stdin >/dev/null
+  tool="$HOME/.codex/tools/usegoodai-imagines-tool"
+  cp "$tool/api-key" "$RUNNER_TEMP/previous-key"
+  if [[ "$kind" = missing ]]; then mv "$tool/api-key" "$RUNNER_TEMP/removed-key"; fi
+  printf 'kept\n' > "$tool/history.fixture"
+  open "$app"
+  check "before-update-$kind" '更新' click 338 177
+  check "after-update-$kind" '已更新到'
+  python3 - "$published" "$tool" "$kind" "$RUNNER_TEMP" <<'VERIFY'
+from pathlib import Path
+import sys,json,hashlib
+release,tool,kind,temp=map(Path,sys.argv[1:])
+info=json.loads((release/'latest.json').read_text())
+expected=info['files']['darwin/arm64']['sha256']
+assert json.loads((tool/'install-manifest.json').read_text())['version']==info['version']
+assert hashlib.sha256((tool/'usegoodai-imagines-tool').read_bytes()).hexdigest()==expected
+key=tool/'api-key'
+if str(kind)=='saved':
+    assert key.read_bytes()==(temp/'previous-key').read_bytes()
+else:
+    assert not key.exists()
+assert (tool/'history.fixture').read_text()=='kept\n'
+assert not (Path.home()/'.codex/auth.json').exists()
+print('PASS signed Mac update from previous version, credential mode',kind,'history retained, program',expected)
+VERIFY
+  if [[ "$kind" = missing ]];then
+    open 'usegoodai://import?v=2&app=image&key=synthetic_restored_key'
+    check 'added-key-after-update' '导入成功'
+    test "$(cat "$test_key")" = synthetic_restored_key
+    test "$(cat "$tool/history.fixture")" = kept
+    cmp "$tool/usegoodai-imagines-tool" "$published/releases/v$current/usegoodai-imagines-tool-v$current-darwin-arm64"
+  fi
+  stop_picker
+  mv "$HOME/.codex" "$RUNNER_TEMP/after-update-$kind"
+done

@@ -25,8 +25,13 @@ function bridge({mac, ready}) {
   }
   const picker = {
     async Choices() {
-      rows = apps.map(app => ({app, available: true, selected: !ready.includes(app), ready: ready.includes(app)}))
+      rows = apps.map(app => ({app, available: true, selected: !ready.includes(app), ready: ready.includes(app), canUpdate: mac && app === 'image' && ready.includes('outdated')}))
       return {rows: structuredClone(rows)}
+    },
+    async UpdateImage() {
+      window.calls.push('image-update')
+      if (window.failUpdate) throw '文件正在使用，请重试。'
+      return '0.10.13'
     },
     async Run(picks, keys) {
       window.calls.push(['run', picks, Object.keys(keys)])
@@ -159,6 +164,29 @@ async function main() {
     assert.equal(await manual.locator('.quick-key').evaluateAll(fields => fields.every(input => !input.value)),true)
     assert.deepEqual(await manual.evaluate(() => calls), [['run',['codex'],['codex']]])
     if (fs.existsSync(asset('mac.html'))) {
+      for (const hasKey of [false,true]) {
+        const old = await pageFor(true, hasKey ? ['image','outdated'] : ['outdated'])
+        const before = await checked(old)
+        assert.equal(before.includes('image'), !hasKey)
+        const update='[aria-label="更新生图工具"]'
+        await front(old,update)
+        await old.click('[aria-label="填写Codex密钥"]')
+        const entry=old.locator('[aria-label="粘贴Codex密钥"]')
+        await entry.fill('synthetic_draft')
+        await old.evaluate(()=>{window.failUpdate = true})
+        await old.click(update)
+        assert.match(await old.innerText('#quick-hint'),/重试/)
+        await front(old,update)
+        await old.evaluate(()=>{window.failUpdate = false})
+        await old.click(update)
+        assert.match(await old.innerText('#quick-hint'),/更新到 V0\.10\.13/)
+        assert.deepEqual(await checked(old),before)
+        assert.equal(await entry.inputValue(),'synthetic_draft')
+        assert.equal(await old.locator(update).isVisible(),false)
+        assert.equal(await old.locator('#quick-total').isVisible(),false)
+        assert.deepEqual(await old.evaluate(()=>calls),['image-update','image-update'])
+        await old.close()
+      }
       const mac = await pageFor(true)
       await front(mac,'#quick-submit')
       assert.deepEqual(await checked(mac),['codex','image','antigravity','models'])

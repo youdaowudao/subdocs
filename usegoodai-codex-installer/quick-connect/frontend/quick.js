@@ -93,6 +93,26 @@ window.createQuickPicker = function createQuickPicker(api, { mac = false, refres
     download.setAttribute('aria-label', '下载' + (row.app === 'image' || row.app === 'models' ? 'Codex' : name));
     download.hidden = !!available;
     download.onclick = () => api.Download(row.app);
+    if (mac && row.canUpdate && !view.website) {
+      download.hidden = false;
+      download.textContent = '更新';
+      download.setAttribute('aria-label', '更新生图工具');
+      download.onclick = async () => {
+        if (working) return;
+        setWorking(true);
+        submit.textContent = '正在更新…';
+        try {
+          const version = await api.UpdateImage();
+          download.hidden = true;
+          setHint('生图工具已更新到 V' + version + '。');
+        } catch (error) {
+          setHint(typeof error === 'string' ? error : '生图工具更新失败，请重试。');
+        } finally {
+          setWorking(false);
+          onIdle();
+        }
+      };
+    }
     line.dataset.ready = row.ready ? 'yes' : 'no';
     status.textContent = row.imported ? '✓ 已导入' : row.waiting ? '等待中' : row.message ? '未完成' : row.ready ? '已接入' : '';
     if (row.message) {

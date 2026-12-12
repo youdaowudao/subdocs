@@ -669,3 +669,71 @@ func TestSameBatchRetryAfterOfflineOrTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestMacImageUpgradeIsSeparateFromConnecting(t *testing.T) {
+	for _, tc := range []struct {
+		name, key string
+		mac, show bool
+	}{
+		{"mac old with key", fixtureKey, true, true},
+		{"mac old without key", "", true, true},
+		{"windows keeps separate tab", fixtureKey, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, s, _, stops := fixtureBatch(t)
+			b.opts.Mac = tc.mac
+			tool := s.Image.(*fakeImageTool)
+			tool.version = "0.10.12"
+			if err := tool.Install(context.Background(), s.ImageHome, tc.key); err != nil {
+				t.Fatal(err)
+			}
+			tool.version = "0.10.13"
+			dir := filepath.Join(s.ImageHome, "tools", imageToolDirectory)
+			history := filepath.Join(dir, "history.txt")
+			writeFile(t, history, "keep")
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1) }))
+			defer srv.Close()
+			s.BaseURL = srv.URL
+			before := b.Choices()
+			row := before.Rows[1]
+			if row.CanUpdate != tc.show || row.Selected != (tc.key == "") || row.Ready != (tc.key != "") {
+				t.Fatal(row)
+			}
+			if !tc.show {
+				if _, err := b.UpdateImage(); err == nil || tool.updates != 0 {
+					t.Fatal("unexpected update")
+				}
+				return
+			}
+			if tc.key != "" {
+				row = b.Run([]string{LinkAppImage}, nil).Rows[1]
+				if !row.Imported || !row.CanUpdate || tool.updates != 0 {
+					t.Fatal("connecting upgraded the program", row)
+				}
+			}
+			before = b.Choices()
+			requests.Store(0)
+			tool.err = errors.New("busy")
+			if _, err := b.UpdateImage(); err == nil || !reflect.DeepEqual(before, b.view()) {
+				t.Fatal("failed update changed selections")
+			}
+			tool.err = nil
+			version, err := b.UpdateImage()
+			if err != nil || version != "0.10.13" {
+				t.Fatal(err, version)
+			}
+			before.Rows[1].CanUpdate = false
+			if !reflect.DeepEqual(before, b.view()) || !reflect.DeepEqual(before, b.Choices()) {
+				t.Fatal("successful update changed selections")
+			}
+			got, readErr := os.ReadFile(history)
+			if _, key := ReadImageStatus(s.ImageHome, tool.version); key != tc.key || readErr != nil || string(got) != "keep" || *stops != 0 || requests.Load() != 0 {
+				t.Fatal("update changed credentials, history or other applications")
+			}
+			if _, err := b.UpdateImage(); err == nil || tool.updates != 2 {
+				t.Fatal("updated twice")
+			}
+		})
+	}
+}

@@ -332,7 +332,7 @@ function Test-Probe {
   try {
     if($p.SessionId -ne (Get-Process -Id $PID).SessionId){throw 'Probe opened in a different session'}
     $h=$p.MainWindowHandle;$win=[System.Windows.Automation.AutomationElement]::FromHandle($h)
-    $s=Snapshot '04-probe-before';Assert-Session $s; Complete-Transient $s; Activate-VisibleWindow $h
+    $s=Snapshot '04-probe-before';Assert-Session $s; Assert-VisibleTarget $h 'probe-button'
     $button=@($win.FindAll($desc,$all)|Where-Object {$_.Current.Name -eq 'Probe click'})|Select-Object -First 1
     if(-not $button){throw 'Probe button not readable'}
     Click-Visible $button $h
@@ -341,6 +341,7 @@ function Test-Probe {
     # This is our own test form: the child reports its real edit control center.
     # Still require a matching OS hit before clicking and the focused control's
     # actual TextChanged event with the unique marker afterwards.
+    Assert-VisibleTarget $h 'probe-edit'
     $x=[int]$clicked.editCenter[0];$y=[int]$clicked.editCenter[1]
     if((Owner-Root ([DesktopReadyNative]::WindowFromPoint((New-Object DesktopReadyNative+Point($x,$y))))) -ne $h -or (Owner-Root ([DesktopReadyNative]::GetForegroundWindow())) -ne $h){throw 'Probe edit is not in its actual visible foreground window'}
     [DesktopReadyNative]::Click($x,$y);Start-Sleep -Milliseconds 300
@@ -349,6 +350,7 @@ function Test-Probe {
     Start-Sleep -Seconds 1
     $r=Get-Content (Join-Path $Evidence 'probe-result.json') -Raw|ConvertFrom-Json
     if(-not $r.clicked -or $r.text -cne $token -or $r.mouseXY.Count -ne 2 -or -not $r.editFocused){throw 'Actual mouse and keyboard events were not received'}
+    Assert-VisibleTarget $h 'probe-result'
     $s=Snapshot '05-probe-after';if($s.foreground.pid -ne $p.Id){throw 'Probe lost foreground before evidence'}
     @{ready=$true;probe=$token;session=$p.SessionId;mouse=$r.mouseXY;textMatch=$true;foreground=$s.foreground.pid;executionPolicy=$r.executionPolicy}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $Evidence 'readiness.json')
     Write-Host 'Normal Explorer desktop probe received actual mouse and keyboard events'

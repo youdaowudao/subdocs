@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import plistlib
 import shlex
@@ -124,11 +126,15 @@ class DesktopPackagingTests(unittest.TestCase):
             launcher = contents / "MacOS" / info["CFBundleExecutable"]
             self.assertEqual(struct.unpack_from("<II", launcher.read_bytes()), (0xFEEDFACF, 0x0100000C))
             # The link-aware launcher, not the generic terminal one.
-            self.assertIn(b"usegoodai-quick-connect/macapp", launcher.read_bytes())
-            self.assertIn(b"usegoodai-quick-connect/frontend", launcher.read_bytes())
-            release = PROJECT_ROOT.parent / "docs/public/install/usegoodai-imagines-tool/releases"
-            image = next((release / "v0.10.12").glob("*-darwin-arm64"))
-            self.assertIn(image.read_bytes(), launcher.read_bytes(), "完整内置生图程序")
+            executable = launcher.read_bytes()
+            self.assertTrue(b"usegoodai-quick-connect/macapp" in executable, "缺少 Mac 助手")
+            self.assertTrue(b"usegoodai-quick-connect/frontend" in executable, "缺少接入窗口")
+            release = PROJECT_ROOT.parent / "docs/public/install/usegoodai-imagines-tool"
+            manifest = json.loads((release / "latest.json").read_text(encoding="utf-8"))
+            entry = manifest["files"]["darwin/arm64"]
+            image = (release / entry["path"]).read_bytes()
+            self.assertEqual(hashlib.sha256(image).hexdigest(), entry["sha256"])
+            self.assertTrue(image in executable, "内置生图程序与发布清单不符")
             for path in (launcher, *(resources / name for name in scripts)):
                 self.assertTrue(os.access(path, os.X_OK), path)
             if sys.platform == "darwin":

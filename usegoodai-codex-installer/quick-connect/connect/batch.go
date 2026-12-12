@@ -2,6 +2,7 @@ package connect
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,7 @@ type QuickRow struct {
 	Waiting   bool   `json:"waiting,omitempty"`
 	Message   string `json:"message,omitempty"`
 	EditKey   bool   `json:"editKey,omitempty"`
+	CanUpdate bool   `json:"canUpdate,omitempty"`
 }
 
 type QuickView struct {
@@ -123,12 +125,13 @@ func (b *QuickConnect) inspect(accept func(string) string) ([]QuickRow, map[stri
 	s := b.opts.Service
 	var rows []QuickRow
 	keys := map[string]string{}
-	add := func(app string, available, ready bool, key string) {
+	add := func(app string, available, ready bool, key string) *QuickRow {
 		ready = available && ready
 		rows = append(rows, QuickRow{App: app, Available: available, Ready: ready, Selected: available && !ready})
 		if key != "" {
 			keys[app] = key
 		}
+		return &rows[len(rows)-1]
 	}
 	installed := codeInstalled(s, b.opts.Mac)
 	codex, key := readStatus(s.CodexHome)
@@ -143,7 +146,10 @@ func (b *QuickConnect) inspect(accept func(string) string) ([]QuickRow, map[stri
 	if image.Shared {
 		ik = ""
 	}
-	add(LinkAppImage, (installed || image.State != ImageNone) && version != "", ik != "" && image.State != ImageRepair, ik)
+	imageRow := add(LinkAppImage, (installed || image.State != ImageNone) && version != "", ik != "" && image.State != ImageRepair, ik)
+	// The old stand-alone Mac image app could update without a key.
+	// Keep updates separate from a key change, even with an old install.
+	imageRow.CanUpdate = b.opts.Mac && image.UpdateAvailable && image.State != ImageRepair
 	if !b.opts.Mac {
 		desktop, dk := readClaudeStatus(s.Claude)
 		dk = accept(dk)
@@ -405,6 +411,30 @@ func (b *QuickConnect) CopyLink() bool {
 	defer b.mu.Unlock()
 	return b.link != "" && b.opts.Copy != nil && b.opts.Copy(b.link)
 }
+
+// UpdateImage only acts on the existing update button. Keep unsent keys
+// and the current selection in the web view, even if an update fails.
+func (b *QuickConnect) UpdateImage() (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i := range b.rows {
+		row := &b.rows[i]
+		if row.App != LinkAppImage || !row.CanUpdate {
+			continue
+		}
+		r := b.opts.Service.UpdateImage(b.opts.Context())
+		if r.Tone == ToneError {
+			return "", errors.New(r.Message)
+		}
+		if r.Image.Version == "" || r.Image.UpdateAvailable || (r.Image.State != ImageReady && r.Image.State != ImageNoKey) {
+			return "", errors.New("未读到更新后的生图工具，请重试。")
+		}
+		row.CanUpdate = false
+		return r.Image.Version, nil
+	}
+	return "", errors.New("没有可更新的生图工具。")
+}
+
 func (b *QuickConnect) Download(app string) {
 	var addr string
 	switch app {

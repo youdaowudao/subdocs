@@ -22,36 +22,28 @@ function Invoke-BrowserClick($button,[IntPtr]$window) {
   }
 }
 function Test-ObscuredButton($button,[IntPtr]$window) {
-  # An unrelated topmost window must prevent a click, even if Edge UIA
-  # still locates the button. Do not accept a timeout as proof of refusal.
+  # Bring the real assistant back over the centered Edge button. A
+  # window created by a background test process may never be visible.
   $r=$button.Current.BoundingRectangle
   $x=[int]($r.X+$r.Width/2)
   $y=[int]($r.Y+$r.Height/2)
-  $cover=New-Object System.Windows.Forms.Form
-  $cover.Text='Blocked input test'
-  $cover.StartPosition='Manual'
-  $cover.SetBounds($x-125,$y-60,250,120)
-  $cover.TopMost=$true
-  $cover.ShowInTaskbar=$false
+  $helper=Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.Path -ieq $Exe -and $_.MainWindowHandle -ne [IntPtr]::Zero
+  } | Select-Object -First 1
+  if (!$helper) {throw 'Missing helper for the negative control'}
+  $cover=$helper.MainWindowHandle
+  Assert-VisibleTarget $cover "$Label-cover" { Select-HelperTaskbar $cover "$Label-cover" }
+  Capture "$Label-covered-control"
+  $point=New-Object DesktopReadyNative+Point($x,$y)
+  if ((Owner-Root ([DesktopReadyNative]::WindowFromPoint($point))) -ne $cover) {throw 'Negative control failed to cover the browser button'}
   try {
-    $cover.Show()
-    [System.Windows.Forms.Application]::DoEvents()
-    Start-Sleep -Milliseconds 450
-    Capture "$Label-covered-control"
-    $point=New-Object DesktopReadyNative+Point($x,$y)
-    if ((Owner-Root ([DesktopReadyNative]::WindowFromPoint($point))) -ne $cover.Handle) {throw 'Negative control failed to cover the browser button'}
-    try {
-      Invoke-BrowserClick $button $window | Out-Null
-    } catch {
-      if ($_.Exception.Message -ne 'Refusing input: target not the foreground hit window') {throw}
-      Write-Host 'PASS visible negative control prevented browser input'
-      return
-    }
-    throw 'Obscured browser control accepted input'
-  } finally {
-    $cover.Close()
-    $cover.Dispose()
+    Invoke-BrowserClick $button $window | Out-Null
+  } catch {
+    if ($_.Exception.Message -ne 'Refusing input: target not the foreground hit window') {throw}
+    Write-Host 'PASS visible negative control prevented browser input'
+    return
   }
+  throw 'Obscured browser control accepted input'
 }
 try {
   do {
@@ -83,6 +75,7 @@ try {
       if ($probeCover) {
         Test-ObscuredButton $target[0] $handle
         $probeCover=$false
+        $switched=$false
         continue # Re-read the foreground window and the current control.
       }
       Capture "$Label-keys"

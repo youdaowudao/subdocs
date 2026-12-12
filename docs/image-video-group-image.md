@@ -122,7 +122,9 @@ curl -fsSL https://docs.usegoodai.com/install/usegoodai-imagines-tool/install.sh
 <details>
 <summary>更新、卸载和文件位置</summary>
 
-对 Codex 说“更新生图工具”，更新时会沿用原来的画图密钥。也可重新运行第 2 步里的终端安装命令，缺少密钥也能先更新。Windows 用户还可打开助手的 **生图工具** 页，按页面提示更新。
+对 Codex 说“更新生图工具”。更新时沿用原来的画图密钥，缺少密钥也能先更新。
+
+用接入助手更新时，Windows 打开 **生图工具** 页，Apple 芯片 Mac 点 **生图工具** 右侧的 **更新**。更新后在 Codex 新建任务。
 
 更新后完全退出 Codex，重新打开并新建任务。按参考视频秒数收费的型号需要 V0.10.12 或更新版本。
 
