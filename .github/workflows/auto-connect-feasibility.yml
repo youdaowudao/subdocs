@@ -1,19 +1,33 @@
-name: 助手自动接入回跳可行性测试
+name: 助手自动接入批量回传浏览器实测
 
 on:
   push:
-    branches: [actions-test]
+    branches: [actions-test, actions-test-2]
     paths:
-      - '.github/workflows/auto-connect-feasibility.yml'
-      - 'tests/auto-connect/**'
       - 'docs/public/_auto-connect/**'
-      - 'functions/_auto-connect/**'
 
 permissions:
   contents: read
 
 jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: check
+        run: |
+          if test -e docs/public/_auto-connect/auto-connect.html; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
   preview:
+    needs: fixture
+    if: needs.fixture.outputs.enabled == 'true'
+    # The synthetic HTTPS fixture is present only in a test commit. A
+    # subsequent cleanup commit must not be treated as another test run.
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     outputs:
@@ -30,7 +44,7 @@ jobs:
               .check_runs[]? | select(.name == "Cloudflare Pages" and .head_sha == $sha and .conclusion == "success")
               | .output.summary | match("https://[a-f0-9]+\\.subdocs\\.pages\\.dev").string
             ' <<<"$reply" | head -n 1)
-            if [ -n "$origin" ] && curl --fail --silent --show-error --max-time 12 "$origin/_auto-connect/script" | grep -Fq 'Public HTTPS loopback test'; then
+            if [ -n "$origin" ] && curl --fail --silent --show-error --max-time 12 "$origin/_auto-connect/auto-connect" | grep -Fq 'fixture.mjs'; then
               printf 'origin=%s\n' "$origin" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -63,9 +77,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $env:GOARCH = 'amd64'
           $env:CGO_ENABLED = '0'
-          go build -o "$env:RUNNER_TEMP/loopback.exe" tests/auto-connect/listener.go
+          cd usegoodai-codex-installer/quick-connect
+          go test -c -o "$env:RUNNER_TEMP/loopback.exe" ./connect
           if ($LASTEXITCODE) { throw 'Go build failed' }
-      - name: 在可见浏览器运行两种回跳
+      - name: 在可见浏览器核对四项全量与部分成功的加密回传
         shell: powershell
         env:
           PREVIEW_ORIGIN: ${{ needs.preview.outputs.origin }}
@@ -112,7 +127,7 @@ jobs:
           test "$(uname -m)" = arm64
           app="$RUNNER_TEMP/Loopback Probe.app"
           mkdir -p "$app/Contents/MacOS"
-          CGO_ENABLED=0 go build -o "$app/Contents/MacOS/LoopbackProbe" tests/auto-connect/listener.go
+          (cd usegoodai-codex-installer/quick-connect && CGO_ENABLED=0 go test -c -o "$app/Contents/MacOS/LoopbackProbe" ./connect)
           python3 - "$app/Contents/Info.plist" <<'PY'
           import plistlib
           import sys
@@ -132,7 +147,7 @@ jobs:
           if [ ! -d "/Applications/Google Chrome.app" ]; then
             brew install --cask google-chrome
           fi
-      - name: 在可见浏览器运行两种回跳
+      - name: 在可见浏览器核对四项全量与部分成功的加密回传
         shell: bash
         env:
           PREVIEW_ORIGIN: ${{ needs.preview.outputs.origin }}

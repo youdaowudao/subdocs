@@ -329,7 +329,7 @@ func (a *Antigravity) gatewayKey(current map[string]antigravityEnvValue) string 
 	return ""
 }
 
-func (a *Antigravity) localKey() string {
+func (a *Antigravity) LocalKey() string {
 	if a.Store != nil {
 		if values, err := a.Store.Read(); err == nil {
 			return a.gatewayKey(values)
@@ -426,7 +426,7 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 		return a.result(ToneError, "无法保存 Antigravity 接入配置，请重试。")
 	}
 	result := a.result(ToneSuccess, "已保存 UseGoodAI 接入配置。")
-	if result.Antigravity.State != StateUseGoodAI || a.localKey() != key {
+	if result.Antigravity.State != StateUseGoodAI || a.LocalKey() != key {
 		return a.result(ToneError, "Antigravity 配置读回不一致，请重新接入。")
 	}
 	result.Imported = true

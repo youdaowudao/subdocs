@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 
 WINDOWS = platform.system() == "Windows"
-MODES = ("302", "script")
+MODES = ("full", "partial")
 PROBE_PATH = "/_auto-connect"
 WINDOWS_BROWSERS = {
     "Edge": ("Microsoft/Edge/Application/msedge.exe", "Microsoft.Edge"),
@@ -212,8 +212,8 @@ def port_closed(address):
         return True
 
 
-def run_receiver(listener, directory, timeout):
-    args = [str(directory), timeout]
+def run_receiver(listener, directory, site, mode):
+    args = ["-test.run=^TestBrowserProbe$", "-browser-probe", str(directory), "-browser-site", site, "-browser-case", mode]
     if WINDOWS:
         return subprocess.Popen([str(listener), *args])
     subprocess.run(["open", "-n", "-a", str(listener), "--args", *args], check=True, timeout=12)
@@ -242,43 +242,33 @@ def finish_process(process):
 
 def check_preview(origin, evidence):
     parsed = urlsplit(origin)
-    if parsed.scheme != "https" or not re.fullmatch(r"[a-f0-9]+\.subdocs\.pages\.dev", parsed.netloc):
-        raise RuntimeError("Expected an immutable HTTPS Cloudflare Pages deployment URL")
-    curl = "curl.exe" if WINDOWS else "/usr/bin/curl"
-    port = 43926
-    redirect = subprocess.run(
-        [curl, "--silent", "--show-error", "--max-time", "12", "--dump-header", "-", "--output",
-         "NUL" if WINDOWS else "/dev/null", f"{origin}{PROBE_PATH}/redirect?port={port}"],
-        check=True, capture_output=True, text=True,
-    ).stdout
-    (evidence / "public-302.txt").write_text(redirect, encoding="utf-8")
-    location = f"http://127.0.0.1:{port}/callback?code=synthetic-code&state=synthetic-state"
-    if not re.search(r"(?im)^HTTP/\S+ 302\b", redirect) or f"location: {location}" not in redirect.lower():
-        raise RuntimeError("The deployed preview did not serve the expected HTTP 302")
-    page = subprocess.run(
-        [curl, "--fail", "--silent", "--show-error", "--location", "--max-time", "12",
-         origin + PROBE_PATH + "/script"],
-        check=True, capture_output=True, text=True,
-    ).stdout
-    if "Public HTTPS loopback test" not in page or "location.assign" not in page:
-        raise RuntimeError("The deployed preview did not serve the script fixture")
-    (evidence / "public-script.html").write_text(page, encoding="utf-8")
+    if parsed.scheme != "https" or not re.fullmatch(r"[a-f0-9]+\.subdocs\.pages\.dev", parsed.netloc) or parsed.path:
+        raise RuntimeError("Expected a commit preview")
+    for path in ("auto-connect", "website.mjs", "fixture.mjs"):
+        raw = subprocess.run(
+            ["curl.exe" if WINDOWS else "curl", "--fail", "--silent", "--show-error", "--max-time", "12", origin + PROBE_PATH + "/" + path],
+            capture_output=True, check=True, timeout=15,
+        ).stdout
+        expected = Path(__file__).with_name(path if path.endswith(".mjs") else "auto-connect.html")
+        if raw.replace(b"\r\n", b"\n") != expected.read_bytes().replace(b"\r\n", b"\n"):
+            raise RuntimeError("Preview bytes did not match the synthetic site")
 
 
 def run_case(evidence, listener, origin, browser, path, mode):
     directory = evidence / f"{browser.replace(' ', '-')}-{mode}"
     directory.mkdir()
     profile = tempfile.TemporaryDirectory(prefix="loopback-browser-", ignore_cleanup_errors=True)
-    receiver = run_receiver(listener, directory, "35s")
+    receiver = run_receiver(listener, directory, origin + PROBE_PATH, mode)
     browser_process = None
     result = {"mode": mode}
     try:
         address = wait_for_path(directory / "address", 10)
         if not address or not address.startswith("127.0.0.1:"):
             raise RuntimeError("Receiver did not bind IPv4 loopback")
-        port = address.rsplit(":", 1)[1]
-        fixture_path = ("/redirect" if mode == "302" else "/script") + "?port=" + port
-        browser_process = navigate(browser, path, Path(profile.name), origin + PROBE_PATH + fixture_path)
+        url = wait_for_path(directory / "start", 5)
+        if not url or not url.startswith("http://" + address + "/start/"):
+            raise RuntimeError("No local start URL")
+        browser_process = navigate(browser, path, Path(profile.name), url)
         screenshots = []
         for delay in (2, 4, 6):
             time.sleep(delay)
@@ -289,14 +279,14 @@ def run_case(evidence, listener, origin, browser, path, mode):
                 screenshots.append(False)
         closed = wait_for_path(directory / "closed", 28)
         result.update(
-            preview_url=origin + PROBE_PATH + fixture_path,
+            preview_url=origin + PROBE_PATH + "/auto-connect",
             callback_received=(directory / "received").is_file(),
             listener_exit=closed,
             port_closed=port_closed(address),
             screenshots=screenshots,
         )
         result["result"] = (
-            "pass" if result["callback_received"] and closed == "callback" and result["port_closed"] else "fail"
+            "pass" if result["callback_received"] and closed == "callback" and result["port_closed"] and all(screenshots) else "fail"
         )
     finally:
         finish_process(browser_process)
@@ -323,7 +313,7 @@ def main():
     try:
         timeout_case = evidence / "listener-timeout"
         timeout_case.mkdir()
-        receiver = run_receiver(listener, timeout_case, "8s")
+        receiver = run_receiver(listener, timeout_case, args.preview.rstrip("/") + PROBE_PATH, "timeout")
         address = wait_for_path(timeout_case / "address", 10)
         if address:
             try:

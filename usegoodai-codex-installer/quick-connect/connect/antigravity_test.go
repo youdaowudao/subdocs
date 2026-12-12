@@ -140,7 +140,7 @@ func TestAntigravityNoListAndBrokenRecord(t *testing.T) {
 		store.values[antigravityVariables[3]] = antigravityEnvValue{Present: true, Type: 1, Value: "stale"}
 		writeFile(t, a.profilePath(), "{broken")
 		r := a.Connect(context.Background(), fixtureKey, "", "")
-		if !r.Imported || r.Tone != ToneWarning || !strings.Contains(r.Message, tc.note) || store.values[antigravityVariables[3]].Present || a.localKey() != fixtureKey {
+		if !r.Imported || r.Tone != ToneWarning || !strings.Contains(r.Message, tc.note) || store.values[antigravityVariables[3]].Present || a.LocalKey() != fixtureKey {
 			t.Fatal("lookup blocked write", r)
 		}
 		if e := os.Remove(a.profilePath()); e != nil {

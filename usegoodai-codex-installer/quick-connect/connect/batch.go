@@ -1,0 +1,347 @@
+package connect
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+)
+
+const ToolModels = "models"
+
+// A row never contains the stored credential. The window gets the result of
+// reading local files, never a key to send back for an automatic import.
+type QuickRow struct {
+	App       string `json:"app"`
+	Available bool   `json:"available"`
+	Ready     bool   `json:"ready"`
+	Selected  bool   `json:"selected"`
+	Imported  bool   `json:"imported,omitempty"`
+	Waiting   bool   `json:"waiting,omitempty"`
+	Message   string `json:"message,omitempty"`
+}
+
+type QuickView struct {
+	Rows    []QuickRow `json:"rows"`
+	Website string     `json:"website,omitempty"`
+	Note    string     `json:"note,omitempty"`
+}
+
+type Credential struct {
+	App    string `json:"app"`
+	Key    string `json:"key,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Notice string `json:"notice,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// Mac uses its native configuration file. Windows uses current-user variables.
+type Gateway interface {
+	Status() AntigravityStatus
+	LocalKey() string
+	Connect(context.Context, string, string, string) AntigravityResult
+}
+
+type QuickOptions struct {
+	Service *Service
+	Gateway Gateway
+	Mac     bool
+	Context func() context.Context
+	Open    func(string)
+	Copy    func(string) bool
+	Notify  func(QuickView)
+}
+
+// QuickConnect is shared by both windows. Serializing the batch also makes
+// an arriving link wait for an in-flight local write. Cancel drops retry
+// material and invalidates a late browser delivery.
+type QuickConnect struct {
+	mu      sync.Mutex
+	opts    QuickOptions
+	rows    []QuickRow
+	retry   map[string]Credential
+	site    string
+	note    string
+	link    string
+	handoff *handoff
+}
+
+func NewQuickConnect(opts QuickOptions) *QuickConnect {
+	if opts.Context == nil {
+		opts.Context = context.Background
+	}
+	return &QuickConnect{opts: opts}
+}
+
+func codeInstalled(s *Service, mac bool) bool {
+	if CodexAppDetected(s.Claude.LocalAppData, s.CodexHome) {
+		return true
+	}
+	if mac {
+		home, _ := os.UserHomeDir()
+		for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
+			for _, app := range []string{"ChatGPT.app", "Codex.app"} {
+				if isDir(filepath.Join(dir, app)) {
+					return true
+				}
+			}
+		}
+		return fileExists("/opt/homebrew/bin/codex") || fileExists("/usr/local/bin/codex") || fileExists(filepath.Join(home, ".local", "bin", "codex"))
+	}
+	for _, family := range []string{"OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0", "OpenAI.Codex_2p2nqsd0c76g0"} {
+		if yes, _ := registeredClaudePackage(family); yes {
+			return true
+		}
+	}
+	return fileExists(filepath.Join(s.ClaudeCLI.AppData, "npm", "codex.cmd")) || fileExists(filepath.Join(s.ClaudeCLI.Home, ".local", "bin", "codex.exe"))
+}
+
+func fullKey(key string) string {
+	if value, ok := NormalizeKey(key); ok {
+		return value
+	}
+	return ""
+}
+
+// The same reads drive both the default selections and the subsequent
+// reuse decision. Re-read on click because the user can change files.
+func (b *QuickConnect) inspect() ([]QuickRow, map[string]string) {
+	s := b.opts.Service
+	var rows []QuickRow
+	keys := map[string]string{}
+	add := func(app string, available, ready bool, key string) {
+		ready = available && ready
+		rows = append(rows, QuickRow{App: app, Available: available, Ready: ready, Selected: available && !ready})
+		if key != "" {
+			keys[app] = key
+		}
+	}
+	installed := codeInstalled(s, b.opts.Mac)
+	_, key := readStatus(s.CodexHome)
+	key = fullKey(key)
+	add(LinkAppCodex, installed, key != "", key)
+	version := ""
+	if s.Image != nil {
+		version = s.Image.Version()
+	}
+	image, ik := ReadImageStatus(s.ImageHome, version)
+	ik = fullKey(ik)
+	if image.Shared {
+		ik = ""
+	}
+	add(LinkAppImage, (installed || image.State != ImageNone) && version != "", ik != "", ik)
+	if !b.opts.Mac {
+		desktop, dk := readClaudeStatus(s.Claude)
+		dk = fullKey(dk)
+		hasDesktop := desktop.State != ClaudeNotInstalled
+		hasCLI := s.ClaudeCLI.Installed()
+		ck := ""
+		if hasCLI {
+			ck = fullKey(s.ClaudeCLI.currentKey())
+		}
+		key := dk
+		if key == "" {
+			key = ck
+		}
+		ready := (!hasDesktop || dk != "") && (!hasCLI || ck != "") && (dk == "" || ck == "" || ck == dk)
+		add(LinkAppClaude, hasDesktop || hasCLI, ready, key)
+	}
+	g := b.opts.Gateway
+	status := g.Status()
+	key = fullKey(g.LocalKey())
+	add(LinkAppAntigravity, status.AppDetected || status.CLIDetected, status.State == StateUseGoodAI && key != "", key)
+	if b.opts.Mac {
+		add(ToolModels, installed && s.Models != nil && s.Models.Available(), s.ModelsStatus().State == ModelsActive, "")
+	}
+	return rows, keys
+}
+
+func (b *QuickConnect) view() QuickView {
+	return QuickView{Rows: append([]QuickRow(nil), b.rows...), Website: b.site, Note: b.note}
+}
+func (b *QuickConnect) reset() {
+	b.endWebsite()
+	b.rows = nil
+	b.retry = make(map[string]Credential)
+}
+func (b *QuickConnect) Cancel() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.reset()
+}
+
+func (b *QuickConnect) Choices() QuickView {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.reset()
+	b.rows, _ = b.inspect()
+	return b.view()
+}
+
+func (b *QuickConnect) apply(row *QuickRow, value Credential, retry bool) {
+	s := b.opts.Service
+	ctx := b.opts.Context()
+	app := row.App
+	row.Message = ""
+	row.Waiting = false
+	row.Imported = false
+	delete(b.retry, app)
+	if value.Error != "" {
+		row.Message = value.Error
+		return
+	}
+	if app != ToolModels {
+		if k, ok := NormalizeKey(value.Key); !ok {
+			row.Message = MessageBadFormat
+			return
+		} else {
+			value.Key = k
+		}
+	}
+	var r Result
+	switch app {
+	case LinkAppCodex:
+		r = s.Connect(ctx, value.Key, value.Name)
+	case LinkAppImage:
+		r = s.InstallImage(ctx, value.Key, value.Name)
+	case LinkAppClaude:
+		r = s.connectClaude(ctx, value.Key, value.Name, retry)
+	case LinkAppAntigravity:
+		ag := b.opts.Gateway.Connect(ctx, value.Key, value.Name, "")
+		r.Imported, r.Message = ag.Imported, strings.TrimPrefix(ag.Message, "已保存 UseGoodAI 接入配置。")
+	case ToolModels:
+		r = s.ImportModels(ctx, false)
+		if r.Tone != ToneError {
+			r.Imported = r.Models.State == ModelsActive && fileExists(filepath.Join(s.ModelsHome, modelsCatalogName))
+			if r.Imported {
+				r.Message = "请重新打开 Codex。"
+			} else {
+				r.Message = "没有读到已导入的国产模型。"
+			}
+		}
+	default:
+		return
+	}
+	row.Imported = r.Imported
+	row.Message = r.Message
+	if row.Imported {
+		row.Ready = true
+		row.Selected = false
+		if msg := refusalNotice(value.Notice); msg != "" && !strings.Contains(row.Message, msg) {
+			row.Message = msg + row.Message
+		}
+	} else {
+		row.Selected = true
+		if app != ToolModels {
+			b.retry[app] = value
+		}
+	}
+}
+
+func (b *QuickConnect) waiting() []string {
+	var missing []string
+	for _, row := range b.rows {
+		if row.Waiting && row.App != ToolModels {
+			missing = append(missing, row.App)
+		}
+	}
+	return missing
+}
+
+// The catalog is a Codex root setting. A late Codex import resets it, so
+// defer a requested catalog until this batch's Codex decision is known.
+func (b *QuickConnect) finishModels() {
+	for i := range b.rows {
+		r := &b.rows[i]
+		if r.App == LinkAppCodex && r.Waiting {
+			return
+		}
+		if r.App == ToolModels && r.Waiting {
+			b.apply(r, Credential{}, false)
+		}
+	}
+}
+
+func (b *QuickConnect) Run(selected []string, pasted map[string]string) QuickView {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.endWebsite()
+	picks := map[string]bool{}
+	for _, app := range selected {
+		picks[app] = true
+	}
+	fresh, keys := b.inspect()
+	previous := b.rows
+	b.rows = fresh
+	for i := range b.rows {
+		r := &b.rows[i]
+		if !picks[r.App] {
+			r.Selected = false
+			delete(b.retry, r.App)
+			if i < len(previous) && previous[i].App == r.App && previous[i].Imported && r.Ready {
+				*r = previous[i]
+			}
+			continue
+		}
+		r.Selected = true
+		if r.App == ToolModels {
+			r.Waiting = true
+			continue
+		}
+		credential, retry := b.retry[r.App]
+		if raw, provided := pasted[r.App]; provided {
+			credential = Credential{App: r.App, Key: raw}
+			retry = false
+		} else if !retry {
+			if keys[r.App] == "" {
+				r.Waiting = true
+				continue
+			}
+			credential = Credential{App: r.App, Key: keys[r.App]}
+		}
+		b.apply(r, credential, retry)
+	}
+	b.finishModels()
+	return b.view()
+}
+
+// A website import or an explicit paste can satisfy one pending row. Never
+// apply a link to a different row. Dispatch unclaimed legacy links normally.
+func (b *QuickConnect) Supply(app, key, name string) QuickView {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i := range b.rows {
+		r := &b.rows[i]
+		if r.App != app || !r.Selected || app == ToolModels {
+			continue
+		}
+		b.apply(r, Credential{App: app, Key: key, Name: displayName(name)}, false)
+		b.finishModels()
+		if len(b.waiting()) == 0 {
+			b.endWebsite()
+		}
+		return b.view()
+	}
+	return QuickView{}
+}
+
+func (b *QuickConnect) CopyLink() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.link != "" && b.opts.Copy != nil && b.opts.Copy(b.link)
+}
+func (b *QuickConnect) Download(app string) {
+	var addr string
+	switch app {
+	case LinkAppCodex, LinkAppImage, ToolModels:
+		addr = ChatGPTDownloadURL
+	case LinkAppClaude:
+		addr = ClaudeDownloadURL
+	case LinkAppAntigravity:
+		addr = AntigravityDownloadURL
+	}
+	if addr != "" && b.opts.Open != nil {
+		b.opts.Open(addr)
+	}
+}

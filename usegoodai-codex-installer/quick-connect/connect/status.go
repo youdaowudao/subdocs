@@ -74,5 +74,5 @@ func readStatus(codexHome string) (Status, string) {
 func isUseGoodAI(address string) bool {
 	parsed, err := url.Parse(strings.TrimSpace(address))
 	official, _ := url.Parse(BaseURL)
-	return err == nil && strings.EqualFold(parsed.Hostname(), official.Hostname())
+	return err == nil && parsed.User == nil && parsed.Scheme == official.Scheme && strings.EqualFold(parsed.Host, official.Host)
 }

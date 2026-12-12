@@ -7,7 +7,7 @@ import (
 
 // The site accepts generated keys and custom keys of at least 16 ASCII
 // characters. Only use this rule for an explicit import or a known source.
-var keyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,}$`)
+var keyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 
 // NormalizeKey trims surrounding whitespace and reports whether the result is
 // a well-formed UseGoodAI key.
