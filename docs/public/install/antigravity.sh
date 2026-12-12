@@ -548,6 +548,8 @@ mac_legacy_env() {
       esac
     fi
   done < "$path"
+  # Older Bash writers used printf %q, which can escape commas in lists.
+  if [[ "$kind" = bash ]]; then m="${m//\\,/,}"; fi
   [[ "$u" = "$BASE_URL" && "$k" =~ ^[A-Za-z0-9_-]{16,128}$ && "$w" = genai && "$m" =~ ^gemini-[a-z0-9.,-]+$ ]] || return 1
   if [[ "${AGY_LLM_GATEWAY_URL:-}" = "$u" && "${AGY_LLM_GATEWAY_API_KEY:-}" = "$k" && "${AGY_LLM_GATEWAY_WIRE_PROTOCOL:-}" = "$w" && "${AGY_LLM_GATEWAY_MODELS:-}" = "$m" ]]; then mac_legacy_match=1; fi
   if [[ "$seenpath" = 1 ]]; then
@@ -558,7 +560,9 @@ mac_legacy_env() {
 # Keep unrelated shell startup code byte-for-byte. Only pause complete,
 # literal gateway assignments. Never run a user's shell during setup.
 mac_rc_stage() {
-  local line nl candidate value paused='# UseGoodAI paused: '
+  # An if/then or a loop cannot be empty in Bash. Leave a real no-op
+  # (also valid in Zsh and fish) without evaluating the saved command.
+  local line nl candidate value paused='true # UseGoodAI paused: ' prior='# UseGoodAI paused: '
   local assignment='^[[:space:]]*(export[[:space:]]+)?AGY_LLM_GATEWAY_[A-Z_]+=(.*)$'
   local fish='^[[:space:]]*set[[:space:]]+-[gx]+[[:space:]]+AGY_LLM_GATEWAY_[A-Z_]+[[:space:]]+(.+)$'
   local literal='^([A-Za-z0-9_./@,:?%+=-]*|"[^"$`\\]*"|'\''[^'\'']*'\'')[[:space:]]*(#.*)?$'
@@ -567,7 +571,8 @@ mac_rc_stage() {
     if ! IFS= read -r line;then [[ -n "$line" ]] || break;nl="";fi
     [[ "$line" != "$cli_hook" ]] || continue
     candidate="$line"
-    if [[ "$line" = "$paused"* && "$mode" = restore ]];then candidate="${line#"$paused"}";fi
+    if [[ "$line" = "$paused"* ]];then candidate="${line#"$paused"}"
+    elif [[ "$line" = "$prior"* ]];then candidate="${line#"$prior"}";fi
     if [[ "$candidate" =~ $assignment || "$candidate" =~ $fish ]]; then
       value="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
       if [[ ! "$value" =~ $literal ]];then return 1;fi
@@ -615,10 +620,11 @@ mac_preflight() {
     [[ -f "$rc" ]] || continue
     local change=0
     if [[ "$system" = Darwin ]];then
-      if /usr/bin/grep -Eq '^[[:space:]]*[^#[:space:]].*AGY_LLM_GATEWAY_|^[[:space:]]*AGY_LLM_GATEWAY_' "$rc";then
+      if /usr/bin/grep -E '^[[:space:]]*[^#[:space:]].*AGY_LLM_GATEWAY_|^[[:space:]]*AGY_LLM_GATEWAY_' "$rc" |
+          /usr/bin/grep -Ev '^true # UseGoodAI paused: ' >/dev/null;then
         [[ "$action" = connect || "$action" = cli ]] || { mac_fail "终端网关设置尚未更新，请重新接入。";return 1; }
         change=1
-      elif [[ "$action" = restore ]] && /usr/bin/grep -q '^# UseGoodAI paused: ' "$rc";then change=1;fi
+      elif [[ "$action" = restore ]] && /usr/bin/grep -Eq '^(true )?# UseGoodAI paused: ' "$rc";then change=1;fi
     elif /usr/bin/grep -Eq 'AGY_LLM_GATEWAY_|GEMINI_HOME' "$rc";then mac_fail "检测到外来终端网关设置：${rc}。未改动。";return 1;fi
     if [[ "$change" = 1 ]] || /usr/bin/grep -Fxq -- "$cli_hook" "$rc"; then
       mac_owned_path "$rc" file || { mac_fail '原终端配置文件权限或链接不安全，未改动。';return 1; }

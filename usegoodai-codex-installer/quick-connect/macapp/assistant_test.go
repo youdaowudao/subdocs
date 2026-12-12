@@ -118,6 +118,66 @@ echo '提示：余额不足。'`)
 	}
 }
 
+func TestLegacyMacGatewayKeyIsInputOnly(t *testing.T) {
+	const appKey = "synthetic_desktop_credential"
+	const cliKey = "synthetic_terminal_credential"
+	app := `{"key":"` + appKey + `","models":["gemini-3.8-flash"],"name":"旧版"}`
+	const bash = "# UseGoodAI Antigravity CLI\nexport AGY_LLM_GATEWAY_URL=" + connect.BaseURL +
+		"\nexport AGY_LLM_GATEWAY_API_KEY=" + cliKey +
+		"\nexport AGY_LLM_GATEWAY_WIRE_PROTOCOL=genai\nexport AGY_LLM_GATEWAY_MODELS=gemini-3.8-flash\\,gemini-4-carbon\n"
+	const fish = "# UseGoodAI Antigravity CLI\nset -gx AGY_LLM_GATEWAY_URL " + connect.BaseURL +
+		"\nset -gx AGY_LLM_GATEWAY_API_KEY " + cliKey +
+		"\nset -gx AGY_LLM_GATEWAY_WIRE_PROTOCOL genai\nset -gx AGY_LLM_GATEWAY_MODELS gemini-3.8-flash,gemini-4-carbon\n"
+	for _, tc := range []struct{ name, profile, env, fish, want string }{
+		{"app", app, "", "", appKey},
+		{"Bash or Zsh", "", bash, "", cliKey},
+		{"fish", "", "", fish, cliKey},
+		{"both shells", "", bash, fish, cliKey},
+		{"app first", app, bash, fish, appKey},
+		{"path only", "", "", "# UseGoodAI CLI PATH (no gateway settings)\nfish_add_path --path \"$HOME/.local/bin\"\n", ""},
+		{"foreign URL", "", strings.Replace(bash, connect.BaseURL, "https://other.invalid", 1), "", ""},
+		{"marker missing", "", strings.TrimPrefix(bash, "# UseGoodAI Antigravity CLI\n"), "", ""},
+		{"foreign protocol", "", "", strings.Replace(fish, "genai", "other", 1), ""},
+		{"nonliteral", "", strings.Replace(bash, cliKey, "$(never-run)", 1), "", ""},
+		{"bad profile", `{"key":"short"}`, "", "", ""},
+		{"bad models", `{"key":"` + appKey + `","models":["wrong"]}`, "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			g := gateway{home: home, path: filepath.Join(home, "probe.sh"), service: &connect.Service{BaseURL: connect.BaseURL}}
+			for path, data := range map[string]string{
+				"Library/Application Support/UseGoodAI/Antigravity/connection.json": tc.profile,
+				"Library/Application Support/UseGoodAI/Antigravity/cli.env":         tc.env,
+				".config/fish/conf.d/usegoodai-antigravity-cli.fish":                tc.fish,
+				".local/bin/agy": "fixture",
+				"probe.sh":       "echo '已保存 UseGoodAI'\n",
+			} {
+				if data == "" {
+					continue
+				}
+				dst := filepath.Join(home, path)
+				if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(dst, []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if g.LocalKey() != tc.want {
+				t.Fatal("wrong legacy credential selection")
+			}
+			if g.Status().State == connect.StateUseGoodAI {
+				t.Fatal("old file treated as an effective native config")
+			}
+			if runtime.GOOS != "windows" && tc.want != "" {
+				if r := g.Connect(context.Background(), tc.want, "", ""); r.Imported {
+					t.Fatal("old file accepted as readback")
+				}
+			}
+		})
+	}
+}
+
 func TestCatalogUsesNoninteractiveScript(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX script adapter")

@@ -330,7 +330,8 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 	} else {
 		defer os.Remove(rc)
 	}
-	rcFixture := string(priorRC) + "\n# unrelated marker\nexport AGY_LLM_GATEWAY_URL='" + gateway.URL + "/shell'\nexport AGY_LLM_GATEWAY_API_KEY=synthetic_shell_no_use\n"
+	block := "\n# unrelated marker\nif true; then\n  export AGY_LLM_GATEWAY_URL='" + gateway.URL + "/shell'\n  export AGY_LLM_GATEWAY_API_KEY=synthetic_shell_no_use\nfi\n"
+	rcFixture := string(priorRC) + block
 	if err := os.WriteFile(rc, []byte(rcFixture), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -399,6 +400,16 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 	t.Log("PASS interrupted session clear: explicit warning, file rollback, private first snapshot retained and retry successful")
 	if buf, e := os.ReadFile(rc); e != nil || !strings.Contains(string(buf), "# unrelated marker") || strings.Count(string(buf), "# UseGoodAI paused: ") != 2 {
 		t.Fatal("shell override not scoped to gateway settings")
+	} else {
+		// Check only our fixture. Never execute any of the user's rc.
+		paused := strings.TrimPrefix(string(buf), string(priorRC))
+		for _, shell := range []string{"/bin/bash", "/bin/zsh"} {
+			check := exec.Command(shell, "-fn")
+			check.Stdin = strings.NewReader(paused)
+			if err := check.Run(); err != nil {
+				t.Fatal("pausing the only command in a branch broke", shell)
+			}
+		}
 	}
 	t.Log("Candidate wrote 0600 shared native configuration; no gateway environment or machine policy")
 	inspectConfig := func(label, expected string) {

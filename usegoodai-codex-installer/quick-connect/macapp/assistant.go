@@ -96,7 +96,58 @@ type gateway struct {
 	closeApp   func()
 }
 
+// The old App and terminal installers could be used independently. A
+// credential they left behind is usable input for a native migration, but
+// cannot prove the new configuration exists or has taken effect.
 func (g gateway) LocalKey() string {
+	if key := g.nativeKey(); key != "" {
+		return key
+	}
+	dir := filepath.Join(g.home, "Library/Application Support/UseGoodAI/Antigravity")
+	old := connect.Antigravity{Dir: dir, BaseURL: g.service.BaseURL}
+	if info, err := os.Lstat(filepath.Join(dir, "connection.json")); err == nil && info.Mode().IsRegular() {
+		if key := old.LocalKey(); key != "" {
+			return key
+		}
+	}
+	if key := g.legacyCLIKey(filepath.Join(dir, "cli.env"), false); key != "" {
+		return key
+	}
+	return g.legacyCLIKey(filepath.Join(g.home, ".config/fish/conf.d/usegoodai-antigravity-cli.fish"), true)
+}
+
+// Read only the old installer's literal fields. Never source a login file.
+// The script independently validates the entire file before removing it.
+func (g gateway) legacyCLIKey(path string, fish bool) string {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	if len(lines) < 5 || lines[0] != "# UseGoodAI Antigravity CLI" {
+		return ""
+	}
+	prefix, sep := "export AGY_LLM_GATEWAY_", "="
+	if fish {
+		prefix, sep = "set -gx AGY_LLM_GATEWAY_", " "
+	}
+	if lines[1] != prefix+"URL"+sep+g.service.BaseURL ||
+		lines[3] != prefix+"WIRE_PROTOCOL"+sep+"genai" ||
+		!strings.HasPrefix(lines[4], prefix+"MODELS"+sep+"gemini-") {
+		return ""
+	}
+	rawKey, found := strings.CutPrefix(lines[2], prefix+"API_KEY"+sep)
+	if key, valid := connect.NormalizeKey(rawKey); found && valid && key == rawKey {
+		return key
+	}
+	return ""
+}
+
+func (g gateway) nativeKey() string {
 	raw, err := os.ReadFile(filepath.Join(g.home, ".gemini/config/config.json"))
 	if err != nil {
 		return ""
@@ -138,7 +189,7 @@ func (g gateway) Status() connect.AntigravityStatus {
 			break
 		}
 	}
-	if g.LocalKey() != "" {
+	if g.nativeKey() != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
 		// The bundled command also checks admin settings and environment
@@ -179,7 +230,7 @@ func (g gateway) Connect(ctx context.Context, raw, name, appPath string) connect
 		}
 		return connect.AntigravityResult{Tone: connect.ToneError, Message: info}
 	}
-	if g.LocalKey() != key || g.Status().State != connect.StateUseGoodAI {
+	if g.nativeKey() != key || g.Status().State != connect.StateUseGoodAI {
 		return connect.AntigravityResult{Tone: connect.ToneError, Message: "未能确认 Antigravity 已使用新配置，请重试。"}
 	}
 	msg := "请重新打开 Antigravity 或终端。"
