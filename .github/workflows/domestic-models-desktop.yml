@@ -6,6 +6,7 @@ on:
     paths:
       - tests/domestic-models-desktop.py
       - tests/auto-connect/mac-window.swift
+      - tests/auto-connect/mac-security.swift
       - docs/public/download/usegoodai-tools.zip
       - .github/workflows/domestic-models-desktop.yml
 permissions:

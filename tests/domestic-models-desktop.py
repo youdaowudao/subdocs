@@ -117,6 +117,21 @@ def restore_from_taskbar():
                 'DESKTOP_HELPER': str(tools/'windows_desktop_ready.ps1')})
 
 
+def dismiss_python_prompt():
+    # On macOS 15 the *test runner* can request access to the LAN.
+    # This fixture needs loopback only. Refuse just the identified dialog
+    # and repeat the normal foreground and pixel checks afterwards.
+    if state.get("python_prompt"):
+        return
+    result = subprocess.run([str(work/'check-system'), str(report/'network-prompt.png'), 'python'],
+                            text=True, capture_output=True, timeout=25)
+    (report/'network-prompt.txt').write_text(result.stdout+result.stderr)
+    if result.returncode == 0:
+        state["python_prompt"] = "denied"
+    elif result.returncode != 10:
+        raise RuntimeError("Unexpected system dialog")
+
+
 def mac_input(name, action=()):
     # CDP only locates the control. The desktop must be visible before
     # actual mouse/key input or the report cannot be marked successful.
@@ -124,6 +139,8 @@ def mac_input(name, action=()):
         result=subprocess.run([str(work/'check-window'),str(exe),str(report/(name+'.png')),
             r'[\p{L}\d]',*action],text=True,capture_output=True,timeout=18)
         (report/(name+'.txt')).write_text(result.stdout+result.stderr)
+        if result.returncode and ('wrongApp' in result.stdout or 'covered' in result.stdout):
+            dismiss_python_prompt()
         return result.returncode==0
     wait(act,25)
 
@@ -201,12 +218,15 @@ def install_and_import():
     (home/'config.toml').write_text('model = "gpt-6.1-sol"\n')
     observer = work/'check-window'
     run(['swiftc',str(repo/'tests/auto-connect/mac-window.swift'),'-o',str(observer)],timeout=155)
+    run(['swiftc',str(repo/'tests/auto-connect/mac-security.swift'),'-o',str(work/'check-system')],timeout=155)
     run(['/usr/bin/open','-n',str(tool)])
     def screen(label,pattern,point=None):
         def inspect():
             result=subprocess.run([str(observer),str(tool),str(report/(label+'.png')),pattern,
                 *(['click',*map(str,point)] if point else [])],capture_output=True,text=True,timeout=15)
             (report/(label+'.txt')).write_text(result.stdout+result.stderr)
+            if result.returncode and ('wrongApp' in result.stdout or 'covered' in result.stdout):
+                dismiss_python_prompt()
             return result.returncode==0
         wait(inspect,75)
     state['entry'] = 'Mac signed assistant (no quarantine)'
@@ -223,6 +243,14 @@ def install_and_import():
     assert not (home/'tools/usegoodai-imagines-tool/api-key').exists()
     assert subprocess.run(['pgrep','-x','Terminal'],capture_output=True).returncode==1
     screen('finish-import','导入成功.*完成',(180,-45))
+    # "完成" returns to the picker on Mac. Close it as a user would, so a
+    # successful config import cannot mask an inaccessible ChatGPT window.
+    screen('close-assistant',picker,(13,14))
+    def helper_closed():
+        return subprocess.run(['pgrep','-f','^'+re.escape(str(tool/'Contents/MacOS/launcher'))],
+                              capture_output=True).returncode == 1
+    wait(helper_closed,20)
+    state['picker_closed'] = True
     def launch():
         run(['/usr/bin/open', '-n', '-a', str(dest), '--args', '--remote-debugging-address=127.0.0.1',
              '--remote-debugging-port=9333', '--remote-allow-origins=http://127.0.0.1:9333'])

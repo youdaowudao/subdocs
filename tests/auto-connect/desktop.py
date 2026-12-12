@@ -105,9 +105,11 @@ class SyntheticSite(BaseHTTPRequestHandler):
 def mac_observe(stage):
     patterns = {
         'start':'一键接入.*Codex.*生图工具.*国产模型.*接入',
-        'legacy':'还缺.*Codex.*生图工具',
-        'partial':'未完成.*还缺生图工具',
-        'duplicate':'未完成.*还缺生图工具',
+        # Vision on macOS 15 reads the small lower hint's 缺 and 生 as
+        # 錶 and 牛. Check the full row name, waiting state and retry text too.
+        'legacy':'Codex.*生图工具.*等待中.*等待中.*还.{1,2}Codex.*[生牛]图工具.*创建密钥.*重试',
+        'partial':'未完成.*生图工具.*等待中.*还.{1,2}[生牛]图工具.*创建密钥.*重试',
+        'duplicate':'未完成.*生图工具.*等待中.*还.{1,2}[生牛]图工具.*创建密钥.*重试',
         'finish':'导入成功.*余额不足.*IP',
     }
     extra = ['click','180','-45'] if stage == 'start' else []
@@ -116,7 +118,7 @@ def mac_observe(stage):
                                  patterns[stage],*extra],capture_output=True, text=True,timeout=15)
         (REPORT / (stage+'.txt')).write_text(result.stdout + result.stderr)
         if result.returncode == 0:
-            if stage in ('partial','duplicate'):
+            if stage in ('legacy','partial','duplicate'):
                 assert '导入成功' not in result.stdout
             print('PASS composited screen',stage,result.stdout.splitlines()[-1],flush=True)
             return
@@ -171,6 +173,31 @@ def legacy_link(app):
     wait_for(lambda:sum(event['path']==path for event in events)==count+1,'No user click for '+label,12)
 
 
+def url_handler():
+    query = ('ObjC.import("AppKit"); var u=$.NSWorkspace.sharedWorkspace.'
+             'URLForApplicationToOpenURL($.NSURL.URLWithString("usegoodai://import")); '
+             'u.isNil() ? "" : u.path.js')
+    path = run(['osascript','-l','JavaScript','-e',query],capture_output=True,text=True).stdout.strip()
+    return Path(path).resolve() if path else None
+
+
+def install_previous_mac():
+    # The VM is disposable. Simulate a previous download which already
+    # handles imports, then launch the candidate only via normal Finder open.
+    import plistlib
+    bundle = HERE.parents[1]/'docs/public/download/previous/usegoodai-tools.zip'
+    old_root = WORK/'previous'
+    run(['ditto','-x','-k',str(bundle),str(old_root)])
+    old = next(old_root.glob('Mac-*/1.*.app')).resolve(strict=True)
+    meta = plistlib.loads((old/'Contents/Info.plist').read_bytes())
+    assert meta['CFBundleIdentifier']=='com.usegoodai.codex-config'
+    run(['codesign','--verify','--deep','--strict',str(old)])
+    run(['/System/Library/Frameworks/CoreServices.framework/Frameworks/'
+         'LaunchServices.framework/Support/lsregister','-f',str(old)])
+    wait_for(lambda:url_handler()==old,'Previous download was not registered',15)
+    report['prior_handler']=meta['CFBundleShortVersionString']
+
+
 def prepare():
     assert not codex.exists() or not any(codex.iterdir()), 'Refusing pre-existing Codex configuration'
     if WIN:
@@ -188,6 +215,8 @@ def prepare():
         time.sleep(5)
     else:
         assert platform.machine()=='arm64'
+        if MODE=='legacy':
+            install_previous_mac()
         run(['codesign','--verify','--deep','--strict',str(PROGRAM)])
         run(['swiftc',str(HERE/'mac-security.swift'),'-o',str(WORK/'system')],timeout=165)
         run(['swiftc',str(HERE/'mac-window.swift'),'-o',str(WORK/'window')],timeout=165)
@@ -223,6 +252,9 @@ def scenario():
     if MODE=='legacy':
         wait_for(lambda:any(e['path']=='/keys' for e in events),'Missing legacy browser request')
         observe('legacy')
+        if not WIN:
+            report['registered_handler']=str(url_handler())
+            assert url_handler()==PROGRAM,'macOS is sending links to a different app'
         assert not (codex/'auth.json').exists() and not (image/'api-key').exists()
         legacy_link('codex')
         observe('partial')
