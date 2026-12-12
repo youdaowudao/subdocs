@@ -45,6 +45,16 @@ type Gateway interface {
 	Connect(context.Context, string, string, string) AntigravityResult
 }
 
+// The model lookup already returned a credential status. Feed it back to
+// this window's local choices without a second query.
+func (s *Service) ConnectGateway(ctx context.Context, gateway Gateway, raw, name string) AntigravityResult {
+	r := gateway.Connect(ctx, raw, name, "")
+	if key, ok := NormalizeKey(raw); ok && r.Imported {
+		s.noteKeyStatus(key, r.Check)
+	}
+	return r
+}
+
 type QuickOptions struct {
 	Service *Service
 	Gateway Gateway
@@ -221,7 +231,7 @@ func (b *QuickConnect) apply(row *QuickRow, value Credential, retry bool) {
 	case LinkAppClaude:
 		r = s.connectClaude(ctx, value.Key, value.Name, retry, value.checked)
 	case LinkAppAntigravity:
-		ag := b.opts.Gateway.Connect(ctx, value.Key, value.Name, "")
+		ag := s.ConnectGateway(ctx, b.opts.Gateway, value.Key, value.Name)
 		r.Imported, r.Message = ag.Imported, strings.TrimPrefix(ag.Message, "已保存 UseGoodAI 接入配置。")
 	case ToolModels:
 		r = s.ImportModels(ctx, false)
@@ -241,8 +251,10 @@ func (b *QuickConnect) apply(row *QuickRow, value Credential, retry bool) {
 	if row.Imported {
 		row.Ready = true
 		row.Selected = false
-		if msg := refusalNotice(value.Notice); msg != "" && !strings.Contains(row.Message, msg) {
-			row.Message = msg + row.Message
+		if msg := refusalNotice(value.Notice); msg != "" {
+			if !strings.Contains(row.Message, msg) {
+				row.Message = msg + row.Message
+			}
 		}
 	} else {
 		row.Selected = true

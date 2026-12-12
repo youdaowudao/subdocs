@@ -57,6 +57,12 @@ func AntigravityModels(ids []string) []string {
 	return models
 }
 
+type gatewayRefusal string
+
+func (r gatewayRefusal) Error() string {
+	return strings.TrimRight(refusalNotice(string(r)), "。")
+}
+
 func ListAntigravityModels(ctx context.Context, client *http.Client, base, key string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, infoTimeout)
 	defer cancel()
@@ -73,8 +79,8 @@ func ListAntigravityModels(ctx context.Context, client *http.Client, base, key s
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		if msg := refusalNotice(refusalCode(res.Body)); msg != "" {
-			return nil, errors.New(strings.TrimRight(msg, "。"))
+		if code := refusalCode(res.Body); refusalNotice(code) != "" {
+			return nil, gatewayRefusal(code)
 		}
 		switch res.StatusCode {
 		case 401, 403:
@@ -165,6 +171,7 @@ type AntigravityStatus struct {
 	Issue       string `json:"issue,omitempty"`
 }
 type AntigravityResult struct {
+	Check       KeyCheck          `json:"-"`
 	Imported    bool              `json:"imported,omitempty"`
 	Tone        string            `json:"tone"`
 	Message     string            `json:"message"`
@@ -436,6 +443,11 @@ func (a *Antigravity) Connect(ctx context.Context, raw, name, appPath string) An
 	if lookupErr != nil {
 		result.Tone = ToneWarning
 		result.Message += strings.TrimRight(lookupErr.Error(), "。") + "。"
+		if code, ok := lookupErr.(gatewayRefusal); ok {
+			result.Check.Code = string(code)
+		}
+	} else {
+		result.Check.State = KeyUsable
 	}
 	if a.Store != nil && a.refreshEnvironment() != nil {
 		result.Tone = ToneWarning

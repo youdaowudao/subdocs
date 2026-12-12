@@ -153,10 +153,10 @@ func (a *App) RestoreClaude() connect.Result { return a.service.RestoreClaude() 
 
 func (a *App) AntigravityStatus() connect.AntigravityStatus { return a.antigravity.Status() }
 func (a *App) ConnectAntigravity(key string) connect.AntigravityResult {
-	return a.antigravity.Connect(a.ctx, key, "", "")
+	return a.service.ConnectGateway(a.ctx, a.antigravity, key, "")
 }
 func (a *App) ImportAntigravity(key, name string) connect.AntigravityResult {
-	return a.antigravity.Connect(a.ctx, key, name, "")
+	return a.service.ConnectGateway(a.ctx, a.antigravity, key, name)
 }
 func (a *App) RestoreAntigravity() connect.AntigravityResult { return a.antigravity.Restore() }
 

@@ -1,149 +1,122 @@
 #!/usr/bin/env python3
-"""在真实 Mac 上按客户方式打开签好的 Mac 工具：浏览器下载（带隔离标记）→ 解压 → 双击。
+"""Check a quarantined, signed download on a disposable macOS desktop.
 
-记录每个 App 的 codesign、spctl、syspolicy_check 判定，实际 open 后截屏、检查程序是否运行；
-在「隐私与安全性」页面找到并点击「仍要打开」（之后的管理员密码无法在运行器上代填）；
-并检查生图 App 内部的工具程序在放行后能否执行。不使用任何密钥。
-
-用法：python3 tests/mac-app-open.py 合集.zip [Mac助手.zip ...]
+An observed Gatekeeper block is a distribution test, never a successful launch.
+Keep the actual start, visibility and button tests in the signed picker suite.
 """
-
+import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import subprocess
 import sys
 import time
 import uuid
 
 WORK = Path(os.environ.get('RUNNER_TEMP', '/tmp')) / 'mac-app-open'
-FIND_OPEN_ANYWAY = '''
-tell application "System Settings" to activate
-delay 3
-tell application "System Events" to tell process "System Settings"
-  set texts to {}
-  set allItems to entire contents of window 1
-  repeat with x in allItems
-    try
-      if (class of x is button) and (name of x is "Open Anyway") then
-        try
-          perform action "AXScrollToVisible" of x
-        end try
-        return "found: Open Anyway"
-      end if
-      if class of x is static text then
-        set v to value of x as text
-        if v contains "blocked" or v contains "UseGoodAI" or v contains "Codex" then set end of texts to v
-      end if
-    end try
-  end repeat
-  return "not found; texts: " & (texts as text)
-end tell'''
-CLICK_OPEN_ANYWAY = '''
-tell application "System Events" to tell process "System Settings"
-  set allItems to entire contents of window 1
-  repeat with x in allItems
-    try
-      if (class of x is button) and (name of x is "Open Anyway") then
-        click x
-        return "clicked"
-      end if
-    end try
-  end repeat
-  return "not found"
-end tell'''
 REPORT = WORK / 'report'
+TOOLS = Path(__file__).parent / 'auto-connect'
 
 
-def run(command, timeout=120):
+def run(args, timeout=60, required=True):
+    result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    if required and result.returncode:
+        raise RuntimeError(f'{args[0]} failed ({result.returncode}): {result.stderr[-240:]}')
+    return {'code': result.returncode, 'out': (result.stdout + result.stderr).strip()[-2500:]}
+
+
+def mark(path, recursive=False):
+    flag = f'0083;{int(time.time()):x};Safari;{str(uuid.uuid4()).upper()}'
+    run(['xattr', '-rw' if recursive else '-w', 'com.apple.quarantine', flag, str(path)])
+    if run(['xattr', '-p', 'com.apple.quarantine', str(path)])['out'] != flag:
+        raise RuntimeError('Missing quarantine attribute')
+
+
+def observe(label, action, info):
+    result = run([str(WORK / 'screen'), str(REPORT / (label + '.png')), action], required=False)
+    info['screens'][label] = result
+    print(label, result['out'][:380], flush=True)
+    if result['code'] == 20:
+        raise RuntimeError('Damaged application prompt on visible desktop')
+    if result['code'] not in (0, 10):
+        raise RuntimeError('Failed to capture and classify visible screen')
+    return result['code'] == 0
+
+
+def inspect(archive, index, info):
+    source = WORK / f'download-{index}.zip'
+    source.write_bytes(archive.read_bytes())
+    info.update(sha256=hashlib.sha256(source.read_bytes()).hexdigest(), screens={},
+                actual_first_launch='unverified', quarantine_check='failed')
+    mark(source)
+    folder = WORK / f'extract-{index}'
+    run(['ditto', '-x', '-k', str(source), str(folder)])
+    apps = [p for p in folder.rglob('*.app') if not any(q.suffix == '.app' for q in p.parents)]
+    if len(apps) != 1 or not apps[0].stem.endswith('UseGoodAI中转快速接入助手'):
+        raise RuntimeError('Expected exactly the unified assistant')
+    app = apps[0]
+    mark(app, recursive=True)
+    info['codesign'] = run(['codesign', '--verify', '--deep', '--strict', '-vv', str(app)])
+    info['identity'] = run(['codesign', '-dvv', str(app)])
+    info['spctl'] = run(['spctl', '--assess', '--type', 'execute', '-vv', str(app)], required=False)
+    # open blocks until the user dismisses the system alert. Dismissing it
+    # by killing CoreServicesUIAgent left the alert onscreen in earlier runs.
+    opened = subprocess.Popen(['/usr/bin/open', str(app)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
-        return {'code': result.returncode, 'out': (result.stdout + result.stderr).strip()[-3000:]}
-    except subprocess.TimeoutExpired:
-        return {'code': 'timeout', 'out': ''}
-
-
-def quarantine():
-    return f'0083;{int(time.time()):x};Safari;{str(uuid.uuid4()).upper()}'
-
-
-def screenshot(label):
-    path = REPORT / f'{label}.png'
-    run(['/usr/sbin/screencapture', '-x', str(path)])
-    return path.name if path.exists() else None
-
-
-def running(app):
-    out = run(['/bin/ps', '-axo', 'pid,comm'])['out']
-    return [line.strip() for line in out.splitlines() if str(app) in line or 'Terminal.app' in line]
-
-
-def reset():
-    for name in ['Terminal', 'CoreServicesUIAgent', 'launcher', 'System Settings']:
-        run(['/usr/bin/killall', name])
-    time.sleep(2)
-
-
-def open_and_watch(app, label):
-    opened = run(['/usr/bin/open', str(app)], timeout=30)
-    time.sleep(10)
-    result = {'open': opened, 'screenshot': screenshot(label), 'running_after_10s': running(app)}
-    reset()
-    return result
+        for attempt in range(9):
+            time.sleep(2)
+            if observe(f'{index}-first-{attempt}', 'dismiss', info):
+                break
+        else:
+            raise RuntimeError('No recognizable Not Opened prompt and Done button')
+        time.sleep(2)
+        if not observe(f'{index}-dismissed', 'after', info):
+            raise RuntimeError('System alert still covers the desktop')
+    finally:
+        try:
+            opened.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            opened.terminate()
+            opened.wait(timeout=5)
+    run(['open', 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension'])
+    time.sleep(5)
+    for attempt in range(7):
+        if observe(f'{index}-settings-{attempt}', 'settings', info):
+            break
+        observe(f'{index}-scroll-{attempt}', 'scroll', info)
+        time.sleep(1)
+    else:
+        raise RuntimeError('Open Anyway not visibly associated with this application')
+    time.sleep(3)
+    if observe(f'{index}-confirm', 'confirm', info):
+        time.sleep(3)
+    if observe(f'{index}-auth', 'auth', info):
+        info['admin_prompt'] = 'visible, no password entered'
+        print('::warning::Gatekeeper challenge verified. Administrator password required. First launch after approval UNVERIFIED.')
+    else:
+        # No administrative prompt is not evidence of a successful launch.
+        screen = REPORT / f'{index}-window.png'
+        info['foreground'] = run([str(WORK / 'window'), str(app), str(screen), '一键接入.*Antigravity'])
+        info['actual_first_launch'] = 'foreground picker observed'
+    info['quarantine_check'] = 'expected prompt and Open Anyway verified'
+    print(json.dumps({k: info[k] for k in ('sha256', 'quarantine_check', 'actual_first_launch')}), flush=True)
 
 
 def main():
+    if os.environ.get('GITHUB_ACTIONS') != 'true' or platform.system() != 'Darwin' or platform.machine() != 'arm64':
+        raise SystemExit('Disposable Apple Silicon runner only')
+    if len(sys.argv) != 2:
+        raise SystemExit('Use one fresh graphical session per archive')
     REPORT.mkdir(parents=True, exist_ok=True)
-    report = {'system': run(['/usr/bin/sw_vers'])['out'], 'zips': {}}
-    for index, archive in enumerate(Path(arg) for arg in sys.argv[1:]):
-        source = WORK / f'download-{index}.zip'
-        source.write_bytes(archive.read_bytes())
-        run(['/usr/bin/xattr', '-w', 'com.apple.quarantine', quarantine(), str(source)])
-        folder = WORK / f'extract-{index}'
-        run(['/usr/bin/ditto', '-x', '-k', str(source), str(folder)])
-        apps = sorted(p for p in folder.rglob('*.app') if not any(q.suffix == '.app' for q in p.parents))
-        results = {}
-        for app in apps:
-            run(['/usr/bin/xattr', '-rw', 'com.apple.quarantine', quarantine(), str(app)])
-            name = app.stem
-            info = {
-                'codesign_verify': run(['/usr/bin/codesign', '--verify', '--deep', '--strict', '-vv', str(app)]),
-                'codesign_display': run(['/usr/bin/codesign', '-dvv', str(app)]),
-                'spctl': run(['/usr/sbin/spctl', '--assess', '--type', 'execute', '-vv', str(app)]),
-                'syspolicy_check': run(['/usr/bin/syspolicy_check', 'distribution', str(app)]),
-            }
-            info['first_open'] = open_and_watch(app, f'{index}-{name}-首次双击')
-            # 被拦后「隐私与安全性」底部应出现「仍要打开」；“已损坏”时没有这个按钮。
-            run(['/usr/bin/open', 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension'])
-            time.sleep(6)
-            # 「仍要打开」在页面底部的“安全性”区域：用辅助功能找到按钮、滚到可见处截屏，再点击。
-            # macOS 15 已不支持 spctl --add；点击后系统要求输入管理员密码，运行器上无法代填。
-            info['open_anyway_find'] = run(['/usr/bin/osascript', '-e', FIND_OPEN_ANYWAY], timeout=180)
-            time.sleep(2)
-            info['open_anyway_visible'] = screenshot(f'{index}-{name}-仍要打开按钮')
-            info['open_anyway_click'] = run(['/usr/bin/osascript', '-e', CLICK_OPEN_ANYWAY], timeout=120)
-            time.sleep(4)
-            info['after_click'] = screenshot(f'{index}-{name}-点击仍要打开后')
-            reset()
-            tool = app / 'Contents' / 'Resources' / 'tool'
-            if tool.exists():
-                # 生图 App 由终端里的 run.command 调用内部程序；它同样带着隔离标记。
-                info['inner_tool_quarantine'] = run(['/usr/bin/xattr', '-p', 'com.apple.quarantine', str(tool)])['out']
-                info['inner_tool_version'] = run([str(tool), 'version'], timeout=60)
-                time.sleep(3)
-                info['inner_tool_screenshot'] = screenshot(f'{index}-{name}-内部程序')
-                reset()
-            results[name] = info
-            print(json.dumps({name: {
-                'codesign_verify': info['codesign_verify']['out'][-160:],
-                'spctl': info['spctl']['out'][-160:],
-                'first_running': info['first_open']['running_after_10s'],
-                'open_anyway_find': info['open_anyway_find'],
-                'open_anyway_click': info['open_anyway_click'],
-                'inner_tool': info.get('inner_tool_version'),
-            }}, ensure_ascii=False, indent=1), flush=True)
-        report['zips'][archive.name] = results
-    (REPORT / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2))
+    run(['swiftc', str(TOOLS / 'mac-security.swift'), '-o', str(WORK / 'screen')], timeout=180)
+    run(['swiftc', str(TOOLS / 'mac-window.swift'), '-o', str(WORK / 'window')], timeout=180)
+    archive = Path(sys.argv[1])
+    result = {'system': run(['sw_vers'])['out'], 'archive': archive.name}
+    try:
+        inspect(archive, 0, result)
+    finally:
+        (REPORT / 'report.json').write_text(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':

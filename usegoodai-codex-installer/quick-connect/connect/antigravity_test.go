@@ -173,7 +173,11 @@ func TestAntigravityNoListAndBrokenRecord(t *testing.T) {
 		a.BaseURL = server.URL
 		store.values[antigravityVariables[3]] = antigravityEnvValue{Present: true, Type: 1, Value: "stale"}
 		writeFile(t, a.profilePath(), "{broken")
-		r := a.Connect(context.Background(), fixtureKey, "", "")
+		s := &Service{}
+		r := s.ConnectGateway(context.Background(), a, fixtureKey, "")
+		if (s.reusable(fixtureKey) == "") != (tc.code == 401) {
+			t.Fatal("unexpected reuse of explicit refusal", tc.note)
+		}
 		if !r.Imported || r.Tone != ToneWarning || !strings.Contains(r.Message, tc.note) || store.values[antigravityVariables[3]].Present || a.LocalKey() != fixtureKey {
 			t.Fatal("lookup blocked write", r)
 		}

@@ -184,12 +184,17 @@ func (g gateway) Connect(ctx context.Context, raw, name, appPath string) connect
 	}
 	msg := "请重新打开 Antigravity 或终端。"
 	tone := connect.ToneSuccess
+	check := connect.KeyCheck{State: connect.KeyUsable}
 	for _, line := range strings.Split(string(output), "\n") {
+		if code, ok := strings.CutPrefix(line, "GATEWAY_STATUS="); ok {
+			check.Code = code
+		}
 		if warning, ok := strings.CutPrefix(line, "提示："); ok && !strings.Contains(warning, key) {
 			tone = connect.ToneWarning
+			check.State = connect.KeyServerError
 			msg = warning + msg
 			break
 		}
 	}
-	return connect.AntigravityResult{Imported: true, Tone: tone, Message: msg}
+	return connect.AntigravityResult{Imported: true, Tone: tone, Message: msg, Check: check}
 }

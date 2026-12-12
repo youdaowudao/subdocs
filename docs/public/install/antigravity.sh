@@ -76,7 +76,7 @@ function run(argv) {
     var hints={INSUFFICIENT_BALANCE:"余额不足。",API_KEY_DISABLED:"密钥已停用。",
       API_KEY_EXPIRED:"密钥已过期。",INVALID_API_KEY:"密钥无效。",ACCESS_DENIED:"当前 IP 受限。",
       API_KEY_QUOTA_EXHAUSTED:"密钥额度已用完。",QUOTA_EXHAUSTED:"密钥额度已用完。"};
-    return Object.prototype.hasOwnProperty.call(hints,code)?hints[code]:"";
+    return Object.prototype.hasOwnProperty.call(hints,code)?code+"\n"+hints[code]:"";
   }
   if(argv[0]==="models"){
     if(p.nextPageToken||!Array.isArray(p.models))throw Error("模型列表不完整");
@@ -814,13 +814,18 @@ mac_native_main() {
       [[ "$key" =~ ^sk-[A-Za-z0-9_-]+$ ]] || { mac_fail '请粘贴完整的 UseGoodAI 密钥，配置没有改动。';return 1; }
     fi
     response="$(mktemp "${TMPDIR:-/tmp}/usegoodai-agy-models.XXXXXX")"
-    local http_code notice="" limit=10
+    local http_code notice="" notice_code="" limit=10
     [[ "$system" != Darwin ]] || limit=3
     models=""
     if ! http_code="$(printf 'Authorization: Bearer %s\n' "$key" | curl -q -sS --max-time "$limit" -H @- -H 'Accept: application/json' -o "$response" -w '%{http_code}' "$BASE_URL/v1beta/models" 2>/dev/null)"; then
       notice='网络异常，暂未取得 Gemini 模型列表。'
     elif [[ "$http_code" != 200 ]]; then
-      if [[ "$system" = Darwin ]];then notice="$(json_tool notice < "$response" 2>/dev/null || true)";fi
+      if [[ "$system" = Darwin ]];then
+        notice="$(json_tool notice < "$response" 2>/dev/null || true)"
+        if [[ "$notice" = *$'\n'* ]];then
+          notice_code="${notice%%$'\n'*}";notice="${notice#*$'\n'}"
+        fi
+      fi
       [[ -n "$notice" ]] || notice="暂未取得 Gemini 模型列表（HTTP ${http_code}）。"
     elif ! models="$(json_tool models < "$response" 2>/dev/null)"; then
       notice='模型列表返回异常。';models=""
@@ -892,6 +897,7 @@ mac_native_main() {
     echo '已恢复接入前设置。请完全退出 App 和整个终端，再从原入口打开。'
   else
     echo '已保存 UseGoodAI Antigravity App / CLI 配置。App 和 CLI 共用一次接入。'
+    if [[ "$from_bridge" = 1 && -n "$notice_code" ]];then echo "GATEWAY_STATUS=$notice_code";fi
     [[ -z "${notice:-}" ]] || echo "提示：$notice"
     # A legacy parent shell may still hold old values; do not inject them.
     unset AGY_LLM_GATEWAY_URL AGY_LLM_GATEWAY_API_KEY AGY_LLM_GATEWAY_WIRE_PROTOCOL AGY_LLM_GATEWAY_MODELS

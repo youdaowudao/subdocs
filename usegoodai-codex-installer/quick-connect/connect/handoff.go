@@ -256,6 +256,9 @@ func (h *handoff) decode(data []byte) ([]Credential, error) {
 		if !pending[item.App] || (item.Key == "") == (item.Error == "") {
 			return nil, bad
 		}
+		if item.Key != "" && !keyPattern.MatchString(item.Key) {
+			return nil, bad
+		}
 		delete(pending, item.App)
 		item.Name = displayName(item.Name)
 		if item.Error != "" {

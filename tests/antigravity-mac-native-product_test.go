@@ -643,49 +643,7 @@ func TestAntigravityMacNativeProduct(t *testing.T) {
 		quitApp()
 	}
 	waitClients()
-	// This is the website's actual LaunchServices entry, not a direct call
-	// to the bridge. Register and verify the loopback fixture as the handler.
-	lsregister := "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-	fixtureApp := filepath.Clean(filepath.Join(filepath.Dir(actual), "..", ".."))
-	if err := exec.Command(lsregister, "-f", fixtureApp).Run(); err != nil {
-		t.Fatal("register fixture", err)
-	}
-	defer exec.Command(lsregister, "-u", fixtureApp).Run()
-	handler, err := exec.Command("osascript", "-l", "JavaScript", "-e", `ObjC.import("AppKit"); var u=$.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("usegoodai://import")); u.isNil() ? "" : u.path.js`).Output()
-	got, _ := filepath.EvalSymlinks(strings.TrimSpace(string(handler)))
-	want, _ := filepath.EvalSymlinks(fixtureApp)
-	if err != nil || got != want {
-		t.Fatal("loopback fixture not selected as system URL handler")
-	}
-	if err = exec.Command("open", "usegoodai://import?v=2&app=antigravity&key="+key+"&name=Actions").Run(); err != nil {
-		t.Fatal("system URL open", err)
-	}
-	written := false
-	for i := 0; i < 45; i++ {
-		config, readErr := os.ReadFile(user)
-		var current map[string]any
-		if readErr == nil && json.Unmarshal(config, &current) == nil {
-			if g, ok := current["gateway"].(map[string]any); ok && g["url"] == gateway.URL && g["apiKey"] == key {
-				if _, metaErr := os.Stat(filepath.Join(profile, "native.json")); metaErr == nil {
-					written = true
-					break
-				}
-			}
-		}
-		time.Sleep(time.Second)
-	}
-	if !written {
-		shot("web-entry-unverified")
-		t.Fatal("system website link did not save native configuration")
-	}
-	invoke(true, "", "status", true)
-	time.Sleep(3 * time.Second)
-	shot("web-entry-saved")
-	// Close only the fixture's own visible alert if present; no system prompts.
-	if front, _ := apple(`tell application "System Events" to get name of first application process whose frontmost is true`); strings.TrimSpace(string(front)) == "osascript" {
-		_, _ = apple(`tell application "System Events" to key code 36`)
-	}
-	invoke(true, "", "restore", true)
-	t.Log("Mac actual system website v2 link saved matching native configuration and restored.")
+	// The system v2 import must also verify the production URL and foreground
+	// result. mac-exact-gateway.sh tests this against the unmodified signed ZIP.
 	t.Log("Actual post-restore Google account sign-in and system relogin not tested.")
 }

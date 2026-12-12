@@ -7,6 +7,7 @@ on:
   push:
     branches: [actions-test, actions-test-2]
     paths:
+      - docs/public/download/usegoodai-quick-connect-windows-x64.exe
       - usegoodai-codex-installer/quick-connect/connect/claude*.go
       - usegoodai-codex-installer/quick-connect/connect/processes*.go
       - usegoodai-codex-installer/quick-connect/claude*windows_test.go
@@ -25,9 +26,10 @@ jobs:
       fail-fast: false
       matrix:
         channel: [website, store]
+        discovery: ['0', '1']
     env:
       GOARCH: amd64
-      AUTO_CONNECT_DISCOVERY_TEST: "1"
+      AUTO_CONNECT_DISCOVERY_TEST: ${{ matrix.discovery }}
       QUICK_CONNECT_EXE: ${{ github.workspace }}\docs\public\download\usegoodai-quick-connect-windows-x64.exe
     steps:
       - run: git config --global core.autocrlf false
@@ -74,7 +76,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: claude-desktop-${{ matrix.channel }}
+          name: claude-desktop-${{ matrix.channel }}-${{ matrix.discovery }}
           path: ${{ runner.temp }}/claude-desktop-test
           if-no-files-found: warn
           retention-days: 14

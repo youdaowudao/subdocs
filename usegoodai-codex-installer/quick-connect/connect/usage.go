@@ -202,7 +202,7 @@ func refusalNotice(code string) string {
 	switch code {
 	case "INSUFFICIENT_BALANCE":
 		return MessageNoBalance
-	case "API_KEY_QUOTA_EXHAUSTED", "insufficient_quota":
+	case "API_KEY_QUOTA_EXHAUSTED", "QUOTA_EXHAUSTED", "insufficient_quota":
 		return "密钥额度已用完。"
 	case "ACCESS_DENIED":
 		return "当前 IP 不在密钥允许的范围内。"
@@ -252,6 +252,11 @@ func (s *Service) keyInfo(ctx context.Context, key string) KeyCheck {
 	ctx, cancel := context.WithTimeout(ctx, infoTimeout)
 	defer cancel()
 	result := CheckKey(ctx, s.Client, s.BaseURL, key)
+	s.noteKeyStatus(key, result)
+	return result
+}
+
+func (s *Service) noteKeyStatus(key string, result KeyCheck) {
 	switch result.Code {
 	case "INVALID_API_KEY", "API_KEY_DISABLED", "API_KEY_EXPIRED":
 		s.rejected.Store(keyHash(key), true)
@@ -260,7 +265,6 @@ func (s *Service) keyInfo(ctx context.Context, key string) KeyCheck {
 			s.rejected.Delete(keyHash(key))
 		}
 	}
-	return result
 }
 
 func (s *Service) reusable(key string) string {
