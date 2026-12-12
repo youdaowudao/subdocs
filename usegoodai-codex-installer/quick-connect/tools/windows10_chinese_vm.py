@@ -5,6 +5,8 @@ inside Windows after interactive logon, never in Windows Server or Session 0.
 """
 from pathlib import Path
 import argparse
+import platform
+import runpy
 import json
 import os
 import re
@@ -30,7 +32,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--version', choices=['10', '11'], default='10')
     parser.add_argument('--layout-only', action='store_true')
+    parser.add_argument('--suite', default='chinese')
+    parser.add_argument('--variant', default='')
     options = parser.parse_args()
+    if platform.machine() != 'x86_64' or os.environ.get('RUNNER_ARCH') != 'X64' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
+        raise SystemExit('A disposable hosted x64 runner is required.')
+    if options.suite != 'chinese' and options.layout_only:
+        parser.error('--layout-only belongs to the Chinese UI suite')
     version = options.version
     if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_OS') != 'Linux':
         raise SystemExit('This provisioner only runs in an isolated GitHub Linux VM.')
@@ -50,6 +58,10 @@ def main():
     oem = root / 'oem'
     shutil.copytree(Path(__file__).parent / 'win10-oem', oem)
     (oem / 'windows-version.txt').write_text(version)
+    extra = {}
+    if options.suite != 'chinese':
+        prepare = runpy.run_path(str(REPO / 'tests/windows-x64/payload.py'))['prepare']
+        extra = prepare(oem, root/'shared', options.suite, options.variant)
     if options.layout_only:
         (oem / 'layout-only.txt').touch()
     for name in ['tests/codex-chinese-desktop.ps1', 'docs/public/install/chinese.ps1',
@@ -65,7 +77,7 @@ def main():
     storage.mkdir()
     name = 'usegoodai-chinese-win' + version + '-' + os.environ['GITHUB_RUN_ID']
     started = time.monotonic()
-    (report / 'host.json').write_text(json.dumps({'image': IMAGE, 'commit': os.environ['GITHUB_SHA'], 'minimumFreeBytes': shutil.disk_usage(root).free}, indent=2))
+    (report / 'host.json').write_text(json.dumps({'image': IMAGE, 'hostArch': platform.machine(), **extra, 'commit': os.environ['GITHUB_SHA'], 'minimumFreeBytes': shutil.disk_usage(root).free}, indent=2))
     try:
         run(['docker', 'run', '-d', '--name', name, '--device=/dev/kvm', '--device=/dev/net/tun',
              '--cap-add=NET_ADMIN', '-p', '127.0.0.1:8006:8006', '-e', f'VERSION={version}e',
@@ -77,10 +89,21 @@ def main():
             completion = report / 'completion.json'
             if completion.exists():
                 result = json.loads(completion.read_text(encoding='utf-8-sig'))
-                if not result.get('passed'):
+                if extra and result.get('passed'):
+                    for key in ['suite', 'variant', 'sha', 'digest']:
+                        if result.get(key) != extra[key]:
+                            raise RuntimeError('Incomplete guest evidence: ' + key)
+                environment = json.loads((report/'environment.json').read_text(encoding='utf-8-sig'))
+                if (environment['architecture'] != 'AMD64' or environment['productType'] != 1
+                        or not environment['session'] or ('Windows '+version) not in environment['caption']):
+                    raise RuntimeError('Unexpected Windows desktop/CPU/session')
+                if result.get('passed') is not True:
                     raise RuntimeError(f'Windows {version} did not pass: ' + json.dumps(result, ensure_ascii=False))
                 print(f'Windows {version} desktop UI integration passed.', flush=True)
                 return
+            stage = report / 'stage.txt'
+            if stage.is_file():
+                print(stage.read_text(encoding='utf-8-sig').strip()[-200:], flush=True)
             cases = report / 'report.json'
             if cases.exists():
                 try:
@@ -97,7 +120,7 @@ def main():
             state = run(['docker', 'inspect', '-f', '{{.State.Running}}', name], check=False).stdout.strip()
             if state != 'true':
                 raise RuntimeError(f'Windows {version} VM stopped before producing a test result.')
-            time.sleep(30)
+            time.sleep(15)
         raise RuntimeError(f'Windows {version} UI integration exceeded the bounded test duration.')
     finally:
         logs = run(['docker', 'logs', name], check=False)

@@ -72,8 +72,8 @@ try {
       }
       Capture "$Label-keys"
       $sent=Invoke-BrowserClick $target[0] $handle
-    } elseif (!$confirmed -and ($titles -match 'UseGoodAI|usegoodai\.com') -and $titles -contains 'Cancel') {
-      $open=@($buttons|Where-Object {$_.Current.Name.Trim() -match '^Open( |$)'})
+    } elseif (!$confirmed -and ($titles -match 'UseGoodAI|usegoodai\.com') -and ($titles -contains 'Cancel' -or $titles -contains '取消')) {
+      $open=@($buttons|Where-Object {$_.Current.Name.Trim() -match '^(Open( |$)|打开)'})
       if ($open.Count -ne 1) {continue}
       Capture "$Label-dialog"
       $confirmed=Invoke-BrowserClick $open[0] $handle

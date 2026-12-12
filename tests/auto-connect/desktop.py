@@ -231,10 +231,16 @@ def prepare():
     codex.mkdir(mode=0o700,exist_ok=True)
     # The helper must ignore a custom Codex directory on this path.
     os.environ['CODEX_HOME'] = str(WORK/'unused')
-    paths = support['make_certificates'](WORK)
-    support['impersonate_api'](paths,report)
+    if WIN:
+        assert platform.machine() == 'AMD64' and os.environ['X64_SUITE'] == 'picker'
+        paths={name:Path('C:/OEM/local-site')/(name+'.pem') for name in ('cert','key','ca')}
+        assert all(p.is_file() for p in paths.values())
+        report['impersonation'] = {'preparedBy': 'Windows OEM', 'resolved': socket.gethostbyname(host)}
+    else:
+        paths = support['make_certificates'](WORK)
+        support['impersonate_api'](paths,report)
+        assert all(step['code']==0 for step in report['impersonation']['steps'])
     assert socket.gethostbyname(host)=='127.0.0.1'
-    assert all(step['code']==0 for step in report['impersonation']['steps'])
     server=FixtureServer(('127.0.0.1' if WIN else '0.0.0.0',443),SyntheticSite)
     tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(str(paths['cert']),str(paths['key']))
@@ -300,10 +306,7 @@ finally:
     if server:
         server.shutdown()
         server.server_close()
-    if WIN:
-        hosts.write_bytes(saved)
-        subprocess.run(['ipconfig','/flushdns'],capture_output=True)
-    else:
+    if not WIN:
         subprocess.run(['sudo','tee',str(hosts)],input=saved,stdout=subprocess.DEVNULL,check=True)
     (REPORT/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
     print(json.dumps({'success':report['success'],'events':events},ensure_ascii=False))

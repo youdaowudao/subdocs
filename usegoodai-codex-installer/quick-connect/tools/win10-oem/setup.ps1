@@ -1,4 +1,10 @@
 ﻿$ErrorActionPreference = 'Stop'
+if (Test-Path 'C:\OEM\local-site\ca.pem') {
+    & certutil.exe -addstore -f Root 'C:\OEM\local-site\ca.pem'
+    if ($LASTEXITCODE) { throw 'Could not install the disposable fixture CA' }
+    Add-Content -Encoding ASCII -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`r`n127.0.0.1 api.usegoodai.com"
+    & ipconfig.exe /flushdns
+}
 $action = New-ScheduledTaskAction -Execute 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -Argument '-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\OEM\guest.ps1'
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User 'UseGoodAITest'
 $principal = New-ScheduledTaskPrincipal -UserId 'UseGoodAITest' -LogonType Interactive -RunLevel Limited

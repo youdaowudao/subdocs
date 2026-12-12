@@ -12,8 +12,16 @@ $phase = 'environment'
 try {
     $os = Get-CimInstance Win32_OperatingSystem
     $environment = @{ caption = $os.Caption; build = $os.BuildNumber; productType = $os.ProductType; architecture = $env:PROCESSOR_ARCHITECTURE; user = $env:USERNAME; session = (Get-Process -Id $PID).SessionId; admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
+    Add-Type -AssemblyName System.Windows.Forms
+    $environment.screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.ToString()
+    $environment.shell = $PSVersionTable.PSVersion.ToString()
+    $environment.cpuArchitecture = (Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture
+    $environment.os64 = [Environment]::Is64BitOperatingSystem
+    $environment.process64 = [Environment]::Is64BitProcess
+    $graphics = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+    try { $environment.dpi = $graphics.DpiX } finally { $graphics.Dispose() }
     $environment | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'environment.json') -Encoding UTF8
-    if ($os.ProductType -ne 1 -or $os.Caption -notmatch ('Windows '+$windowsVersion+'\b') -or $environment.session -eq 0) { throw 'A real interactive Windows 10 desktop is required.' }
+    if (!$environment.os64 -or !$environment.process64 -or $environment.cpuArchitecture -ne 9 -or $environment.architecture -ne 'AMD64' -or $os.ProductType -ne 1 -or $os.Caption -notmatch ('Windows '+$windowsVersion+'\b') -or $environment.session -eq 0) { throw 'The requested interactive Windows x64 desktop is required.' }
     $env:RUNNER_TEMP = 'C:\ci-temp'
     $null = New-Item -ItemType Directory -Force $env:RUNNER_TEMP
     $webview = Join-Path $env:TEMP 'MicrosoftEdgeWebview2Setup.exe'
@@ -37,6 +45,11 @@ try {
         if (Test-Path -LiteralPath $readiness) {
             Copy-Item -LiteralPath $readiness -Destination $out -Recurse -Force
         }
+    }
+    if (Test-Path 'C:\OEM\test.json') {
+        $phase = 'x64-suite'
+        & 'C:\OEM\run.ps1' -Report $out -Version $windowsVersion
+        return
     }
     $phase = 'ui'
     $testOptions = @{ Exe = 'C:\OEM\candidate.exe'; ReportDir = $out; WindowsVersion = $windowsVersion }

@@ -234,8 +234,7 @@ function Start-Assistant {
 function Install-ClaudeLayoutApp {
     if (Get-AppxPackage -Name Claude) { return }
     $installer = Join-Path $work 'Claude.msix'
-    # This supplemental layout case is dispatched on Windows 11 ARM.
-    & curl.exe -fsSL --connect-timeout 20 --max-time 400 'https://claude.ai/api/desktop/win32/arm64/msix/latest/redirect' -o $installer
+    & curl.exe -fsSL --connect-timeout 20 --max-time 400 'https://claude.ai/api/desktop/win32/x64/msix/latest/redirect' -o $installer
     Require ($LASTEXITCODE -eq 0) 'Official Claude MSIX download failed.'
     Add-AppxPackage -Path $installer
     Require (Get-AppxPackage -Name Claude) 'Official Claude MSIX was not registered.'

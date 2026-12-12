@@ -1,0 +1,47 @@
+name: Windows 10 和 11 x64 交互桌面
+
+on:
+  workflow_call:
+    inputs:
+      suite:
+        required: true
+        type: string
+      variant:
+        default: ''
+        type: string
+      preview:
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Win${{ matrix.version }} x64 · ${{ inputs.suite }} ${{ inputs.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['10', '11']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: 在 x64 客机内校验成品、桌面及实际操作
+        env:
+          SUITE: ${{ inputs.suite }}
+          VARIANT: ${{ inputs.variant }}
+          PREVIEW_ORIGIN: ${{ inputs.preview }}
+        run: |
+          set -eu
+          python3 usegoodai-codex-installer/quick-connect/tools/windows10_chinese_vm.py \
+            --version ${{ matrix.version }} --suite "$SUITE" --variant "$VARIANT"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: windows-${{ matrix.version }}-x64-${{ inputs.suite }}-${{ inputs.variant }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/chinese-win${{ matrix.version }}/shared/report/
+          if-no-files-found: error
+          retention-days: 21

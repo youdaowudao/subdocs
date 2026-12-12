@@ -26,6 +26,10 @@ func TestBrowserProbe(t *testing.T) {
 	}
 	apps := []string{"codex", "image", "claude", "antigravity"}
 	timeout := 40 * time.Second
+	// A separate, locally running site may need time to exercise login.
+	if site.Hostname() == "127.0.0.1" && os.Getenv("LOCAL_SITE_INTEGRATION") == "1" {
+		timeout = handoffLifetime
+	}
 	switch *browserCase {
 	case "timeout":
 		timeout = 7 * time.Second
