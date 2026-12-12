@@ -254,6 +254,59 @@ def check_preview(origin, evidence):
             raise RuntimeError("Preview bytes did not match the synthetic site")
 
 
+def visible_acknowledgement(file, browser):
+    # Callback and a saved PNG are insufficient. Verify the actual foreground
+    # process and the visible success icon, light panel and message on the
+    # desktop. A welcome tab or floating installer cannot count as a pass.
+    if WINDOWS:
+        check = r"""
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+public class SeenResult {
+ [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ public static uint Foreground() {uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p);return p;}
+ public static bool Visible(string path) {
+  int panel=0,icon=0,words=0;
+  int x1=int.MaxValue,x2=0,y1=int.MaxValue,y2=0;
+  using(var b=new Bitmap(path)) {
+   for(int y=60;y<b.Height-15;y++)for(int x=0;x<b.Width;x++){
+    Color c=b.GetPixel(x,y);
+    if (Math.Abs(c.R-233)<=2 && Math.Abs(c.G-249)<=2 && Math.Abs(c.B-243)<=2){
+     panel++;x1=Math.Min(x1,x);x2=Math.Max(x2,x);y1=Math.Min(y1,y);y2=Math.Max(y2,y);
+    }
+   }
+   if(panel<12000 || x2-x1<239 || y2-y1<44) return false;
+   for(int y=y1;y<=y2;y++)for(int x=x1;x<=x2;x++){
+    Color c=b.GetPixel(x,y);
+    if(Math.Abs(c.R-15)<=2 && Math.Abs(c.G-118)<=2 && Math.Abs(c.B-110)<=2) icon++;
+    if(Math.Abs(c.R-7)<=3 && Math.Abs(c.G-95)<=3 && Math.Abs(c.B-82)<=3) words++;
+   }
+  }
+  Console.WriteLine("panel={0},icon={1},text={2}",panel,icon,words);
+  return icon>300 && words>50;
+ }
+}
+'@ -ReferencedAssemblies System.Drawing
+$top = (Get-Process -Id ([SeenResult]::Foreground())).ProcessName
+Write-Output "Foreground=$top"
+if ($top -ne $env:EXPECTED_BROWSER -or ![SeenResult]::Visible($env:PROBE_SCREENSHOT)) { exit 1 }
+"""
+        exe = Path(WINDOWS_BROWSERS[browser][0]).stem
+        return powershell(check, env={**os.environ, "PROBE_SCREENSHOT":str(file), "EXPECTED_BROWSER":exe},timeout=30).returncode == 0
+    ocr = subprocess.run(["xcrun", "swift", str(Path(__file__).with_name("screen_text.swift")), str(file)],
+                         capture_output=True, text=True, timeout=60, check=True).stdout
+    foreground = subprocess.run(["osascript", "-l", "JavaScript", "-e",
+        'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js'],
+        capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+    print("Foreground", foreground, ocr.strip(), flush=True)
+    return foreground == browser and "交给助手" in ocr.replace(" ", "") and "返回查看" in ocr.replace(" ", "")
+
+
 def run_case(evidence, listener, origin, browser, path, mode):
     directory = evidence / f"{browser.replace(' ', '-')}-{mode}"
     directory.mkdir()
@@ -284,9 +337,10 @@ def run_case(evidence, listener, origin, browser, path, mode):
             listener_exit=closed,
             port_closed=port_closed(address),
             screenshots=screenshots,
+            result_visible=all(screenshots) and visible_acknowledgement(filename, browser),
         )
         result["result"] = (
-            "pass" if result["callback_received"] and closed == "callback" and result["port_closed"] and all(screenshots) else "fail"
+            "pass" if result["callback_received"] and closed == "callback" and result["port_closed"] and result["result_visible"] else "fail"
         )
     finally:
         finish_process(browser_process)
@@ -338,6 +392,17 @@ def main():
             else:
                 results[browser] = {"version": version, "cases": []}
                 print(f"{browser} version {version}", flush=True)
+                if browser in ("360", "QQ"):
+                    # Record the post-install first launch separately. Its
+                    # vendor prompts can block navigation in a new browser.
+                    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as fresh:
+                        first = navigate(browser, path, Path(fresh), "about:blank")
+                        try:
+                            time.sleep(15)
+                            capture(evidence / (browser+"-installer-welcome.png"))
+                        finally:
+                            finish_process(first)
+                            time.sleep(2)
                 for mode in MODES:
                     try:
                         case = run_case(evidence, listener, origin, browser, path, mode)

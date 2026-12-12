@@ -6,6 +6,7 @@ on:
     paths:
       - 'docs/public/_auto-connect/**'
       - '.github/workflows/auto-connect-feasibility.yml'
+      - 'tests/auto-connect/browser_probe.py'
 
 permissions:
   contents: read

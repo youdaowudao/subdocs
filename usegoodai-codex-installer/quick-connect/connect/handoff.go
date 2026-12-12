@@ -132,7 +132,13 @@ func (h *handoff) close() {
 // a cross-site form or permission to read a loopback response.
 var startPage = template.Must(template.New("start").Parse(`<!doctype html><meta charset="utf-8"><title>UseGoodAI</title>
 <p>正在打开 UseGoodAI…</p><script nonce="{{.Nonce}}">location.replace({{.Dest}})</script>`))
-var returnPage = template.Must(template.New("return").Parse(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UseGoodAI</title>
+var returnPage = template.Must(template.New("return").Parse(`<!doctype html><html lang="zh-CN" translate="no"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UseGoodAI</title>
+<style nonce="{{.Nonce}}">
+body{margin:24px;font:16px/1.5 system-ui,sans-serif;color:#24394b}
+p{display:inline-flex;align-items:center;gap:12px;margin:0}
+.done{padding:17px 20px;border-radius:14px;background:#e9f9f3;color:#075f52;font-weight:600}
+.done:before{content:"✓";font:20px/32px system-ui,sans-serif;border-radius:50%;width:32px;flex:none;background:#0f766e;color:white;text-align:center}
+</style>
 <p id="result">正在交给助手…</p><script nonce="{{.Nonce}}">
 (async () => {
  const data=location.hash.slice(1);
@@ -142,6 +148,7 @@ var returnPage = template.Must(template.New("return").Parse(`<!doctype html><htm
    if (!data) throw Error();
    const res=await fetch('/accept',{method:'POST',body:data,credentials:'omit',cache:'no-store',redirect:'error'});
    if(!res.ok)throw Error();
+   text.className='done';
    text.textContent='已交给助手，请返回查看结果。';
  } catch {text.textContent='请返回助手重新点接入。'}
 })();
@@ -175,7 +182,7 @@ func (h *handoff) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		n := webEncoding.EncodeToString(nonce)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+n+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+n+"'; style-src 'nonce-"+n+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
 		_ = page.Execute(w, struct{ Nonce, Dest string }{n, h.dest})
 		return
 	}

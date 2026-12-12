@@ -4,7 +4,7 @@ package main
 
 /*
 #cgo CFLAGS: -mmacosx-version-min=12.0
-#cgo LDFLAGS: -framework Cocoa -mmacosx-version-min=12.0
+#cgo LDFLAGS: -framework Cocoa -framework UniformTypeIdentifiers -mmacosx-version-min=12.0
 #include <stdlib.h>
 int clientState(const char *name, int stop);
 */
