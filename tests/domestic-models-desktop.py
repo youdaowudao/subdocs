@@ -1,5 +1,4 @@
 """Run only on a fresh hosted runner. Exercise the shipped import and the real desktop picker."""
-import base64
 import json
 import os
 from pathlib import Path
@@ -118,20 +117,30 @@ def restore_from_taskbar():
                 'DESKTOP_HELPER': str(tools/'windows_desktop_ready.ps1')})
 
 
+def mac_input(name, action=()):
+    # CDP only locates the control. The desktop must be visible before
+    # actual mouse/key input or the report cannot be marked successful.
+    def act():
+        result=subprocess.run([str(work/'check-window'),str(exe),str(report/(name+'.png')),
+            r'[\p{L}\d]',*action],text=True,capture_output=True,timeout=18)
+        (report/(name+'.txt')).write_text(result.stdout+result.stderr)
+        return result.returncode==0
+    wait(act,25)
+
+
 def capture(name):
     if win:
         native('capture', name)
     else:
-        image = cdp(('Page.captureScreenshot', {'format': 'png'}))[0]
-        (report / (name + '.png')).write_bytes(base64.b64decode(image['data']))
+        mac_input(name)
 
 
 def click(point, name):
     if win:
         native('click', name, point)
     else:
-        cdp(*[('Input.dispatchMouseEvent', dict(type=t, x=point['x'], y=point['y'], button='left', clickCount=1))
-              for t in ('mousePressed', 'mouseReleased')])
+        scale,bar=evaluate('JSON.stringify([outerWidth/innerWidth,outerHeight-innerHeight*(outerWidth/innerWidth)])')
+        mac_input(name,('click',str(scale*point['x']),str(scale*point['y']+bar)))
     time.sleep(1)
 
 
@@ -173,7 +182,7 @@ def install_and_import():
         assert program.read_bytes() == (bundle.parent/'usegoodai-quick-connect-windows-x64.exe').read_bytes()
         run(['powershell', '-NoProfile', '-File', str(tools/'windows_models_import.ps1'), '-Exe', str(program)], timeout=300)
         # Keep the original absolute model_catalog_json written by the GUI fixture.
-        cfg = temp/'models-import-window/用户 目录/config.toml'
+        cfg = temp/'models-import-window/用户 目录/.codex/config.toml'
         shutil.copyfile(cfg, home/'config.toml')
         state['entry'] = 'Windows EXE'
         return backend, launch, executable
@@ -187,22 +196,33 @@ def install_and_import():
     shutil.move(app, dest)
     run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(dest)])
     run(['/usr/bin/ditto', '-x', '-k', str(bundle), str(work/'tools')])
-    tool = work/'tools/Mac-Apple芯片/3.Codex国产模型导入.app'
+    tool = work/'tools/Mac-Apple芯片/1.UseGoodAI中转快速接入助手.app'
     run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(tool)])
     (home/'config.toml').write_text('model = "gpt-6.1-sol"\n')
-    prompt = work/'terminal-prompt'
-    run(['swiftc', str(repo/'tests/domestic-terminal-prompt.swift'), '-o', str(prompt)])
-    run(['/usr/bin/open', '-n', str(tool)])
-    time.sleep(8)
-    run(['/usr/sbin/screencapture', '-x', str(report/'import.png')])
-    state['entry'] = 'Mac App (no quarantine)'
-    if not (home/'usegoodai-models.managed.json').exists():
-        state['prompt'] = run([str(prompt), str(report/'import.png')]).strip()
-        time.sleep(15)
-        run(['/usr/sbin/screencapture', '-x', str(report/'after-prompt.png')])
-    if not (home/'usegoodai-models.managed.json').exists():
-        state['entry'] = 'Terminal runner fallback; App launch unverified'
-        run(['/bin/bash', str(tool/'Contents/Resources/run.command')], input='\n')
+    observer = work/'check-window'
+    run(['swiftc',str(repo/'tests/auto-connect/mac-window.swift'),'-o',str(observer)],timeout=155)
+    run(['/usr/bin/open','-n',str(tool)])
+    def screen(label,pattern,point=None):
+        def inspect():
+            result=subprocess.run([str(observer),str(tool),str(report/(label+'.png')),pattern,
+                *(['click',*map(str,point)] if point else [])],capture_output=True,text=True,timeout=15)
+            (report/(label+'.txt')).write_text(result.stdout+result.stderr)
+            return result.returncode==0
+        wait(inspect,75)
+    state['entry'] = 'Mac signed assistant (no quarantine)'
+    record('mac_import')
+    # Select only the local catalog through the actual picker. Verify the
+    # foreground window, its text and composited pixels before every click.
+    picker='一键接入.*Codex.*生图工具.*国产模型.*接入'
+    screen('import',picker,(33,124))
+    screen('deselect-image',picker,(33,177))
+    screen('models-only',picker,(180,-45))
+    screen('imported','导入成功.*国产模型.*已导入')
+    assert (home/'usegoodai-models.managed.json').is_file()
+    assert not (home/'auth.json').exists()
+    assert not (home/'tools/usegoodai-imagines-tool/api-key').exists()
+    assert subprocess.run(['pgrep','-x','Terminal'],capture_output=True).returncode==1
+    screen('finish-import','导入成功.*完成',(180,-45))
     def launch():
         run(['/usr/bin/open', '-n', '-a', str(dest), '--args', '--remote-debugging-address=127.0.0.1',
              '--remote-debugging-port=9333', '--remote-allow-origins=http://127.0.0.1:9333'])
@@ -244,15 +264,14 @@ def main():
     record('onboarding')
     intro = (repo/'tests/chinese-onboarding.js').read_text(encoding='utf-8').replace(
         'What kind of work|', 'What kind of work|Which best describes your work|')
-    if win:
-        intro = intro.replace('let action = null;', 'let action = null, target = null;')
-        intro = re.sub(r'\b(go|skip|input|label|next)\.click\(\)', r'target=\1', intro)
-        intro = intro.replace('text: text.slice(0, 3500), action,', '''text: text.slice(0, 3500), action,
+    intro = intro.replace('let action = null;', 'let action = null, target = null;')
+    intro = re.sub(r'\b(go|skip|input|label|next)\.click\(\)', r'target=\1', intro)
+    intro = intro.replace('text: text.slice(0, 3500), action,', '''text: text.slice(0, 3500), action,
             point:target?(()=>{const r=(target.labels?.[0]||target).getBoundingClientRect();
             return r.width&&r.height?{x:r.left+r.width/2,y:r.top+r.height/2}:null})():null,''')
     def ready():
         page = evaluate(intro)
-        if win and page.get('point') and not page['done']:
+        if page.get('point') and not page['done']:
             click(page['point'], 'onboard-' + str(time.time_ns()))
         return page['done']
     wait(ready, 240)
@@ -289,6 +308,8 @@ def main():
     if win:
         # The effort popover remains over the composer after the model submenu closes.
         native('escape', 'close-effort')
+    else:
+        mac_input('close-effort',('escape',))
     prompt = '测试 ' + marker
     send = 'button[aria-label="Send"],button[aria-label="发送"]'
     editor = '[contenteditable=true],textarea'
@@ -304,7 +325,8 @@ def main():
             # The WSL first-run console can take focus during Ctrl+V.
             capture(f'draft-{attempt}')
         else:
-            cdp(('Input.insertText', {'text': prompt}))
+            run(['/usr/bin/pbcopy'],input=prompt)
+            mac_input(f'prompt-{attempt}',('paste',))
         time.sleep(1)
         if evaluate(draft):
             break

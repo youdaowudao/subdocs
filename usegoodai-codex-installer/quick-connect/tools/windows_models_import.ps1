@@ -15,7 +15,9 @@ public static class ModelWindowInput {
 $exePath = (Resolve-Path -LiteralPath $Exe).Path
 $source = Join-Path $PSScriptRoot '../../install/codex-models.ps1'
 $work = Join-Path $env:RUNNER_TEMP 'models-import-window'
-$homePath = Join-Path $work '用户 目录'
+$originalProfile = $env:USERPROFILE
+$profilePath = Join-Path $work '用户 目录'
+$homePath = Join-Path $profilePath '.codex'
 New-Item -ItemType Directory -Force $homePath | Out-Null
 $originalHome = $env:CODEX_HOME
 $originalArguments = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
@@ -73,6 +75,7 @@ function Click-Text([string]$Text, [string]$Next) {
 }
 
 try {
+  $env:USERPROFILE = $profilePath
   $env:CODEX_HOME = $homePath
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
   $launched = Start-Process -FilePath $exePath -PassThru
@@ -85,6 +88,7 @@ try {
   } until ($process -or (Get-Date) -gt $deadline)
   if (-not $process) { throw '助手窗口没有启动' }
   $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+  Dismiss-QuickPicker $process.MainWindowHandle 'models'
   Click-Text '国产模型' '返回 Codex 接入'
   Click-Text '导入国产模型' '确认导入（会关闭 Codex）'
   Click-Text '确认导入（会关闭 Codex）'
@@ -152,6 +156,7 @@ try {
   Copy-Item -LiteralPath (Join-Path $homePath 'config.toml') -Destination (Join-Path $work 'observed-config.toml') -Force -ErrorAction SilentlyContinue
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
   if ($launched -and -not $launched.HasExited) { Stop-Process -Id $launched.Id -Force }
+  $env:USERPROFILE = $originalProfile
   $env:CODEX_HOME = $originalHome
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $originalArguments
 }

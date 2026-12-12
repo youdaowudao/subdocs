@@ -259,6 +259,7 @@ try {
     if ($ClaudeLayout) { Install-ClaudeLayoutApp }
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
     Start-Assistant
+    Dismiss-QuickPicker $assistant.MainWindowHandle 'chinese-first'
     $button = Wait-Until { Chinese-Button } 25
     $models = Find-Text '国产模型'
     Require ($models -and $button.Current.BoundingRectangle.Top -ge $models.Current.BoundingRectangle.Bottom) 'Chinese entry is not below the two tools.'
@@ -266,7 +267,7 @@ try {
     $report.firstScreens = @()
     Check-FirstScreen 'codex' '一键中文化'
     Click-Entry 'Claude'
-    $claudeTitle = if ($ClaudeLayout) { '助手开着就行，去网站点「一键导入」' } else { '没检测到 Claude 桌面版' }
+    $claudeTitle = if ($ClaudeLayout) { '一键接入' } else { '没检测到 Claude 桌面版' }
     Check-FirstScreen 'claude' $claudeTitle
     Click-Entry 'Antigravity'
     Check-FirstScreen 'antigravity' '恢复接入前设置'
@@ -308,12 +309,13 @@ try {
         }
         Start-Assistant
         Focus-TestWindow $assistant.MainWindowHandle
+        Dismiss-QuickPicker $assistant.MainWindowHandle 'chinese-next'
         Check-FirstScreen 'codex-connected' '已接入 UseGoodAI'
-        Require (-not (Find-Text '打开中转站 API 密钥页')) 'Connected Codex still shows website import.'
+        Require (Find-Text '一键接入') 'Reconnection unavailable for Codex.'
         if ($ClaudeLayout) {
             Click-Entry 'Claude'
             Check-FirstScreen 'claude-connected' '已接入 UseGoodAI'
-            Require (-not (Find-Text '打开中转站 API 密钥页')) 'Connected Claude still shows website import.'
+            Require (Find-Text '一键接入') 'Reconnection unavailable for Claude.'
         }
         return
     }

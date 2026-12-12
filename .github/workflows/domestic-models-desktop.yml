@@ -2,10 +2,11 @@ name: 国产模型导入后官方 Codex 桌面验收
 on:
   workflow_dispatch:
   push:
-    branches: [actions-test]
+    branches: [actions-test, actions-test-2]
     paths:
       - tests/domestic-models-desktop.py
-      - tests/domestic-terminal-prompt.swift
+      - tests/auto-connect/mac-window.swift
+      - docs/public/download/usegoodai-tools.zip
       - .github/workflows/domestic-models-desktop.yml
 permissions:
   contents: read

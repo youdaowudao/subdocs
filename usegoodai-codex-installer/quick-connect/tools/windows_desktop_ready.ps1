@@ -266,6 +266,35 @@ function Assert-VisibleTarget([IntPtr]$h,[string]$name,[scriptblock]$BeforeAttem
   }
   Capture "$name-obscured";throw "Actual target window not visibly foreground for $name"
 }
+function Dismiss-QuickPicker([IntPtr]$Handle, [string]$Label) {
+  # Only for tests of the pre-existing tools on the home screen. A repeated
+  # start with the same missing tools may remember a dismissal.
+  $until=(Get-Date).AddSeconds(40)
+  $started=Get-Date
+  $clicked=$false
+  do {
+    Start-Sleep -Milliseconds 350
+    $panel=[System.Windows.Automation.AutomationElement]::FromHandle($Handle)
+    $visible=@($panel.FindAll($desc,$all) | Where-Object {!$_.Current.IsOffscreen})
+    $names=@($visible | ForEach-Object {([string]$_.Current.Name).Trim()})
+    if ($names -contains '选择接入项目') {
+      if ($clicked) {continue}
+      $close=$visible | Where-Object {$_.Current.Name -ceq '关闭' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button} | Select-Object -Last 1
+      if (!$close -or !$close.Current.IsEnabled) {continue}
+      Assert-VisibleTarget $Handle "$Label-picker"
+      Capture "$Label-picker"
+      Click-Visible $close $Handle
+      $clicked=$true
+    } elseif ($names -contains '手动粘贴 Key' -and $names -contains '一键接入' -and
+        ($clicked -or ((Get-Date)-$started).TotalSeconds -gt 4)) {
+      Assert-VisibleTarget $Handle "$Label-home"
+      Capture "$Label-home"
+      return
+    }
+  } until ((Get-Date) -gt $until)
+  Capture "$Label-no-home"
+  throw "Home screen unavailable after the quick picker ($Label)"
+}
 function Test-Probe {
   $token = '{0:D12}' -f (Get-Random -Minimum ([long]0) -Maximum ([long]1000000000000))
   $shortcut=Join-Path $Evidence 'desktop-probe.lnk'

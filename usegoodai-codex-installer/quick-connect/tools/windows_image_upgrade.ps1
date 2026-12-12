@@ -9,6 +9,7 @@ $Manifest = Get-Content -LiteralPath (Join-Path $Repo 'docs/public/install/usego
 $Candidate = $Manifest.version
 $Previous = Join-Path $Repo 'docs/public/install/usegoodai-imagines-tool/releases/v0.10.11/usegoodai-imagines-tool-v0.10.11-windows-amd64.exe'
 $OriginalHome = $env:CODEX_HOME
+$OriginalProfile = $env:USERPROFILE
 $OriginalBrowserArguments = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 $ImageExe = (Resolve-Path $Exe).Path
@@ -49,7 +50,9 @@ function Screen([string]$Name) {
 
 try {
   foreach ($KeyState in @('saved','missing')) {
-    $env:CODEX_HOME = Join-Path $Work "中文 空格 $KeyState"
+    $env:USERPROFILE = Join-Path $Work "中文 空格 $KeyState"
+    $env:CODEX_HOME = Join-Path $env:USERPROFILE '.codex'
+    New-Item -ItemType Directory -Force $env:CODEX_HOME | Out-Null
     'synthetic-image-key' | & $Previous install --key-stdin | Out-Null
     if ($LASTEXITCODE -ne 0) { throw '旧版本安装失败' }
     $Tool = Join-Path $env:CODEX_HOME 'tools/usegoodai-imagines-tool'
@@ -70,8 +73,9 @@ try {
       } until ($process -or (Get-Date) -gt $deadline)
       if (-not $process) { throw '助手窗口超时' }
       $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-      Wait-Text $window '助手开着就行，去网站点「一键导入」' | Out-Null
-      Wait-Text $window '打开中转站 API 密钥页' | Out-Null
+      Dismiss-QuickPicker $process.MainWindowHandle "image-$KeyState"
+      Wait-Text $window '一键接入' | Out-Null
+      Wait-Text $window '网站密钥页 ↗' | Out-Null
       Wait-Text $window '国产模型' | Out-Null
       Screen "codex-$KeyState"
       Click (Wait-Text $window '生图工具')
@@ -112,6 +116,7 @@ try {
   @{ version='1.0.0'; candidate=$Candidate; scope='实际 Windows 助手窗口及内置程序；临时假 Key，无真实鉴权'; results=$Results } |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Work 'report.json') -Encoding UTF8
 } finally {
+  $env:USERPROFILE = $OriginalProfile
   $env:CODEX_HOME = $OriginalHome
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $OriginalBrowserArguments
 }

@@ -55,6 +55,9 @@ func click(_ labels: [String]) {
     }
 }
 switch action {
+case "python":
+    guard flat.contains("python") && flat.contains("localnetworks") && flat.contains("finddevices") else {exit(10)}
+    click(["don’tallow","don'tallow","dontallow"])
 case "dismiss":
     guard product && notOpened && unverified else {exit(10)}
     click(["done","完成"])

@@ -3,7 +3,9 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $exePath = (Resolve-Path -LiteralPath $Exe).Path
 $work = Join-Path $env:RUNNER_TEMP 'image-import-window'
-$homePath = Join-Path $work '隔离 Codex'
+$originalProfile = $env:USERPROFILE
+$profilePath = Join-Path $work '隔离 Codex'
+$homePath = Join-Path $profilePath '.codex'
 New-Item -ItemType Directory -Force $homePath | Out-Null
 $originalHome = $env:CODEX_HOME
 $originalArguments = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
@@ -20,6 +22,7 @@ $link = 'usegoodai://import?v=2&app=image&key=sk-picture-test-fixture&name=fixtu
 [IO.File]::WriteAllText($authPath, '{"OPENAI_API_KEY":"sk-codex-test-fixture"}')
 $authHash = (Get-FileHash -LiteralPath $authPath).Hash
 $gateway = $null
+. "$PSScriptRoot/windows_desktop_ready.ps1" -Evidence $work -Library
 
 function Wait-For([scriptblock]$Condition, [string]$Description, [int]$Seconds = 30) {
   $deadline = (Get-Date).AddSeconds($Seconds)
@@ -48,7 +51,7 @@ function Verify-Result([int]$Count, [string]$Case) {
   Wait-For { (Import-Count) -ge $Count } "收到画图链接 $Case"
   Wait-For {
     $names = @(Window-Names)
-    @($names | Where-Object { $_ -like '画图密钥已导入*' }).Count -gt 0 -and
+    @($names | Where-Object { $_.Trim() -eq '✓ 导入成功' }).Count -gt 0 -and
       @($names | Where-Object { $_ -like "V$Candidate 已安装*" }).Count -gt 0
   } "显示画图成功和工具状态 $Case"
   if ((Get-FileHash -LiteralPath (Join-Path $toolDir 'usegoodai-imagines-tool.exe')).Hash -ine $manifest.files.'windows/amd64'.sha256) { throw "原生程序与候选不一致 $Case" }
@@ -56,10 +59,14 @@ function Verify-Result([int]$Count, [string]$Case) {
   if ((Get-FileHash -LiteralPath $authPath).Hash -ne $authHash) { throw "Codex 凭据被改写 $Case" }
   if ([IO.File]::ReadAllText($keyPath).Trim() -cne 'sk-picture-test-fixture') { throw "画图凭据错误 $Case" }
   if ((Import-Count) -ne $Count) { throw "同一条链接被重复处理 $Case" }
+  $p = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exePath -and $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+  Assert-VisibleTarget $p.MainWindowHandle "import-$Count"
+  Capture "import-$Count"
   Write-Host "$Case PASS"
 }
 
 try {
+  $env:USERPROFILE = $profilePath
   $env:CODEX_HOME = $homePath
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
   $mock = Join-Path $PSScriptRoot 'windows_image_import_mock.py'
@@ -82,11 +89,20 @@ try {
   Verify-Result 3 '完成后再点击'
 
   Start-Process -FilePath $exePath -ArgumentList 'usegoodai://import?v=2&app=codex&key=sk-unaccepted-codex-fixture'
-  Wait-For { @(Window-Names) -contains '选编程分组的密钥 → 一键导入 Codex → 浏览器点「打开」' } 'Codex 接入步骤'
+  Wait-For {
+    $names = @(Window-Names)
+    $names -contains '✓ 导入成功' -and $names -contains '已接入 UseGoodAI' -and
+      ([IO.File]::ReadAllText($authPath) | ConvertFrom-Json).OPENAI_API_KEY -ceq 'sk-unaccepted-codex-fixture'
+  } '指定 Codex 密钥时即使校验异常也应写入本地'
+  $authHash = (Get-FileHash -LiteralPath $authPath).Hash
   Start-Process -FilePath $exePath -ArgumentList $link
   Verify-Result 4 '从 Codex 切回生图'
   Start-Process -FilePath $exePath -ArgumentList 'usegoodai://import?v=1&app=claude&key=sk-unaccepted-claude-fixture'
-  Wait-For { @(Window-Names) -contains '选 Claude 分组密钥 → 一键导入 Claude → 点「打开」' } 'Claude 接入步骤'
+  Wait-For {
+    $names = @(Window-Names)
+    $names -contains '没检测到 Claude 桌面版' -and
+      @($names | Where-Object { $_ -like '没检测到 Claude 桌面版。*' }).Count -gt 0
+  } '未安装 Claude 时准确说明原因'
   if ((Get-FileHash -LiteralPath $authPath).Hash -ne $authHash) { throw '拒绝的链接改写了 Codex 凭据' }
   if ([IO.File]::ReadAllText($keyPath).Trim() -cne 'sk-picture-test-fixture') { throw '切换工具改写了画图凭据' }
   if (-not (Test-Path -LiteralPath $skillPath)) { throw '首轮安装没有写入 Skill' }
@@ -94,12 +110,13 @@ try {
   Start-Process -FilePath $exePath -ArgumentList $link
   Verify-Result 5 '删掉工具目录后保留 Skill 并重新导入'
   if (-not (Test-Path -LiteralPath (Join-Path $toolDir 'install-manifest.json'))) { throw '安装记录未恢复' }
-  @{cases=7; image_imports=5; switched_to=@('codex','claude'); codex_auth_unchanged=$true; repaired_skill_only=$true; network='loopback mock'} |
+  @{cases=7; image_imports=5; switched_to=@('codex','claude'); image_preserves_codex_auth=$true; explicit_codex_import_written=$true; repaired_skill_only=$true; network='loopback mock'} |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'report.json') -Encoding UTF8
 } finally {
   if ($gateway -and -not $gateway.HasExited) { Stop-Process -Id $gateway.Id -Force }
   Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exePath } |
     Stop-Process -Force -ErrorAction SilentlyContinue
+  $env:USERPROFILE = $originalProfile
   $env:CODEX_HOME = $originalHome
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $originalArguments
 }

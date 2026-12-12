@@ -10,6 +10,7 @@ on:
       - '.github/workflows/auto-connect-desktop.yml'
       - 'tests/auto-connect/desktop*'
       - 'tests/auto-connect/mac-window.swift'
+      - 'tests/auto-connect/mac-security.swift'
 
 permissions:
   contents: read

@@ -126,6 +126,14 @@ func run() throws {
     guard pid == checkPID && box == after && wid==afterID else { throw Check.wrongApp }
     print("foreground pid=\(pid) frame=\(box) text=\(observed)")
     guard observed.range(of:pattern,options:[.regularExpression,.caseInsensitive]) != nil else {throw Check.wrongText}
+    if mode == "paste" || mode == "escape" {
+        for down in [true,false] {
+            guard let e = CGEvent(keyboardEventSource:nil,virtualKey:mode == "paste" ? 9 : 53,keyDown:down) else {throw Check.input}
+            if mode == "paste" {e.flags = .maskCommand}
+            e.post(tap:.cghidEventTap)
+            Thread.sleep(forTimeInterval:0.08)
+        }
+    }
     if mode == "click" {
         let x = Double(args[5])!, y = Double(args[6])!
         let p = CGPoint(x:x < 0 ? box.maxX + x : box.minX + x, y:y < 0 ? box.maxY + y : box.minY + y)

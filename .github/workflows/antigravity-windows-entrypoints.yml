@@ -2,7 +2,7 @@ name: Windows Antigravity 接入助手界面及命令真实入口验收
 on:
   workflow_dispatch:
   push:
-    branches: [actions-test]
+    branches: [actions-test, actions-test-2]
     paths:
       - '.github/workflows/antigravity-windows-entrypoints.yml'
       - 'tests/antigravity-entrypoints-windows.ps1'

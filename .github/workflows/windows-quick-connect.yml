@@ -7,7 +7,7 @@ name: Windows 快速接入助手测试
 on:
   workflow_dispatch:
   push:
-    branches: [actions-test]
+    branches: [actions-test, actions-test-2]
     paths:
       - usegoodai-codex-installer/quick-connect/**
       - docs/public/download/**

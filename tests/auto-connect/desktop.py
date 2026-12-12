@@ -118,6 +118,11 @@ def mac_observe(stage):
                 assert '导入成功' not in result.stdout
             print('PASS composited screen',stage,result.stdout.splitlines()[-1],flush=True)
             return
+        if 'UserNotificationCenter' in result.stdout and 'python_prompt' not in report:
+            action = subprocess.run(['swift',str(HERE/'mac-security.swift'),str(REPORT/'python-network.png'),'python'],
+                                    capture_output=True, text=True,timeout=120)
+            (REPORT/'python-network.txt').write_text(action.stdout + action.stderr)
+            report['python_prompt'] = 'denied' if action.returncode==0 else 'unrecognized'
         if i in (4,12) and 'wrongApp' in result.stdout:
             # A successful delivery can leave the browser frontmost. Return
             # via the normal application entry, then inspect the actual window.
