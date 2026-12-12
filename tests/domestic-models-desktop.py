@@ -8,6 +8,7 @@ import re
 import runpy
 import shutil
 import socket
+import subprocess
 import sys
 import time
 import tomllib
@@ -56,15 +57,39 @@ def wait(check, timeout=40):
     raise TimeoutError(state['stage'])
 
 
+worker = None
+
+
+def native_reply(field):
+    for line in worker.stdout:
+        if line.startswith('{'):
+            reply = json.loads(line)
+            if reply.get(field):
+                return reply
+    raise RuntimeError('Windows input helper exited before confirming the operation')
+
+
 def native(mode, name, point=None):
-    args = ['powershell', '-NoProfile', '-File', str(repo / 'tests/windows-codex-input.ps1'),
-            '-Evidence', str(report), '-ExpectedExecutable', str(exe), '-Name', name, '-Mode', mode]
+    global worker
+    # A new PowerShell process between clicks can interrupt open menus.
+    if worker is None:
+        worker = subprocess.Popen(
+            ['powershell', '-NoProfile', '-STA', '-File', str(repo/'tests/windows-codex-input.ps1'),
+             '-Evidence', str(report), '-ExpectedExecutable', str(exe), '-Serve'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8',
+            creationflags=subprocess.CREATE_NO_WINDOW)
+        native_reply('codex_input_ready')
+    request = dict(mode=mode, name=name)
     if point:
         width, height = evaluate('JSON.stringify([innerWidth,innerHeight])')
-        args.extend(['-X', str(point['x']/width), '-Y', str(point['y']/height)])
+        request.update(x=point['x']/width, y=point['y']/height)
     if mode == 'text':
-        args.extend(['-TextFile', str(work / 'prompt.txt')])
-    run(args)
+        request['text_file'] = str(work/'prompt.txt')
+    worker.stdin.write(json.dumps(request) + '\n')
+    worker.stdin.flush()
+    reply = native_reply('codex_input_result')
+    if reply.get('name') != name or not reply['ok']:
+        raise RuntimeError(str(reply))
 
 
 def capture(name):
@@ -200,15 +225,31 @@ def main():
     wait(ready, 240)
     record('main_window')
     capture('main')
-    click(wait(lambda:find(r'6\.1.*sol')), 'picker')
     items = 'button,[role=option],[role=menuitem],[role=menuitemradio],[role=button],span'
     astra = r'^.{0,10}6\.3.*astra'
-    if not find(astra, items):
-        click(wait(lambda:find(r'^(?:gpt[- ])?6\.1[- ]sol\s*[›>]?$', items)), 'submenu')
     record('picker_open')
-    option = wait(lambda:find(astra, items))
-    capture('choices')
-    click(option, 'astra')
+    # A system window can dismiss the menu. Only retry menu navigation,
+    # always using current visible controls and the native foreground check.
+    for attempt in range(4):
+        try:
+            if not find(astra, items):
+                click(wait(lambda:find(r'6\.1.*sol')), f'picker-{attempt}')
+            if not find(astra, items):
+                submenu = find(r'^(?:gpt[- ])?6\.1[- ]sol\s*[›>]?$', items)
+                if not submenu:
+                    continue
+                click(submenu, f'submenu-{attempt}')
+            if find(astra, items):
+                capture('choices')
+                option = find(astra, items)
+                if option:
+                    click(option, 'astra')
+                    break
+        except RuntimeError as exc:
+            if 'Actual control is not in visible Codex foreground' not in str(exc):
+                raise
+    else:
+        raise RuntimeError('Picker dismissed before selecting Astra')
     selected = wait(lambda:find(astra))
     record('astra_selected', selected=selected['text'])
     capture('selected')
@@ -290,3 +331,7 @@ if __name__ == '__main__':
             pass
         record('failed', step=state['stage'], reason=str(exc)[:450])
         raise
+    finally:
+        if worker is not None:
+            worker.stdin.close()
+            worker.wait(timeout=20)
