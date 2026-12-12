@@ -7,6 +7,7 @@ import platform
 import re
 import runpy
 import shutil
+import socket
 import sys
 import time
 import tomllib
@@ -35,6 +36,8 @@ state = dict(sha=os.environ['GITHUB_SHA'], system=platform.platform(), cpu=platf
 
 
 def record(stage, **values):
+    if stage != 'failed':
+        state.pop('last', None)
     state.update(stage=stage, **values)
     (report / 'report.json').write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
     print(stage, flush=True)
@@ -107,6 +110,7 @@ def install_and_import():
         # Let inbox Windows PowerShell load its own modules, not the pwsh runner's.
         os.environ.pop('PSModulePath', None)
         backend, launch, executable = driver['windows_app'](work, report)
+        record('windows_import')
         with zipfile.ZipFile(bundle) as archive:
             program = Path(archive.extract('Windows-x64/1.UseGoodAI中转快速接入助手.exe', work))
         assert program.read_bytes() == (bundle.parent/'usegoodai-quick-connect-windows-x64.exe').read_bytes()
@@ -211,6 +215,22 @@ def main():
         cdp(('Input.insertText', {'text': prompt}))
     send = 'button[aria-label="Send"],button[aria-label="发送"]'
     click(wait(lambda:find('', send)), 'send')
+    if win:
+        # A first send can start Windows sandbox setup. Only resubmit an
+        # unsent draft if the fixture has received no request for this task.
+        time.sleep(3)
+        def setting_up():
+            text = driver['snapshot']()['text']
+            return 'Finishing Windows setup' in text or 'creating a sandbox' in text
+        if setting_up():
+            record('windows_setup')
+            wait(lambda:not setting_up(), 240)
+            time.sleep(8)
+            unsent = evaluate("""JSON.stringify([...document.querySelectorAll('textarea,[contenteditable=true]')]
+                .some(e => e.getClientRects().length && (e.value || e.innerText || '').includes(%s)))"""
+                % json.dumps(marker))
+            if unsent and not state['requests']:
+                click(wait(lambda:find('', send)), 'send-draft')
     record('task_submitted')
     def complete():
         if not model.outputs or '已完成 ' + marker not in driver['snapshot']()['text']:
@@ -225,7 +245,30 @@ def main():
                     return path
     result = wait(complete, 240)
     capture('complete')
-    record('passed', result=str(result), tools=model.tools_seen, synthetic_only=True)
+    record('reopening', result=str(result), tools=model.tools_seen, synthetic_only=True)
+    if win:
+        run(['powershell', '-NoProfile', '-Command',
+             'Get-Process | Where-Object { $_.Path -eq $env:OFFICIAL_EXE } | Stop-Process -Force'],
+            env={**os.environ, 'OFFICIAL_EXE': str(exe)})
+    else:
+        run(['/usr/bin/pkill', '-TERM', '-f', '^' + re.escape(str(exe/'Contents/MacOS')) + '/'])
+    def stopped():
+        with socket.socket() as client:
+            return client.connect_ex(('127.0.0.1', 9333)) != 0
+    wait(stopped)
+    launch()
+    wait(ready, 120)
+    click(wait(lambda:find(r'^(New chat|新聊天)')), 'new-chat')
+    current = wait(lambda:find(r'6\.[13].*(?:astra|sol)'))
+    capture('reopened')
+    if not re.search(astra, current['text'], re.I):
+        click(current, 'reopened-picker')
+        if not find(astra, items):
+            click(wait(lambda:find(r'^(?:gpt[- ])?6\.1[- ]sol\s*[›>]?$', items)), 'reopened-submenu')
+        wait(lambda:find(astra, items))
+        capture('reopened-choices')
+    assert Path(tomllib.loads(cfg.read_text(encoding='utf-8-sig'))['model_catalog_json']) == catalog
+    record('passed', reopened_selection=current['text'])
 
 
 if __name__ == '__main__':

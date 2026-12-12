@@ -21,7 +21,6 @@ sidebarTitle: 导入国产模型
 
 Windows 打开 PowerShell，Mac 和 Linux 打开终端，运行对应命令。Linux 需要 Node.js 16 或更高版本。
 
-
 ::: code-group
 
 ```powershell [Windows]
@@ -52,7 +51,7 @@ curl -fsSL https://docs.usegoodai.com/install/codex-models.sh | sh
 
 表中是当前导入工具内已经提供、且主站已开放的模型。主站新开放的模型可在 [Qwen Code](/domestic/qwen-code) 按完整 ID 手工添加。
 
-使用 GPT-6.3 Astra 时，把 Key 切回支持该模型的编程分组，在 Codex 中选 `gpt-6.3-astra`。想同时用多个国产分组、不来回切，用 [Qwen Code](/domestic/qwen-code)。
+使用 GPT-6.3 Astra 时，把 Key 切回支持该模型的编程分组，在 Codex 桌面版的模型菜单里选 **6.3 Astra**（`gpt-6.3-astra`）。想同时用多个国产分组、不来回切，用 [Qwen Code](/domestic/qwen-code)。
 
 重新打开 Codex，新建任务，在模型选择器里选同一分组的模型，发送 `测试`。能正常回复就导入完成。
 
