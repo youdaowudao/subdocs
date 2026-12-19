@@ -8,11 +8,15 @@ Claude Desktop 是 Anthropic 的桌面应用，包含 Chat、Cowork 和 Code 等
 
 接入后，Claude 的模型请求走 UseGoodAI。助手会修改本机的 `claude_desktop_config.json` 和第三方接入配置。
 
+## 安装 Claude Desktop
+
+打开 [Claude 官方下载页](https://claude.com/download)，选择 Windows 或 macOS 版下载安装。Windows 也可以从 Microsoft Store 安装。
+
 <a id="claude-desktop-helper"></a>
 
 ## Windows 用接入助手一键连接
 
-适用于从 [Claude 下载页](https://claude.com/download) 或 Microsoft Store 安装的 Claude Desktop。电脑上装了 Claude Code CLI 时，助手会用同一把密钥一起接入。
+适用于从官网或 Microsoft Store 安装的 Claude Desktop。电脑上装了 Claude Code CLI 时，助手会用同一把密钥一起接入。
 
 1. 保存任务，打开[接入助手](/quick-start#quick-connect-helper)。没看到小窗时，打开 Claude 页签，点 **全自动导入**。
 2. 勾选 **Claude**，点 **接入**，在小窗查看结果。
@@ -56,7 +60,7 @@ irm https://docs.usegoodai.com/install/claude.ps1 | iex
 | 字段 | 填写 |
 | --- | --- |
 | 供应商名称 | `UseGoodAI.com` |
-| 官网链接 | `https://api.usegoodai.com` |
+| 官网链接 | `https://www.usegoodai.com` |
 | API Key | UseGoodAI API Key |
 | 请求地址 | `https://api.usegoodai.com` |
 
@@ -92,7 +96,7 @@ irm https://docs.usegoodai.com/install/claude.ps1 | iex
 
 ### 1. 打开第三方推理设置
 
-从 [Claude 下载页](https://claude.com/download) 安装 Claude Desktop。首次打开先不要登录或创建 Anthropic 账号。
+打开 Claude Desktop。首次打开先不要登录或创建 Anthropic 账号。
 
 Mac 从系统菜单栏、Windows 从登录页左上角菜单进入：
 

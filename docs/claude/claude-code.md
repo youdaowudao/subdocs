@@ -6,10 +6,6 @@ sidebarTitle: Claude Code
 
 Claude Code 是 Anthropic 的终端编程助手。用 CC Switch 把 UseGoodAI 导入 Claude Code 后，Claude Code 的请求走 UseGoodAI，配置保存在本机的 `.claude/settings.json`。
 
-Windows 只装了 Claude Code 也能用[接入助手](/claude/desktop#claude-desktop-helper)。选择 **Claude** 接入后，退出整个终端程序再打开，运行 `claude`，在新对话中发送 `测试`。同时安装了 Claude 桌面版时，两边一起接入。
-
-还没装 CC Switch 时，先按 [CC Switch 安装](/codex-cc-switch#_1-安装-cc-switch) 装好。
-
 ## 安装 Claude Code
 
 已经能运行 `claude` 的跳过这一节。
@@ -28,10 +24,14 @@ curl -fsSL https://claude.ai/install.sh | bash
 
 装完关闭并重新打开 PowerShell 或终端，运行 `claude --version`，能看到版本号就装好了。
 
+Windows 只装了 Claude Code 也能用[接入助手](/claude/desktop#claude-desktop-helper)。选择 **Claude** 接入后，退出整个终端程序再打开，运行 `claude`，在新对话中发送 `测试`。同时安装了 Claude 桌面版时，两边一起接入。
+
 <a id="ccswitch-claude-code-import"></a>
 <a id="claude-code-cli-ccswitch"></a>
 
 ## 1. 从后台一键导入
+
+还没装 CC Switch 时，先按 [CC Switch 安装](/codex-cc-switch#_1-安装-cc-switch) 装好。
 
 1. 在管理后台 **API 密钥** 页面，找到 Claude 分组的 Key，点击 **导入到 CCS**。
 2. 浏览器询问是否打开 CC Switch 时，点击 **打开**。
@@ -59,7 +59,7 @@ curl -fsSL https://claude.ai/install.sh | bash
 | 字段 | 填写 |
 | --- | --- |
 | 供应商名称 | `UseGoodAI.com` |
-| 官网链接 | `https://api.usegoodai.com` |
+| 官网链接 | `https://www.usegoodai.com` |
 | API Key | UseGoodAI API Key |
 | 请求地址 | `https://api.usegoodai.com` |
 

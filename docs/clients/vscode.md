@@ -4,7 +4,13 @@ sidebarTitle: VS Code
 
 # VS Code 接入
 
-VS Code 里有两个互不相关的 AI 入口，配置各填各的：
+VS Code 是微软的代码编辑器，可以通过 Codex 扩展或自带的 VS Code Chat 接入 UseGoodAI。
+
+## 安装 VS Code
+
+打开 [VS Code 官方下载页](https://code.visualstudio.com/download)，选择电脑对应的系统和安装包，安装后打开 VS Code。
+
+两个 AI 入口对应的配置位置如下：
 
 | 目标 | 入口 | 配置位置 |
 | --- | --- | --- |

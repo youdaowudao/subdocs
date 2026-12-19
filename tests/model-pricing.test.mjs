@@ -1219,7 +1219,7 @@ test('keeps image model descriptions customer-facing without backend mapping wor
 
 test('video tutorial keeps the main-site catalog link while the price page lists sale prices in place', () => {
   const videoDoc = readFileSync(new URL('../docs/video.md', import.meta.url), 'utf8')
-  const catalogLink = 'https://api.usegoodai.com/my-videos?tab=models'
+  const catalogLink = 'https://www.usegoodai.com/my-videos?tab=models'
   assert.ok(videoDoc.includes(catalogLink))
   // 价格页在主站内以 iframe 打开，主站页面不允许被内嵌，价格页与切换模型说明里不得再放主站跳转。
   for (const source of [pricingComponentSource, modelsDocSource]) {

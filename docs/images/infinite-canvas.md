@@ -6,7 +6,7 @@
 
 ## 1. 从主站打开画布
 
-登录 [UseGoodAI 主站](https://api.usegoodai.com)，点击「无限画布」。已连接画图分组的用户可以直接进入创作。
+登录 [UseGoodAI 主站](https://www.usegoodai.com)，点击「无限画布」。已连接画图分组的用户可以直接进入创作。
 
 ## 2. 连接画图分组
 

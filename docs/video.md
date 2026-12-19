@@ -116,7 +116,7 @@ sidebarTitle: 视频生成
 
 故障或维护中的规格会临时下线，恢复后重新显示。提交前以当前分组的可选规格为准。
 
-1. 登录主站，打开 [我的视频 → 视频模型规格](https://api.usegoodai.com/my-videos?tab=models)，选择 API Key 对应的分组。
+1. 登录主站，打开 [我的视频 → 视频模型规格](https://www.usegoodai.com/my-videos?tab=models)，选择 API Key 对应的分组。
 2. 按分辨率、时长和参考素材筛选。模型名里的「无视频」指不能上传参考视频，仍可生成 MP4。
 3. 复制完整模型 ID，包括括号内容。参数和售价都看选中的那一行。带参考视频时，出片单价也可能变化，具体算法见[怎么扣费](#怎么扣费)。
 
@@ -319,7 +319,7 @@ curl -sS https://api.usegoodai.com/v1/videos \
 - 三个数组都是 JSON 字符串数组，例如 `"images":["https://…/1.jpg","https://…/2.jpg"]`，不要把整个列表写成一个字符串。
 - 首尾帧与普通参考素材二选一。例如指定开头图片用 `"first_frame":"https://example.com/start.jpg"`，只作普通图片参考则用 `"input_reference":"https://example.com/start.jpg"`；不要同时传这两个字段。
 - 只有组合明确允许仅音频时才单独传音频；其它情况需按组合要求同时提供图片或视频。
-- **每种素材的份数、所有素材的总份数和最少视频数，都要符合所选组合的规格**（见 [视频模型规格](https://api.usegoodai.com/my-videos?tab=models)）。各类上限不能相加当总量，超出时减少素材，不会自动截断。
+- **每种素材的份数、所有素材的总份数和最少视频数，都要符合所选组合的规格**（见 [视频模型规格](https://www.usegoodai.com/my-videos?tab=models)）。各类上限不能相加当总量，超出时减少素材，不会自动截断。
 - 参考素材时长和输出时长是不同的数。按该组合的素材时长限制填写；遇到时长拒绝提示时，缩短参考片段再提交。规格上限不等于所有素材组合都已实际验收。
 
 ## 查询生成进度
@@ -372,7 +372,7 @@ curl --fail -sS https://api.usegoodai.com/v1/videos/任务号/content \
 <details>
 <summary>找回已有的视频</summary>
 
-登录主站 [我的视频](https://api.usegoodai.com/my-videos)，切换到全部历史，按任务号查找。可以查看进度、费用、失败说明，并下载可用成片。网页能看到本人所有 Key 的任务。
+登录主站 [我的视频](https://www.usegoodai.com/my-videos)，切换到全部历史，按任务号查找。可以查看进度、费用、失败说明，并下载可用成片。网页能看到本人所有 Key 的任务。
 
 程序用提交时的 Key 查询该 Key 自己的任务列表：
 
@@ -391,7 +391,7 @@ curl -sS 'https://api.usegoodai.com/v1/videos?limit=20' \
 
 ## 怎么扣费
 
-用同一把 Key 查看[视频模型规格](https://api.usegoodai.com/my-videos?tab=models)。程序读取匹配组合的 `price`，其中的金额已含该 Key 的有效倍率。
+用同一把 Key 查看[视频模型规格](https://www.usegoodai.com/my-videos?tab=models)。程序读取匹配组合的 `price`，其中的金额已含该 Key 的有效倍率。
 
 - **按条**选定分辨率和时长后，收该档一条的费用。
 - **按秒**用出片秒数乘以所选规格的出片单价。

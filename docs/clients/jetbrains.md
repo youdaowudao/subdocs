@@ -4,7 +4,13 @@ sidebarTitle: JetBrains
 
 # JetBrains 接入
 
-适用于 IntelliJ IDEA、PyCharm、WebStorm、GoLand、PhpStorm 等 JetBrains IDE。三种用法入口不同，UseGoodAI 的配置填的位置也不同：
+适用于 IntelliJ IDEA、PyCharm、WebStorm、GoLand、PhpStorm 等 JetBrains IDE。
+
+## 安装 JetBrains IDE
+
+打开 [JetBrains 官方产品页](https://www.jetbrains.com/products/)，选择要使用的 IDE，进入对应下载页下载安装。
+
+三种用法入口不同，UseGoodAI 的配置填的位置也不同：
 
 | 要做什么 | 入口 | UseGoodAI 配在哪 |
 | --- | --- | --- |

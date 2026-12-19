@@ -13,7 +13,7 @@ next: false
   <h1>账户充值</h1>
   <p class="purchase-lead">在 UseGoodAI 主站为账户余额充值。</p>
 
-  <a class="purchase-button" href="https://api.usegoodai.com/purchase">打开充值页面</a>
+  <a class="purchase-button" href="https://www.usegoodai.com/purchase">打开充值页面</a>
 
   <div class="purchase-steps">
     <ol role="list">
