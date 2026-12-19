@@ -1,0 +1,12 @@
+{
+  "scripts": {
+    "build": "node scripts/require-release-checks.mjs && vitepress build docs",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "node scripts/require-release-checks.mjs && vitepress build docs",
+    "docs:preview": "vitepress preview docs"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.4",
+    "vitepress-sidebar": "^1.36.1"
+  }
+}

@@ -1,0 +1,57 @@
+# Dependencies
+node_modules/
+
+# VitePress build output and cache
+docs/.vitepress/dist/
+docs/.vitepress/cache/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.idea/
+.playwright-cli/
+
+# Cloudflare Pages local state
+.wrangler/
+
+# Git metadata fallback for this sandbox
+.gitrepo/
+
+# Local Codex-only project notes, not for deploy or git transfer
+/codex/
+.codex/
+AGENTS.md
+
+# Temporary local scripts and working notes; never commit or deploy.
+local-scripts/
+
+# Tool source code is maintained in the separate private repository.
+/usegoodai-codex-installer/
+/usegoodai-imagines-tool/
+
+# Generated images kept outside the documentation source.
+/images/
+
+# Local executable delivery; source stays in the owning subprojects.
+/下载成品/
+
+# Local discussion content: upstream price notes, plans and discussion records; local only, never pushed.
+/讨论内容/
+
+# Local document version records; kept on this machine, never committed.
+/CHANGELOG.md
+
+# Local upstream snapshots and paid video acceptance runs; local only, never pushed.
+/testing/
