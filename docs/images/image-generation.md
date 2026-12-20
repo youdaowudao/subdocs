@@ -1,8 +1,8 @@
 # 生图 API
 
-本文适合自己写程序生图或改图的人。Nano Banana 用 **Gemini 原生异步接口**，其中 Nano Banana 3 可请求 8K 生图、参考图编辑和透明抠图；GPT Image 和 Grok 用 Images 接口。两种接口都使用**专门画图分组**的 Key。直接让 Codex 生图，见 [安装生图工具](/image-video-group-image)。
+本文适合自己写程序生图或改图的人。Nano Banana 用 **Gemini 原生异步接口**，其中 Nano Banana 3 可请求 8K 生图、参考图编辑和透明抠图；GPT Image、Grok 和 Muse Image 用 Images 接口。两种接口都使用**专门画图分组**的 Key。直接让 Codex 生图，见 [安装生图工具](/image-video-group-image)。
 
-<!-- 2026-12-18 文档版本 0.1.71，优先介绍 Nano Banana 原生异步。 -->
+<!-- 2026-12-20 文档版本 0.1.76，增加 Muse Image 2.0 调用。 -->
 
 ## 用 Nano Banana 生成或修改图片
 
@@ -13,6 +13,21 @@ Nano Banana 2、2.1、3 和 Pro 都从原生入口提交。第一次调用用 `n
 3. 任务完成后下载所有有效原件，不给下载链接附带 Key。断线或取件失败，用原任务号继续，不重新生成。
 
 做透明抠图、蒙版编辑、分层 SVG 或放大已有图片时，按 [参考图和专项操作](/images/params#nano-banana-editing) 填参数。
+
+## 用 Muse Image 2.0 生成或修改图片
+
+向 `POST https://api.usegoodai.com/v1/images/generations/async` 提交 JSON，请求头使用 `Authorization: Bearer <API_KEY>` 和 `Content-Type: application/json`。
+
+```json
+{
+  "model": "muse-image-2.0",
+  "prompt": "清晨的海边书店",
+  "size": "16:9",
+  "n": 1
+}
+```
+
+由模型自动决定尺寸时省略 `size` 或填 `auto`。修改图片使用 `POST /v1/images/edits/async` 和 `multipart/form-data`，一张参考图用 `image`，多张使用 `image[]`。HTTP 202 返回 `task_id` 后，按[图片任务查询方式](/images/params#nano-banana-result)继续等待并下载实际格式的原件。
 
 ## 用 GPT Image 或 Grok 的 Images 接口
 

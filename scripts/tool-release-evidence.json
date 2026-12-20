@@ -3,7 +3,7 @@
   "mode": "verified-candidate",
   "candidate": {
     "repository": "youdaowudao/subdocs-tools",
-    "sha": "1b7274a49cffef8723e7823c284b96218585e190"
+    "sha": "94129290663bcc6a9da224e1a67e8dd4ba936fe0"
   },
   "checks": {
     "Mac 国产模型导入门禁": "success",
@@ -13,42 +13,63 @@
   "checkDetails": [
     {
       "name": "Mac 国产模型导入门禁",
-      "id": 155768957155,
-      "sha": "1b7274a49cffef8723e7823c284b96218585e190",
+      "id": 156074680746,
+      "sha": "94129290663bcc6a9da224e1a67e8dd4ba936fe0",
       "status": "completed",
       "conclusion": "success",
-      "url": "https://github.com/youdaowudao/subdocs-tools/actions/runs/50483007650/job/155768957155",
-      "completedAt": "2026-12-19T11:43:01Z"
+      "url": "https://github.com/youdaowudao/subdocs-tools/actions/runs/50581244754/job/156074680746",
+      "completedAt": "2026-12-20T04:33:44Z"
     },
     {
       "name": "国产模型导入回归",
-      "id": 155768956816,
-      "sha": "1b7274a49cffef8723e7823c284b96218585e190",
+      "id": 156074680606,
+      "sha": "94129290663bcc6a9da224e1a67e8dd4ba936fe0",
       "status": "completed",
       "conclusion": "success",
-      "url": "https://github.com/youdaowudao/subdocs-tools/actions/runs/50483007650/job/155768956816",
-      "completedAt": "2026-12-19T11:43:50Z"
+      "url": "https://github.com/youdaowudao/subdocs-tools/actions/runs/50581244754/job/156074680606",
+      "completedAt": "2026-12-20T04:34:35Z"
     },
     {
       "name": "发布文件检查",
-      "id": 155768957089,
-      "sha": "1b7274a49cffef8723e7823c284b96218585e190",
+      "id": 156074680781,
+      "sha": "94129290663bcc6a9da224e1a67e8dd4ba936fe0",
       "status": "completed",
       "conclusion": "success",
-      "url": "https://github.com/youdaowudao/subdocs-tools/actions/runs/50483007650/job/155768957089",
-      "completedAt": "2026-12-19T11:42:15Z"
+      "url": "https://github.com/youdaowudao/subdocs-tools/actions/runs/50581244754/job/156074680781",
+      "completedAt": "2026-12-20T04:32:55Z"
     }
   ],
   "platformTests": [
     {
-      "sha": "04fd35aa2213cdb75e93555ad4dd90d2fab274cc",
+      "sha": "57031f14c370189e491ef2e9fcf696102a04edf8",
       "runs": [
         {
-          "name": "mac-sign",
-          "id": 50482998698,
+          "name": "video-media-v0109",
+          "id": 50581272219,
           "attempt": 1,
           "conclusion": "success",
-          "url": "https://github.com/youdaowudao/test/actions/runs/50482998698"
+          "url": "https://github.com/youdaowudao/test/actions/runs/50581272219"
+        },
+        {
+          "name": "image-tool-upgrade",
+          "id": 50581272202,
+          "attempt": 1,
+          "conclusion": "success",
+          "url": "https://github.com/youdaowudao/test/actions/runs/50581272202"
+        },
+        {
+          "name": "auto-connect-desktop",
+          "id": 50581272211,
+          "attempt": 1,
+          "conclusion": "success",
+          "url": "https://github.com/youdaowudao/test/actions/runs/50581272211"
+        },
+        {
+          "name": "mac-sign",
+          "id": 50581272241,
+          "attempt": 1,
+          "conclusion": "success",
+          "url": "https://github.com/youdaowudao/test/actions/runs/50581272241"
         }
       ]
     }
@@ -65,27 +86,27 @@
     "install/codex.ps1": "40500f2990bfd27194ac33c074f5192ccdb5e979e39e8424da4043aafa2ee38a",
     "install/codex.sh": "038b4899097e0b35390b0ed4e451fdb42a3f1e848ef58cc9e182b426fee7f77b",
     "install/helper.ps1": "1e30ef8e8660d218a29b6631308919cfb148c34e05701903615c583ffc971a82",
-    "install/usegoodai-imagines-tool/install.ps1": "ee406851779ac17d0e18980cd5f8b7a853a7a6e06a41ad0e4be341e1f9868e8e",
-    "install/usegoodai-imagines-tool/install.sh": "300bb70fb8db4688df7187fd36e0802b09ed372ad6fdb4ddeedd0e5d735a3c6c",
-    "install/usegoodai-imagines-tool/latest.json": "9c7674dd90f73ebde1644a5dd804787bacb7eebd6b04bbd7e1c34161d8f201d0",
-    "install/usegoodai-imagines-tool/previous/install.ps1": "29d70d0c21dcf290e4c90a440ed45088798fb9ec24823773213f5bbfe78794df",
-    "install/usegoodai-imagines-tool/previous/install.sh": "b33eb1f0a3ab98007b533206d795fb048775897433f07e249376f6ebbebc4e76",
-    "install/usegoodai-imagines-tool/releases/v0.12.0/SHA256SUMS": "e01ce45c8c7e3208768979f7305fb865eb3f95071d4602a6a74300db9eb91e19",
-    "install/usegoodai-imagines-tool/releases/v0.12.0/usegoodai-imagines-tool-v0.12.0-darwin-amd64": "43dfdae464fa02bbb4a70e6bc85568c5a45093d2d804a0bdd20c8c37fe8c70e2",
-    "install/usegoodai-imagines-tool/releases/v0.12.0/usegoodai-imagines-tool-v0.12.0-darwin-arm64": "ad48a135fcfc0481c0cf232f8cdc7ebe34d5b0088f392a2e85fe0fe3fd7f8c7c",
-    "install/usegoodai-imagines-tool/releases/v0.12.0/usegoodai-imagines-tool-v0.12.0-linux-amd64": "498272a0db0af3724fd4171a61c8fc1817cd960b0f0af018514108a93c9a05be",
-    "install/usegoodai-imagines-tool/releases/v0.12.0/usegoodai-imagines-tool-v0.12.0-windows-amd64.exe": "46ccf167884a9826333bdd93a3ecf9dd4760a09d59d2845c8cd6ae8f874aa147",
+    "install/usegoodai-imagines-tool/install.ps1": "c9c03e86df3196ed6d115a57d4e30c4b8b0c437ec7fb8539686fcae05f525816",
+    "install/usegoodai-imagines-tool/install.sh": "77b61ef7262568679af32fed7edc07f420d57f737355c5ae55c49a48caa7cb28",
+    "install/usegoodai-imagines-tool/latest.json": "79d232c4a759c4c4e68cd1ae069ebc20ae677b19102ab2cde8d8ff5806705c57",
+    "install/usegoodai-imagines-tool/previous/install.ps1": "ee406851779ac17d0e18980cd5f8b7a853a7a6e06a41ad0e4be341e1f9868e8e",
+    "install/usegoodai-imagines-tool/previous/install.sh": "300bb70fb8db4688df7187fd36e0802b09ed372ad6fdb4ddeedd0e5d735a3c6c",
     "install/usegoodai-imagines-tool/releases/v0.12.1/SHA256SUMS": "a84caaacf7c55283919e8f8353c14946676d720d11f37a4f91a12fe072f62707",
     "install/usegoodai-imagines-tool/releases/v0.12.1/usegoodai-imagines-tool-v0.12.1-darwin-amd64": "540523a9e1838d88641736816f901966075e3efc5744af3f023b4c5adeb511d9",
     "install/usegoodai-imagines-tool/releases/v0.12.1/usegoodai-imagines-tool-v0.12.1-darwin-arm64": "932813df4c5152390614d558a06a87d7ea37574af37e916358ddb0ae96d444bb",
     "install/usegoodai-imagines-tool/releases/v0.12.1/usegoodai-imagines-tool-v0.12.1-linux-amd64": "59325e03935e1f9702f182ea9e1687133d9627d7282b1d0a3395cc7bbdcb9cd3",
     "install/usegoodai-imagines-tool/releases/v0.12.1/usegoodai-imagines-tool-v0.12.1-windows-amd64.exe": "411412c6f107a431d7f168af05decec8da1ea2def562aa65a56243ccdb217b89",
-    "download/previous/usegoodai-quick-connect-windows-x64.exe": "0bfe7f15dee305265f9a24715fea8c9d556137306c493f6dded46653658962fa",
-    "download/previous/usegoodai-tools.zip": "ccfd428115d978add0ff1e29dba9d2a5b68d9b42d355571bdd08ede184ae74e3",
-    "download/usegoodai-quick-connect-mac-arm64.zip": "90f80d10c86501b2d54cac33c1fb0b67444f655ef5295f3a8d4776da5f55b646",
-    "download/usegoodai-quick-connect-windows-x64.exe": "ccca997db9e6524df11e8a68eabec98730c00d257bde392665cdbee42a367ca7",
-    "download/usegoodai-quick-connect-windows-x64.json": "c565270ca6b246c2a3a40faa2a7cc316c2ccd7772ddcaa2a79db86dd7087d108",
-    "download/usegoodai-tools.zip": "17bb5a3b863c698575e8fb7cdc269ca7ffe8bb042a2f0a9349be246269c03853",
-    "_headers": "7be186449662b58d938a54da9202ef9c395396a930f3504bd879f43ea36f6091"
+    "install/usegoodai-imagines-tool/releases/v0.13.0/SHA256SUMS": "9875598c993c7207698de9e10cc91156291cf543bfcbe48666e55e36fe6af554",
+    "install/usegoodai-imagines-tool/releases/v0.13.0/usegoodai-imagines-tool-v0.13.0-darwin-amd64": "2930254245c7641fefcafedd2ca6860c95106c144fbc65b05c0205ccd680016f",
+    "install/usegoodai-imagines-tool/releases/v0.13.0/usegoodai-imagines-tool-v0.13.0-darwin-arm64": "bbd480d5cf6aaebbe1af8ba25e6b1176ddc6345a609e4a6515f1125ec539e7a7",
+    "install/usegoodai-imagines-tool/releases/v0.13.0/usegoodai-imagines-tool-v0.13.0-linux-amd64": "6e4b42b7a580197eb9733de0ac318b418095fa580f671b04b0bce0fe7c1dbcde",
+    "install/usegoodai-imagines-tool/releases/v0.13.0/usegoodai-imagines-tool-v0.13.0-windows-amd64.exe": "0b8c53d0c89af6ee26c13f4fdfee1528e2ce09b0641dc8ef8335ab4ca96ce26c",
+    "download/previous/usegoodai-quick-connect-windows-x64.exe": "ccca997db9e6524df11e8a68eabec98730c00d257bde392665cdbee42a367ca7",
+    "download/previous/usegoodai-tools.zip": "17bb5a3b863c698575e8fb7cdc269ca7ffe8bb042a2f0a9349be246269c03853",
+    "download/usegoodai-quick-connect-mac-arm64.zip": "332f8251bfbbee3ece1d47fe4e7ee76cf6a83ae1e65d88d217fd1ed21f071c6f",
+    "download/usegoodai-quick-connect-windows-x64.exe": "fe6a96f6720a3d5eae1d06158f0e3acbd3362242af94d05570eccc3c488a1cb4",
+    "download/usegoodai-quick-connect-windows-x64.json": "d9db8cd92a58c604032a9e6202acb3e7bc5919e64889321c14179843d11d32fc",
+    "download/usegoodai-tools.zip": "0eef1d5ee9ed02e3e95290837671ed36662ddfbb436a6898b5968ba0608c7b5d",
+    "_headers": "9a7d9aaec04ff6621f2554e63ebff90180b5c6a0d7742619f5008cd02d60db75"
   }
 }

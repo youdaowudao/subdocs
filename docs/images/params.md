@@ -1,6 +1,6 @@
 # 生图参数汇总
 
-<!-- 2026-12-19 文档版本 0.1.72，补充分层 SVG 的元素 ID 写法和原件验证步骤。 -->
+<!-- 2026-12-20 文档版本 0.1.76，补充 Muse Image 2.0 参数。 -->
 
 自己写脚本时，用本页核对请求体中的模型、尺寸、参考图和返回字段。直接在 Codex 里画图，见 [安装生图工具](/image-video-group-image)。API Key 使用 **专门画图分组** 的 Key，价格看 [模型价格](/models)。
 
@@ -20,20 +20,21 @@
 | `gpt-image-2` | `POST /v1/images/generations` | `POST /v1/images/edits` | `size` |
 | `gpt-image-1k-th` | `POST /v1/images/generations` | `POST /v1/images/edits` | `size` |
 | `grok-imagine-image-2.0` | `POST /v1/images/generations` | `POST /v1/images/edits` | `size` + `aspect_ratio` |
+| `muse-image-2.0` | `POST /v1/images/generations/async` | `POST /v1/images/edits/async` | `size`，如 `auto`、`16:9`、`1280x720` |
 
 </div>
 
-Nano Banana 把参考图放进 JSON 的 `inlineData`。GPT Image 和 Grok 的 `/v1/images/edits` 用 `multipart/form-data` 上传，一张图用字段 `image`，多张图用 `image[]`。
+Nano Banana 把参考图放进 JSON 的 `inlineData`。GPT Image、Grok 和 Muse Image 的 Images 编辑入口用 `multipart/form-data` 上传，一张图用字段 `image`，多张图用 `image[]`。
 
 ### 一键工具怎样提交和找回图片
 
-V0.12.0 的 GPT Image 和 Grok 默认异步提交，Nano Banana 使用 Gemini 原生异步。中断后，把原调用编号或任务号交给 Codex，取回有效期内的原件。
+V0.12.0 的 GPT Image 和 Grok 默认异步提交，Nano Banana 使用 Gemini 原生异步，V0.13.0 新增 Muse Image 2.0 的 Images 异步。中断后，把原调用编号或任务号交给 Codex，取回有效期内的原件。
 
 每笔只请求一张。工具单次可提交 1 至 10 笔，同时最多 3 笔。参考图张数单独计算。下面是工具在本机执行的限制。
 
 | 对象 | 限制 |
 | --- | --- |
-| GPT Image、Grok 参考图 | 最多 16 张，每张不超过 50 MiB，合计不超过 200 MiB |
+| GPT Image、Grok、Muse Image 参考图 | 最多 16 张，每张不超过 50 MiB，合计不超过 200 MiB |
 | Gemini 图片参考图 | 按实际素材提交，能否受理以主站和上游为准 |
 | 响应大小 | 异步单件原件 200 MiB，提交、查询和旧同步响应 100 MiB。取件超限时保留已知任务号 |
 
@@ -188,7 +189,7 @@ GPT Image 的 `size` 填像素。下面的 8K 写法是请求示例，上游能�
 | 3:1 | `1536x512` |
 | 1:3 | `512x1536` |
 
-只给比例时，一键工具按型号默认长边换算。例如 GPT Image 2.6 的 `21:9` 用 `2016x864`，`4:1` 用 `2048x512`。给出具体像素时直接采用该值。
+GPT Image 只给比例时，一键工具按型号默认长边换算。例如 GPT Image 2.6 的 `21:9` 用 `2016x864`，`4:1` 用 `2048x512`。给出具体像素时直接采用该值。Muse Image 2.0 可直接提交画幅，如 `size: "16:9"`；未指定尺寸时省略 size。
 
 ### 生成 GIF 动图 {#gif}
 
@@ -255,7 +256,7 @@ GPT Image 的 `size` 填像素。下面的 8K 写法是请求示例，上游能�
 ## 读取返回的图片
 
 - `/v1/images/generations`、`/v1/images/edits` 返回后，遍历 `data[]`，优先解码当前项的 `b64_json`，无有效编码时再取该项的 HTTPS `url`
-- Gemini 原生异步按任务号查询，从完成结果的 `result.data[]` 下载有效成品
+- Gemini 原生异步和 Images 异步（包括 Muse Image 2.0）按原任务号查询，从完成结果的 `result.data[].url` 下载有效成品
 
 只从相应的结果字段取件。SVG 任务的位图预览可单独保存，SVG 原件以实际内容为准。下载文件时省略 API Key。
 

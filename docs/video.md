@@ -3,7 +3,7 @@ title: 视频生成
 sidebarTitle: 视频生成
 ---
 
-<!-- 文档 0.1.69 · 2026-12-15 -->
+<!-- 文档 0.1.76 · 2026-12-20，增加 Muse Video 2.0。 -->
 
 # 视频生成
 
@@ -28,6 +28,12 @@ sidebarTitle: 视频生成
 ```
 
 使用参考视频按秒收费的型号，需要生图工具 V0.10.12 或更新版本。Codex 会按当前模型的售价和素材限制报价，生成完成后读取主站实际费用。
+
+使用 V0.13.0 或更新版本，还可以用 Muse Video 2.0 生成 720P、4–30 秒视频，混合图片、视频、音频或指定首尾帧，并从上一段视频续写。新任务中先提供需要续写的视频文件或可访问链接，再发送以下要求。
+
+```text
+用 Muse Video 2.0，接着这段视频续写 6 秒，21:9，保留环境声，人物不说话。
+```
 
 不知道选什么，直接问 Codex：
 
@@ -134,6 +140,7 @@ sidebarTitle: 视频生成
 | 5–10 秒内按条计费 | Vidu Q4 | 最多 15 张图，720P 每条 2 元，1080P 每条 2.375 元。同一分辨率选 5 秒和 10 秒同价 |
 | 带参考视频做 768P 短片 | MiniMax H3 | 5–15 秒，图、视频和音频合计最多 12 份，参考视频不另收费 |
 | 指定首帧或尾帧 | Grok Imagine Video 1.5 或 Muse Video | Grok 按秒，1–15 秒。Muse 按条，720P 可选 10、20、30、40、50、60 秒 |
+| 混合参考素材、仅尾帧、续写上一段 | Muse Video 2.0 | 720P，4–30 秒，按出片秒数计费 |
 
 要固定开场画面，明确告诉 Codex「用这张图作首帧」。只说「参考这张图」时，第一帧可能与原图不同。
 
@@ -157,7 +164,7 @@ sidebarTitle: 视频生成
 
 1. 从环境变量 USEGOODAI_API_KEY 读取 API Key，请求头为 Authorization: Bearer <API Key>。不要把 Key 写进脚本、日志或输出。
 2. 每次新生成前用同一把 Key 查询 GET https://api.usegoodai.com/v1/models，读取 data[].id 和 video。只选 protocol 为 openai_video_relay 且 operations 支持 create 的模型。在该模型 video.combinations 中匹配分辨率、seconds、references、素材限制及请求方式，检查 max_create_body_bytes。基础费用按 price.unit、price.amount 计算，per_item 按条，per_output_second 乘输出秒数；amount 已含有效倍率，不再乘一次。若 price.reference_billing_mode 为 reference_seconds，再按本文「怎么扣费」计算参考视频最高附加费（reference_price_per_second × 参考计费上限），向用户说明这是最高预计冻结、不是实扣。固定价无此模式则不另加参考秒价。把模型、参数、估价给用户确认后才提交。不得跨组合拼参数或售价；价格模式未知、动态参考价或上限缺失、规格或价格未知、目录暂不可用、缺少 video 或无匹配组合时停止提交并提示，不从旧表猜测。video.presentation.note/rank 仅用于展示说明和排序，不当作生成指令。
-3. 提交 POST https://api.usegoodai.com/v1/videos，请求头 Content-Type: application/json。请求体格式示例（合成模型 ID 和参数，不可直接提交）：{"model":"video-example","prompt":"秋日森林中的溪流","seconds":"6","resolution":"480p","aspect_ratio":"16:9"}。将 model 和规格换为步骤 2 确认的真实值。普通参考素材按所选组合附加 images、videos、audios 公网链接数组，或用 input_reference 传单张普通参考图；明确要求固定首帧时且组合允许，用 first_frame，不能与普通参考素材混用，不自动上传文件或增加素材。
+3. 提交 POST https://api.usegoodai.com/v1/videos，请求头 Content-Type: application/json。请求体格式示例（合成模型 ID 和参数，不可直接提交）：{"model":"video-example","prompt":"秋日森林中的溪流","seconds":"6","resolution":"480p","aspect_ratio":"16:9"}。将 model 和规格换为步骤 2 确认的真实值。普通参考素材按所选组合附加 images、videos、audios 公网链接数组，或用 input_reference 传单张普通参考图；明确要求固定首帧时且组合允许，用 first_frame；仅在组合明确允许混用时与普通素材一同提交，不自动上传文件或增加素材。
 4. 保存提交响应里的 id（视频任务号）。GET https://api.usegoodai.com/v1/videos/{id} 查询任务，约每 10 秒查一次。billing.state 为 reconciling 时显示「费用核对中」，继续等待原任务。只有 status 为 completed 后，用同一任务号 GET https://api.usegoodai.com/v1/videos/{id}/content 下载 MP4 到当前目录的 videos 文件夹。
 5. 显示真实 progress 和 billing 中已返回的最高冻结、最终实扣、退款金额；金额字符串保留精度，空值表示未确定，不根据进度猜扣款。failed 时显示 error.message；本地余额不足 HTTP 402 且返回 error.billing_detail 时显示所需金额、可用余额和差额。查询、下载断线只恢复原任务，等待超时仍保存任务号，不重新提交生成。
 6. 提供按原任务号继续查询的方式，以及 GET https://api.usegoodai.com/v1/videos?limit=20 查找当前 Key 的任务。提交响应丢失时由用户确认原任务号，脚本不自动重发。
@@ -235,9 +242,10 @@ curl -sS https://api.usegoodai.com/v1/models \
 | `resolution`、`seconds` | 分辨率与允许的整数秒数。`values` 是离散秒数列表；否则按 `min` 到 `max` 的闭区间选择 |
 | `references` | `max_images`、`max_videos`、`max_audios`、`max_total` 为份数上限，`min_videos` 为最少视频数；带参考视频的组合和不带参考视频的组合分别匹配 |
 | `references` 内的布尔字段 | `allow_first_frame` / `allow_last_frame` 为首尾帧支持情况，`allow_image_base64` 为图片 Base64 支持情况，`allow_audio_only` 为是否允许仅音频，`require_image_or_video` 为是否必须有图片或视频 |
+| 首尾帧与续写能力 | `allow_frames_with_references` 允许首尾帧与普通素材或续写源混用，`allow_last_frame_without_first` 允许单独尾帧，`count_frames_as_images` 表示首尾帧计入图片数量，`allow_previous_video` 允许续写，`allow_mute_voice` 允许人物静音控制。相应字段为 true 时才使用对应能力 |
 | `image_base64_max_bytes`、`base64_total_max_bytes` | 单张 Base64 图片和全部 Base64 图片解码后的字节数限制，位于 `references` 中 |
 | `references.upstream_duration_limits` | `video_min_seconds`、`video_max_seconds` 为单段参考视频时长；`video_total_max_seconds`、`audio_total_max_seconds` 是各类素材总时长上限（秒）；`video_total_le_output` 为参考视频总时长是否不得超过输出时长 |
-| `reference_video_status` | 可选状态：`unsupported` 不支持、`not_open_for_group` 当前分组未开放、`unknown` 未知；是否可提交带视频任务以对应可售组合为准 |
+| `reference_video_status` | 可选状态：`unsupported` 不支持、`not_open_for_group` 当前分组未开放、`unknown` 未知；是否可提交带普通参考视频的任务以对应可售组合为准，续写依 `allow_previous_video` 单独判断 |
 | `price.unit`、`price.amount` | `per_item` 每条、`per_output_second` 每出片秒；固定价为该组合的售价，动态参考计费时为基础售价。金额已包含当前 Key 的有效倍率，按本站余额计费口径计算，不再乘倍率或自行换汇 |
 | `price.reference_billing_mode` | 可选；`reference_seconds` 表示基础价之外按参考视频计费秒数收费。字段缺省为原固定价，未知模式不得猜价 |
 | `price.reference_price_per_second` | 动态参考计费时的参考视频每秒附加售价，已含有效倍率；明确的 0 表示该项附加费为零，缺失不等于 0 |
@@ -260,11 +268,13 @@ curl -sS https://api.usegoodai.com/v1/models \
 | `aspect_ratio` | 画面比例，如 `16:9`、`9:16` 或 `1:1`。目录未列出画幅选项，按模型支持情况填写 |
 | `n` | 可省略，填写时只接受整数 `1` |
 | `images`、`input_reference`、`videos`、`audios` | 参考素材，见 [参考素材怎么传](#reference-materials) |
-| `first_frame`、`last_frame` | 首尾帧图片，仅在组合明确允许时填写；尾帧需首帧，不能与参考素材混用 |
+| `first_frame`、`last_frame` | 首尾帧图片，按所选组合是否允许混用及单独尾帧填写 |
+| `previous_video` | 续写上一段，组合允许时填写 `{"video_url":"https://example.com/previous.mp4"}` |
+| `mute_voice` | 组合允许时填写布尔值 `true`（请求人物静音）或 `false`，未指定时省略 |
 
 `seconds` 是请求的时长，`resolution` 是清晰度档位，画面比例和实际像素由模型决定。例如 480P 横屏成片不一定是同一个像素尺寸，6 秒请求的实际成片可能为 6.08 秒。
 
-不传 Sora 的 `size`、其它平台的 `duration`、`video_url` 等本站未开放的字段。
+不传 Sora 的 `size`、其它平台的 `duration`、顶层 `video_url` 等本站未开放的字段。
 
 在本机环境变量中设置 `USEGOODAI_API_KEY`，先按上节查询当前 Key 可用的规格。以下是纯文字任务的请求格式示例，`video-example` 为合成 ID，提交前必须替换为真实 ID，并将秒数、分辨率和其他参数调整到所选组合：
 
@@ -312,15 +322,17 @@ curl -sS https://api.usegoodai.com/v1/videos \
 | `videos` | 参考视频链接数组，例如动作、运镜参考 |
 | `audios` | 参考音频链接数组，例如声音或节奏参考 |
 | `first_frame` | 指定第一帧的图片链接，组合明确允许时使用 |
-| `last_frame` | 指定最后一帧的图片链接，须同时提供 `first_frame` 且组合允许尾帧 |
+| `last_frame` | 指定最后一帧的图片链接，组合明确允许时使用 |
 
 - 所选组合允许纯文字生成时省略素材字段。
 - 素材使用生成期间能直接访问的 HTTP/HTTPS 公网文件链接，不能直接填本机文件路径。图片 Base64 仅在所选组合明确允许且满足字节限制时使用。
 - 三个数组都是 JSON 字符串数组，例如 `"images":["https://…/1.jpg","https://…/2.jpg"]`，不要把整个列表写成一个字符串。
-- 首尾帧与普通参考素材二选一。例如指定开头图片用 `"first_frame":"https://example.com/start.jpg"`，只作普通图片参考则用 `"input_reference":"https://example.com/start.jpg"`；不要同时传这两个字段。
+- 组合的 `allow_frames_with_references` 为 true 时，首尾帧可与普通参考素材或续写源同时使用；该字段未声明或为 false 时，首尾帧须单独使用。`allow_last_frame_without_first` 为 true 时可单独使用尾帧；该字段未声明或为 false 时，尾帧须和首帧一同提供。
 - 只有组合明确允许仅音频时才单独传音频；其它情况需按组合要求同时提供图片或视频。
 - **每种素材的份数、所有素材的总份数和最少视频数，都要符合所选组合的规格**（见 [视频模型规格](https://www.usegoodai.com/my-videos?tab=models)）。各类上限不能相加当总量，超出时减少素材，不会自动截断。
 - 参考素材时长和输出时长是不同的数。按该组合的素材时长限制填写；遇到时长拒绝提示时，缩短参考片段再提交。规格上限不等于所有素材组合都已实际验收。
+
+Muse Video 2.0 的 720P 组合允许最多 20 张图片（首尾帧计入图片数量）、5 段普通参考视频、5 段音频。可独立提供一段续写视频，其计入素材总数上限 `max_total`，普通参考视频数量和 `min_videos` 按实际提供的普通视频计算。`seconds` 为新生成片段的时长。所选组合未使用普通参考视频时素材总数上限为 26，使用 1–5 段普通参考视频时总数上限为 31。实际使用时按所用 Key 返回的目录为准。静音控制针对人物语音，实际声音、环境声或配乐以生成原件为准。
 
 ## 查询生成进度
 
