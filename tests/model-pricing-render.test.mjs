@@ -178,7 +178,7 @@ test('renders the GPT UltraFast group, Pro 50X default mode and 0.55 prices', as
   }
 })
 
-test('renders Gemini token prices at 1x and the restored per-request group with two priced models', async () => {
+test('renders all current Gemini token and per-request prices', async () => {
   const server = await createServer({
     configFile: false,
     plugins: [vue()],
@@ -192,9 +192,9 @@ test('renders Gemini token prices at 1x and the restored per-request group with 
     const expected = [
       ['gemini-4-neon', ['¥3.00', '¥15.00', '¥0.15', '¥18.00'], ['¥21.00', '¥105.00', '¥1.05', '¥126.00']],
       ['gemini-4-hydrogen', ['¥1.50', '¥7.50', '¥0.075', '¥9.00'], ['¥10.50', '¥52.50', '¥0.53', '¥63.00']],
-      ['gemini-4-carbon', ['¥2.00', '¥10.00', '¥0.10', '¥12.00'], ['¥28.00', '¥140.00', '¥1.40', '¥168.00']],
-      ['gemini-4-argon', ['¥2.00', '¥10.00', '¥0.10', '¥12.00'], ['¥28.00', '¥140.00', '¥1.40', '¥168.00']],
-      ['gemini-4-barium', ['¥2.00', '¥10.00', '¥0.10', '¥12.00'], ['¥14.00', '¥70.00', '¥0.70', '¥84.00']],
+      ['gemini-4-carbon', ['¥4.00', '¥20.00', '¥0.20', '¥24.00'], ['¥28.00', '¥140.00', '¥1.40', '¥168.00']],
+      ['gemini-3.8-flash', ['¥0.75', '¥3.75', '¥0.075', '¥4.50'], ['¥5.25', '¥26.25', '¥0.53', '¥31.50']],
+      ['gemini-3.1-flash-lite-preview', ['¥1.50', '¥7.50', '¥0.075', '¥9.00'], ['¥10.50', '¥52.50', '¥0.53', '¥63.00']],
     ]
 
     for (const priceMode of ['group', 'official']) {
@@ -213,14 +213,11 @@ test('renders Gemini token prices at 1x and the restored per-request group with 
         .filter((row) => row.includes('class="model-id-cell"'))
       const ids = rows.map((row) => row.match(/<strong>(gemini-[^<]+)<\/strong>/)[1])
 
-      assert.equal(ids.length, 17)
-      assert.equal(new Set(ids).size, 17)
-      assert.deepEqual(ids.slice(0, expected.length), expected.map(([id]) => id))
+      assert.deepEqual(ids, expected.map(([id]) => id))
       assert.doesNotMatch(html, /价格待确认|NaN|Argon 专用分组|0\.8 倍率/)
       assert.doesNotMatch(rows[0], /待启用/)
-      assert.match(rows[0], /low、medium、high、xhigh 同价/)
-      assert.match(rows[4], /渠道基准/)
-      assert.doesNotMatch(rows[4], /官方/)
+      assert.match(rows[3], /2026-12-31/)
+      assert.match(rows[4], /gemini-4-hydrogen/)
 
       const priceClass = priceMode === 'group' ? 'group-price' : 'official-price'
       for (const row of rows) {
@@ -234,20 +231,13 @@ test('renders Gemini token prices at 1x and the restored per-request group with 
         const amounts = [...rows[index].matchAll(new RegExp(`<strong class="${priceClass}">([^<]+)<`, 'g'))]
           .map((match) => match[1])
         assert.deepEqual(amounts, priceMode === 'group' ? groupAmounts : officialAmounts, id)
-        if (id === 'gemini-4-carbon' || id === 'gemini-4-argon') {
-          assert.doesNotMatch(rows[index], /实测|首发价/)
-          if (priceMode === 'group') {
-            assert.match(rows[index], /分组报价基准 \$2 × 1</)
-          } else {
-            assert.match(rows[index], /Google 官方 API 参考价/)
-          }
-        }
+        assert.doesNotMatch(rows[index], /分组报价基准|渠道基准/)
       }
       if (priceMode === 'group') {
         const cards = [...html.matchAll(/<button\b[^>]*class="[^"]*pricing-group-card[^"]*"[^>]*>[\s\S]*?<\/button>/g)]
         assert.equal(cards.length, 2)
         assert.match(cards[0][0], /aria-pressed="true"/)
-        assert.match(cards[0][0], /<strong>Gemini 分组（反重力 Antigravity 反代，不稳定待维修）<\/strong>/)
+        assert.match(cards[0][0], /<strong>Gemini 分组（缓存85%）<\/strong>/)
         assert.match(cards[0][0], /1 倍率/)
         assert.match(cards[1][0], /gemini按次/)
         assert.match(cards[1][0], /aria-pressed="false"/)
@@ -268,12 +258,12 @@ test('renders Gemini token prices at 1x and the restored per-request group with 
       .map(([row]) => row)
       .filter((row) => row.includes('class="model-id-cell"'))
     const expectedPerRequest = [
+      ['gemini-helium', '$0.05'],
+      ['gemini-4-neon', '$0.15'],
+      ['gemini-4-hydrogen', '$0.05'],
       ['gemini-3.8-flash', '$0.05'],
-      ['gemini-4-hydrogen', '$0.08'],
-      ['gemini-3.1-pro-preview', null],
-      ['gemini-4-argon', null],
-      ['gemini-4-neon', null],
-      ['gemini-4-carbon', null],
+      ['gemini-3.1-pro-preview', '$0.09'],
+      ['gemini-3-flash-preview', '$0.02'],
     ]
     assert.equal(rows.length, expectedPerRequest.length)
     assert.doesNotMatch(html, /NaN|\$0\.12|\$0\.225|\$0\.255|price-mode-switch/)
@@ -284,14 +274,9 @@ test('renders Gemini token prices at 1x and the restored per-request group with 
     for (const [index, [id, amount]] of expectedPerRequest.entries()) {
       assert.match(rows[index], new RegExp(`<strong>${id}</strong>`))
       assert.ok(rows[index].includes(`aria-label="复制 ${id}"`))
-      if (amount === null) {
-        assert.match(rows[index], /<td colspan="1" class="model-unavailable-cell">未上线<\/td>/)
-        assert.doesNotMatch(rows[index], /\$|¥|group-price|price-unit|每次请求价格/)
-      } else {
-        assert.ok(rows[index].includes(`<strong class="group-price">${amount}</strong>`))
-        assert.match(rows[index], /\/ 次/)
-        assert.doesNotMatch(rows[index], /未上线/)
-      }
+      assert.ok(rows[index].includes(`<strong class="group-price">${amount}</strong>`))
+      assert.match(rows[index], /\/ 次/)
+      assert.doesNotMatch(rows[index], /未上线/)
     }
 
   } finally {

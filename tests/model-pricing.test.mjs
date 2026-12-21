@@ -44,8 +44,8 @@ test('includes the updated text pricing groups in order', () => {
       { id: 'anthropic-max-external', name: 'CC MAX 外接分组', multiplier: 1.5 },
       { id: 'grok-free', name: 'free号池', multiplier: 0.1 },
       { id: 'grok-4.5', name: 'heavy号池', multiplier: 0.3 },
-      { id: 'gemini-antigravity', name: 'Gemini 分组（反重力 Antigravity 反代，不稳定待维修）', multiplier: 1 },
-      { id: 'gemini-per-request', name: 'gemini按次', multiplier: 1 },
+      { id: 'gemini-antigravity', name: 'Gemini 分组（缓存85%）', multiplier: 1 },
+      { id: 'gemini-per-request', name: 'gemini按次AI STUDIO', multiplier: 1 },
       { id: 'deepseek', name: 'DeepSeek 分组', multiplier: 0.45 },
       { id: 'domestic', name: '国产之光', multiplier: 0.45 },
       { id: 'qwen', name: 'Qwen 千问分组', multiplier: 0.45 },
@@ -577,48 +577,43 @@ test('shows the free and heavy Grok pools with the same models and requested mul
   )
 })
 
-test('puts the new Gemini 4 models first and preserves the remaining models in the original group', () => {
-  assert.deepEqual(
-    getTextModelsForGroup('gemini-antigravity').map((model) => model.id),
-    [
-      'gemini-4-neon',
-      'gemini-4-hydrogen',
-      'gemini-4-carbon',
-      'gemini-4-argon',
-      'gemini-4-barium',
-      'gemini-3.8-flash',
-      'gemini-3.7-flash',
-      'gemini-3.6-flash-tiered',
-      'gemini-3.6-flash',
-      'gemini-3.5-flash',
-      'gemini-3.1-pro-preview',
-      'gemini-3.1-flash-lite',
-      'gemini-3-flash',
-      'gemini-3-flash-preview',
-      'gemini-2.5-pro',
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-    ],
-  )
+test('lists the five currently mapped Gemini token models and the six approved per-request models', () => {
+  assert.deepEqual(getTextModelsForGroup('gemini-antigravity').map((model) => model.id), [
+    'gemini-4-neon',
+    'gemini-4-hydrogen',
+    'gemini-4-carbon',
+    'gemini-3.8-flash',
+    'gemini-3.1-flash-lite-preview',
+  ])
+
+  assert.deepEqual(getTextModelsForGroup('gemini-per-request'), [
+    { id: 'gemini-helium', usdPerRequest: 0.05 },
+    { id: 'gemini-4-neon', usdPerRequest: 0.15 },
+    { id: 'gemini-4-hydrogen', usdPerRequest: 0.05 },
+    { id: 'gemini-3.8-flash', usdPerRequest: 0.05 },
+    { id: 'gemini-3.1-pro-preview', usdPerRequest: 0.09 },
+    { id: 'gemini-3-flash-preview', usdPerRequest: 0.02 },
+  ])
 })
 
-test('calculates Gemini group prices from their applicable bases at 1x', () => {
+test('calculates Gemini token prices from current Google Standard prices at 1x', () => {
   const group = TEXT_GROUPS.find((item) => item.id === 'gemini-antigravity')
   const models = getTextModelsForGroup(group.id)
 
   assert.equal(group.multiplier, 1)
-  assert.ok(!TEXT_GROUPS.some((item) => item.id === 'gemini-4-argon'))
-  assert.deepEqual(getTextModelsForGroup('gemini-4-argon'), [])
   for (const [id, expected] of [
     ['gemini-4-neon', { input: 3, output: 15, cachedInput: 0.15, total: 18 }],
     ['gemini-4-hydrogen', { input: 1.5, output: 7.5, cachedInput: 0.075, total: 9 }],
-    ['gemini-4-carbon', { input: 2, output: 10, cachedInput: 0.1, total: 12 }],
-    ['gemini-4-argon', { input: 2, output: 10, cachedInput: 0.1, total: 12 }],
+    ['gemini-4-carbon', { input: 4, output: 20, cachedInput: 0.2, total: 24 }],
+    ['gemini-3.8-flash', { input: 0.75, output: 3.75, cachedInput: 0.075, total: 4.5 }],
+    ['gemini-3.1-flash-lite-preview', { input: 1.5, output: 7.5, cachedInput: 0.075, total: 9 }],
   ]) {
     const model = models.find((item) => item.id === id)
+    assert.ok(model, id)
     const price = calculateTextPrice(model.officialUsd, group.multiplier, 'usd', model.billingOverridesUsd)
     for (const [field, amount] of Object.entries(expected)) {
       assert.ok(isClose(price.group[field], amount), `${id} ${field}`)
+      assert.ok(isClose(price.official[field], amount * EXCHANGE_RATE), `${id} official ${field}`)
     }
   }
 })
@@ -885,63 +880,13 @@ test('uses the displayed official price baselines for GPT-5.6', () => {
   )
 })
 
-test('includes verified Gemini 4 price baselines and preserves the published Barium channel rate', () => {
-  assert.deepEqual(
-    getTextModelsForGroup('gemini-antigravity')
-      .map(({ id, officialUsd }) => ({ id, officialUsd })),
-    [
-      { id: 'gemini-4-neon', officialUsd: { input: 3, output: 15, cachedInput: 0.15 } },
-      { id: 'gemini-4-hydrogen', officialUsd: { input: 1.5, output: 7.5, cachedInput: 0.075 } },
-      { id: 'gemini-4-carbon', officialUsd: { input: 4, output: 20, cachedInput: 0.2 } },
-      { id: 'gemini-4-argon', officialUsd: { input: 4, output: 20, cachedInput: 0.2 } },
-      { id: 'gemini-4-barium', officialUsd: { input: 2, output: 10, cachedInput: 0.1 } },
-      { id: 'gemini-3.8-flash', officialUsd: { input: 0.75, output: 3.75, cachedInput: 0.075 } },
-      { id: 'gemini-3.7-flash', officialUsd: { input: 0.75, output: 3.75, cachedInput: 0.075 } },
-      { id: 'gemini-3.6-flash-tiered', officialUsd: { input: 0.75, output: 3.75, cachedInput: 0.075 } },
-      { id: 'gemini-3.6-flash', officialUsd: { input: 0.75, output: 3.75, cachedInput: 0.075 } },
-      { id: 'gemini-3.5-flash', officialUsd: { input: 1.5, output: 9, cachedInput: 0.15 } },
-      { id: 'gemini-3.1-pro-preview', officialUsd: { input: 2, output: 12, cachedInput: 0.2 } },
-      { id: 'gemini-3.1-flash-lite', officialUsd: { input: 0.25, output: 1.5, cachedInput: 0.025 } },
-      { id: 'gemini-3-flash', officialUsd: { input: 0.5, output: 3, cachedInput: 0.05 } },
-      { id: 'gemini-3-flash-preview', officialUsd: { input: 0.5, output: 3, cachedInput: 0.05 } },
-      { id: 'gemini-2.5-pro', officialUsd: { input: 1.25, output: 10, cachedInput: 0.125 } },
-      { id: 'gemini-2.5-flash', officialUsd: { input: 0.3, output: 2.5, cachedInput: 0.03 } },
-      { id: 'gemini-2.5-flash-lite', officialUsd: { input: 0.1, output: 0.4, cachedInput: 0.01 } },
-    ],
-  )
-})
-
-test('calculates the existing Gemini 3.8 Flash model with the updated 1x multiplier', () => {
-  const group = TEXT_GROUPS.find((item) => item.id === 'gemini-antigravity')
-  const model = getTextModelsForGroup(group.id).find((item) => item.id === 'gemini-3.8-flash')
-
-  assert.equal(group.multiplier, 1)
-  assert.ok(model, 'Gemini 3.8 Flash should be available in the Gemini group')
-  const price = calculateTextPrice(model.officialUsd, group.multiplier)
-  assert.ok(isClose(price.group.input, 0.75))
-  assert.ok(isClose(price.group.output, 3.75))
-  assert.ok(isClose(price.group.cachedInput, 0.075))
-  assert.ok(isClose(price.group.total, 4.5))
-})
-
-test('keeps Gemini descriptions customer-facing with dates or concrete use cases', () => {
+test('identifies the current Flash promotion end date and the Hydrogen-backed Preview model', () => {
   const models = new Map(getTextModelsForGroup('gemini-antigravity').map((model) => [model.id, model]))
-  const forbidden = /旧预览|预览 ID|上一代|后台|Moxing|没的写/
-
-  for (const model of models.values()) {
-    assert.doesNotMatch(model.description, forbidden, model.id)
-  }
-
-  assert.ok(models.has('gemini-3.8-flash'))
-  assert.match(models.get('gemini-3.8-flash').description, /2026-09/)
-  assert.match(models.get('gemini-3.8-flash').description, /2026-12-31/)
-  assert.match(models.get('gemini-3.7-flash').description, /2026-08/)
-  assert.match(models.get('gemini-3.7-flash').description, /2026-12-31/)
-  assert.match(models.get('gemini-3.6-flash').description, /2026-07/)
-  assert.match(models.get('gemini-3.5-flash').description, /2026-05/)
-  assert.match(models.get('gemini-3.1-pro-preview').description, /2026-02/)
-  assert.match(models.get('gemini-2.5-pro').description, /2025-06/)
-  assert.match(models.get('gemini-2.5-flash-lite').description, /高频|低延迟/)
+  const flash = models.get('gemini-3.8-flash')
+  assert.match(flash.description, /2026-12-31/)
+  assert.match(flash.description, /2027-01-01/)
+  assert.match(models.get('gemini-3.1-flash-lite-preview').description, /gemini-4-hydrogen/)
+  assert.equal(models.get('gemini-4-carbon').billingOverridesUsd, undefined)
 })
 
 test('highlights only Gemini 3.8 Flash as the featured model', () => {

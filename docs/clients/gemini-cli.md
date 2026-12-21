@@ -18,15 +18,15 @@ npm install -g @google/gemini-cli
 
 ## 2. 准备 Gemini 分组的 Key
 
-Key 的分组选 **Gemini 分组（反重力 Antigravity 反代）**（创建方法看 [快速开始](/quick-start)）。
+Key 的分组选 **Gemini 分组（缓存85%）**（创建方法看 [快速开始](/quick-start)）。
 
-反重力分组按 Token 计费，倍率为 1X，包含 `gemini-4-neon`、`gemini-4-hydrogen`、`gemini-4-carbon`、`gemini-4-argon` 和下表中的模型。Gemini CLI 后台的提示补全、分类等请求使用的 `gemini-2.5-flash-lite` 也在这个分组里。价格见 [模型价格](/models)。
+此分组按 Token 计费，倍率为 1X。价格见 [模型价格](/models)。
 
 | 用途 | 模型 ID |
 | --- | --- |
-| 重要任务 | `gemini-4-neon`、`gemini-4-barium`、`gemini-3.1-pro-preview` |
-| 日常编程（推荐默认） | `gemini-3.8-flash` |
-| 简单、高频操作 | `gemini-3.1-flash-lite` |
+| 重要任务 | `gemini-4-carbon`、`gemini-4-neon` |
+| 日常编程 | `gemini-4-hydrogen` |
+| 高频操作（推荐默认） | `gemini-3.8-flash` |
 
 ## 3. 写入 `.env`
 
@@ -68,7 +68,7 @@ GEMINI_MODEL=gemini-3.8-flash
 
 以后改了 `.env`，退出并重新运行 `gemini` 才生效。
 
-换模型：对话里输入 `/model set gemini-4-barium`，或启动时用 `gemini -m gemini-4-barium`。长期换默认模型，改 `.env` 里的 `GEMINI_MODEL`（它优先于 `settings.json` 里保存的模型）。
+换模型：对话里输入 `/model set gemini-4-neon`，或启动时用 `gemini -m gemini-4-neon`。长期换默认模型，改 `.env` 里的 `GEMINI_MODEL`（它优先于 `settings.json` 里保存的模型）。
 
 ## 排查
 

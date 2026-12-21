@@ -23,20 +23,8 @@ const GEMINI_MODEL_IDS = [
   'gemini-4-neon',
   'gemini-4-hydrogen',
   'gemini-4-carbon',
-  'gemini-4-argon',
-  'gemini-4-barium',
   'gemini-3.8-flash',
-  'gemini-3.7-flash',
-  'gemini-3.6-flash-tiered',
-  'gemini-3.6-flash',
-  'gemini-3.5-flash',
-  'gemini-3.1-pro-preview',
-  'gemini-3.1-flash-lite',
-  'gemini-3-flash',
-  'gemini-3-flash-preview',
-  'gemini-2.5-pro',
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
+  'gemini-3.1-flash-lite-preview',
 ]
 
 const ANTHROPIC_OPUS_MODEL_IDS = [
@@ -179,23 +167,23 @@ export const TEXT_GROUPS = [
   },
   {
     id: 'gemini-antigravity',
-    name: 'Gemini 分组（反重力 Antigravity 反代，不稳定待维修）',
+    name: 'Gemini 分组（缓存85%）',
     multiplier: 1,
-    description: '适合 Antigravity、代理式编程和 Gemini 模型测试',
+    description: '按 Token 计费，按 Google 当前标准实时调用价格及有效优惠计算',
     modelIds: GEMINI_MODEL_IDS,
   },
   {
     id: 'gemini-per-request',
-    name: 'gemini按次',
+    name: 'gemini按次AI STUDIO',
     multiplier: 1,
-    description: '每次请求按所选模型的固定美元价格计费',
+    description: '每次请求按所选模型的固定价格计费',
     perRequestModels: [
+      { id: 'gemini-helium', usdPerRequest: 0.05 },
+      { id: 'gemini-4-neon', usdPerRequest: 0.15 },
+      { id: 'gemini-4-hydrogen', usdPerRequest: 0.05 },
       { id: 'gemini-3.8-flash', usdPerRequest: 0.05 },
-      { id: 'gemini-4-hydrogen', usdPerRequest: 0.08 },
-      { id: 'gemini-3.1-pro-preview', priceNotice: '未上线' },
-      { id: 'gemini-4-argon', priceNotice: '未上线' },
-      { id: 'gemini-4-neon', priceNotice: '未上线' },
-      { id: 'gemini-4-carbon', priceNotice: '未上线' },
+      { id: 'gemini-3.1-pro-preview', usdPerRequest: 0.09 },
+      { id: 'gemini-3-flash-preview', usdPerRequest: 0.02 },
     ],
   },
   {
@@ -968,121 +956,39 @@ export const TEXT_MODELS = [
   {
     id: 'gemini-4-neon',
     name: 'Gemini 4 Neon',
-    description: '适合复杂编程、知识工作和科学任务，支持百万 tokens 上下文；基础、low、medium、high、xhigh 同价',
-    // 2026-11-20 核实：https://aistudio.google.com/docs/pricing#gemini-4-neon
-    // 标准实时调用价格，输出包含思考 tokens，缓存读取按隐式缓存命中价计算。
+    description: '适合复杂编程、知识工作和科学任务，支持百万 tokens 上下文',
+    // 2026-12-21 核实 Google 标准实时调用价格：https://aistudio.google.com/docs/pricing#gemini-4-neon
     officialUsd: { input: 3, output: 15, cachedInput: 0.15 },
   },
   {
     id: 'gemini-4-hydrogen',
     name: 'Gemini 4 Hydrogen',
-    description: '2026-11-12 发布，适合日常编程、快速执行和多步代理任务，支持百万 tokens 上下文',
-    // 2026-11-14 核实：https://aistudio.google.com/docs/pricing#gemini-4-hydrogen
-    // 标准实时调用价格，缓存读取按隐式缓存命中价计算。
+    description: '适合日常编程、快速执行和多步代理任务，支持百万 tokens 上下文',
+    // 2026-12-21 核实：https://aistudio.google.com/docs/pricing#gemini-4-hydrogen
     officialUsd: { input: 1.5, output: 7.5, cachedInput: 0.075 },
   },
   {
     id: 'gemini-4-carbon',
     name: 'Gemini 4 Carbon',
     description: '适合复杂软件开发、数学与科学推理、长程代理任务',
-    // 2026-12-01 起的 Google 标准 API 价：https://aistudio.google.com/docs/pricing#gemini-4-carbon
+    // 2026-12-21 核实：https://aistudio.google.com/docs/pricing#gemini-4-carbon
     officialUsd: { input: 4, output: 20, cachedInput: 0.2 },
-    priceBasisLabel: 'Google 官方 API 参考价',
-    billingOverridesUsd: { input: 2, output: 10, cachedInput: 0.1 },
-    billingOverrideLabel: '分组报价基准',
-  },
-  {
-    id: 'gemini-4-argon',
-    name: 'Gemini 4 Argon',
-    description: '2026-09 发布，适合复杂软件开发、长任务推理和企业知识工作',
-    // 2026-12-01 起的 Google 标准 API 价：https://aistudio.google.com/docs/pricing#gemini-4-argon
-    officialUsd: { input: 4, output: 20, cachedInput: 0.2 },
-    priceBasisLabel: 'Google 官方 API 参考价',
-    billingOverridesUsd: { input: 2, output: 10, cachedInput: 0.1 },
-    billingOverrideLabel: '分组报价基准',
-  },
-  {
-    id: 'gemini-4-barium',
-    name: 'Gemini 4 Barium',
-    description: '按渠道公开基准价展示',
-    // 2026-10-13 核实：https://yourapi.cn/api/pricing
-    // 模型倍率 1、输出倍率 5、缓存倍率 0.05；按每美元 500,000 配额点折算。
-    officialUsd: { input: 2, output: 10, cachedInput: 0.1 },
-    priceBasisLabel: '渠道基准',
   },
   {
     id: 'gemini-3.8-flash',
     name: 'Gemini 3.8 Flash',
-    description: '2026-09 更新，当前主推，适合长程软件开发、自治代理和复杂企业工作流；首发价到 2026-12-31',
+    description: '适合日常编程与高频代理任务；当前官方优惠价有效至 2026-12-31，2027-01-01 起官方标准价恢复为两倍',
+    // https://aistudio.google.com/docs/models/gemini-3.8-flash#pricing
     officialUsd: { input: 0.75, output: 3.75, cachedInput: 0.075 },
     featured: true,
     featuredLabel: '主推',
   },
   {
-    id: 'gemini-3.7-flash',
-    name: 'Gemini 3.7 Flash',
-    description: '2026-08 发布，适合代码、代理流程和多模态任务；首发价到 2026-12-31',
-    officialUsd: { input: 0.75, output: 3.75, cachedInput: 0.075 },
-  },
-  {
-    id: 'gemini-3.6-flash-tiered',
-    name: 'Gemini 3.6 Flash Tiered',
-    description: '2026-07 更新，3.6 Flash 分层入口，适合 Antigravity 高频代理任务；首发价到 2026-12-31',
-    officialUsd: { input: 0.75, output: 3.75, cachedInput: 0.075 },
-  },
-  {
-    id: 'gemini-3.6-flash',
-    name: 'Gemini 3.6 Flash',
-    description: '2026-07 更新，适合代码生成、多步代理流程和多模态任务；首发价到 2026-12-31',
-    officialUsd: { input: 0.75, output: 3.75, cachedInput: 0.075 },
-  },
-  {
-    id: 'gemini-3.5-flash',
-    name: 'Gemini 3.5 Flash',
-    description: '2026-05 更新，适合速度优先的代码任务、搜索和工具调用',
-    officialUsd: { input: 1.5, output: 9, cachedInput: 0.15 },
-  },
-  {
-    id: 'gemini-3.1-pro-preview',
-    name: 'Gemini 3.1 Pro Preview',
-    description: '2026-02 更新，适合复杂推理、长上下文和多模态分析',
-    officialUsd: { input: 2, output: 12, cachedInput: 0.2 },
-  },
-  {
-    id: 'gemini-3.1-flash-lite',
-    name: 'Gemini 3.1 Flash-Lite',
-    description: '低延迟低成本模型，适合高频轻量任务、分类和数据提取',
-    officialUsd: { input: 0.25, output: 1.5, cachedInput: 0.025 },
-  },
-  {
-    id: 'gemini-3-flash',
-    name: 'Gemini 3 Flash',
-    description: '3 系列 Flash 入口，适合速度、成本和代理能力平衡',
-    officialUsd: { input: 0.5, output: 3, cachedInput: 0.05 },
-  },
-  {
-    id: 'gemini-3-flash-preview',
-    name: 'Gemini 3 Flash Preview',
-    description: '2025-12 更新，适合多模态理解、代理编程和快速验证',
-    officialUsd: { input: 0.5, output: 3, cachedInput: 0.05 },
-  },
-  {
-    id: 'gemini-2.5-pro',
-    name: 'Gemini 2.5 Pro',
-    description: '2025-06 更新，适合复杂问题推理、代码分析和长任务',
-    officialUsd: { input: 1.25, output: 10, cachedInput: 0.125 },
-  },
-  {
-    id: 'gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash',
-    description: '2025-06 更新，适合大规模处理、低延迟和高吞吐任务',
-    officialUsd: { input: 0.3, output: 2.5, cachedInput: 0.03 },
-  },
-  {
-    id: 'gemini-2.5-flash-lite',
-    name: 'Gemini 2.5 Flash-Lite',
-    description: '2025-07 更新，适合高频分类、简单提取和极低延迟场景',
-    officialUsd: { input: 0.1, output: 0.4, cachedInput: 0.01 },
+    id: 'gemini-3.1-flash-lite-preview',
+    name: 'Gemini 3.1 Flash-Lite Preview',
+    description: '此入口实际使用 gemini-4-hydrogen，按 Hydrogen 的价格计费',
+    officialUsd: { input: 1.5, output: 7.5, cachedInput: 0.075 },
+    priceBasisLabel: 'Hydrogen 官方价',
   },
   {
     id: 'deepseek-flash',
