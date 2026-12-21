@@ -258,25 +258,30 @@ test('renders all current Gemini token and per-request prices', async () => {
       .map(([row]) => row)
       .filter((row) => row.includes('class="model-id-cell"'))
     const expectedPerRequest = [
-      ['gemini-helium', '$0.05'],
-      ['gemini-4-neon', '$0.15'],
-      ['gemini-4-hydrogen', '$0.05'],
-      ['gemini-3.8-flash', '$0.05'],
+      ['gemini-4-neon', '$0.11'],
+      ['gemini-4-hydrogen', '$0.03'],
+      ['gemini-helium', '$0.03'],
+      ['gemini-3.8-flash', '$0.03'],
+      ['gemini-3.6-flash', '$0.02'],
+      ['gemini-3.5-flash-lite', '$0.02'],
       ['gemini-3.1-pro-preview', '$0.09'],
+      ['gemini-3.1-flash-lite', '$0.02'],
       ['gemini-3-flash-preview', '$0.02'],
+      ['gemini-4-carbon', '$0.255', true],
+      ['gemini-4-argon', '$0.225', true],
     ]
     assert.equal(rows.length, expectedPerRequest.length)
-    assert.doesNotMatch(html, /NaN|\$0\.12|\$0\.225|\$0\.255|price-mode-switch/)
+    assert.doesNotMatch(html, /NaN|\$0\.12|price-mode-switch/)
     assert.match(html, /<th scope="col">每次请求价格<\/th>/)
     const cards = [...html.matchAll(/<button\b[^>]*class="[^"]*pricing-group-card[^"]*"[^>]*>[\s\S]*?<\/button>/g)]
     assert.equal(cards.length, 2)
     assert.match(cards[1][0], /aria-pressed="true"/)
-    for (const [index, [id, amount]] of expectedPerRequest.entries()) {
+    for (const [index, [id, amount, unopened = false]] of expectedPerRequest.entries()) {
       assert.match(rows[index], new RegExp(`<strong>${id}</strong>`))
       assert.ok(rows[index].includes(`aria-label="复制 ${id}"`))
       assert.ok(rows[index].includes(`<strong class="group-price">${amount}</strong>`))
       assert.match(rows[index], /\/ 次/)
-      assert.doesNotMatch(rows[index], /未上线/)
+      assert.equal(rows[index].includes('<span>未开放</span>'), unopened, id)
     }
 
   } finally {

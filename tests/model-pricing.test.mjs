@@ -577,7 +577,7 @@ test('shows the free and heavy Grok pools with the same models and requested mul
   )
 })
 
-test('lists the five currently mapped Gemini token models and the six approved per-request models', () => {
+test('lists the five currently mapped Gemini token models and the eleven per-request models', () => {
   assert.deepEqual(getTextModelsForGroup('gemini-antigravity').map((model) => model.id), [
     'gemini-4-neon',
     'gemini-4-hydrogen',
@@ -587,12 +587,17 @@ test('lists the five currently mapped Gemini token models and the six approved p
   ])
 
   assert.deepEqual(getTextModelsForGroup('gemini-per-request'), [
-    { id: 'gemini-helium', usdPerRequest: 0.05 },
-    { id: 'gemini-4-neon', usdPerRequest: 0.15 },
-    { id: 'gemini-4-hydrogen', usdPerRequest: 0.05 },
-    { id: 'gemini-3.8-flash', usdPerRequest: 0.05 },
+    { id: 'gemini-4-neon', usdPerRequest: 0.11 },
+    { id: 'gemini-4-hydrogen', usdPerRequest: 0.03 },
+    { id: 'gemini-helium', usdPerRequest: 0.03 },
+    { id: 'gemini-3.8-flash', usdPerRequest: 0.03 },
+    { id: 'gemini-3.6-flash', usdPerRequest: 0.02 },
+    { id: 'gemini-3.5-flash-lite', usdPerRequest: 0.02 },
     { id: 'gemini-3.1-pro-preview', usdPerRequest: 0.09 },
+    { id: 'gemini-3.1-flash-lite', usdPerRequest: 0.02 },
     { id: 'gemini-3-flash-preview', usdPerRequest: 0.02 },
+    { id: 'gemini-4-carbon', usdPerRequest: 0.255, description: '未开放' },
+    { id: 'gemini-4-argon', usdPerRequest: 0.225, description: '未开放' },
   ])
 })
 
