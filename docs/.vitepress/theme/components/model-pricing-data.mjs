@@ -108,8 +108,8 @@ export const TEXT_GROUPS = [
   },
   {
     id: 'gpt-astra-0.18',
-    name: 'GPT 6.3 Astra 分组0.18',
-    multiplier: 0.18,
+    name: 'GPT 6.3 Astra 分组0.2',
+    multiplier: 0.2,
     description: '适合复杂编程和长程任务',
     modelIds: ['gpt-6.3-astra'],
   },

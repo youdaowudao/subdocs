@@ -14,6 +14,8 @@ Nano Banana 2、2.1、3 和 Pro 都从原生入口提交。第一次调用用 `n
 
 做透明抠图、蒙版编辑、分层 SVG 或放大已有图片时，按 [参考图和专项操作](/images/params#nano-banana-editing) 填参数。
 
+需要 SVG 指定 ID、源码精确编辑或独立 PNG 图层等高级能力时，可按[图片能力声明](/images/params#nano-banana-capabilities) 添加同一个可选请求头。
+
 ## 用 Muse Image 2.0 生成或修改图片
 
 向 `POST https://api.usegoodai.com/v1/images/generations/async` 提交 JSON，请求头使用 `Authorization: Bearer <API_KEY>` 和 `Content-Type: application/json`。

@@ -88,6 +88,34 @@ curl -sS -D receipt-headers.txt \
 
 表中的 `imageConfig` 都在 `generationConfig` 内。一次提交创建一个任务，多张图可分别提交并保存各自的任务号。`size`、`quality` 和 `n` 属于其他入口的写法。
 
+### 可选的图片能力声明 {#nano-banana-capabilities}
+
+高级图片任务可以在原生 Gemini 请求中附加 `X-Image-Capabilities`，主站根据实际账号配置选择合适的上游。普通请求直接沿用上面的调用方式。请求头可省略，可用逗号声明多项能力，也可重复传递同一个头。例如，生成 SVG 时同时指定图形元素 ID 和嵌入图片 ID，可以在原有提交命令中加上：
+
+```bash
+-H 'X-Image-Capabilities: svg_text_id,svg_embedded_image_id'
+```
+
+可声明的标识如下。自动识别项也允许按需显式声明。新增合法的自定义标识使用同一请求头。
+
+| 功能 | 能力标识 | 怎样表达 |
+| --- | --- | --- |
+| 普通 4K、8K 输出 | `output_4k`、`output_8k` | `imageSize` 自动识别 |
+| 多参考图 | `multi_reference` | 多张图片输入自动识别 |
+| 透明文生图、透明改图 | `transparent_generate`、`transparent_edit` | `background` 与图片输入自动识别 |
+| 透明抠图、透明 PNG 改色 | `transparent_cutout`、`transparent_recolor` | 按需声明 |
+| 独立放大、8K 独立放大 | `upscale`、`upscale_8k` | `task=UPSCALE` 与输出档位自动识别 |
+| 原生蒙版、8K 输出蒙版编辑 | `mask_edit`、`mask_8k` | MASK 参考角色与输出档位自动识别 |
+| 文字形式 SVG、位图转 SVG | `svg_from_text`、`svg_from_image` | `task=SVG_LAYERING` 与输入类型自动识别 |
+| 文字 SVG 指定元素、分组 ID | `svg_text_id` | 声明 |
+| SVG 指定嵌入图片 ID | `svg_embedded_image_id` | 声明 |
+| 位图转 SVG 并指定 ID | `svg_image_id` | 声明 |
+| SVG 源码精确编辑 | `svg_xml_edit` | 声明 |
+| 8K 大原图透明抠图 | `transparent_8k_input` | 声明确切输入图规格 |
+| 一次返回多张独立 PNG 图层 | `png_layers` | 声明 |
+
+能力声明仅用于主站选号。原有协议字段和具体提示词照常填写。8K 原图抠图的输入规格与输出 `imageSize` 分别设置；源码精确编辑中保留已有 ID 只需表达 `svg_xml_edit`。实际生成结果以任务返回的有效原件为准。
+
 ### 参考图、透明抠图和专项操作 {#nano-banana-editing}
 
 - **参考图编辑**：在 `parts` 中把待修改的原图放第一项，其他参考图按用途依次添加，最后放修改指令。连续修改时，把上一次选定的成品作为新的原图。

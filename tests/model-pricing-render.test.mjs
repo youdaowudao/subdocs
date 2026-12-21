@@ -99,7 +99,7 @@ test('renders GPT-6.3 Astra standard prices and the applicable model rows in eac
     for (const [groupId, groupPrices] of [
       ['pro-plus', ['¥0.76', '¥3.80', '¥0.038', '¥4.56']],
       ['gpt-0.18', ['¥1.16', '¥5.80', '¥0.058', '¥6.96']],
-      ['gpt-astra-0.18', ['¥1.44', '¥7.20', '¥0.072', '¥8.64']],
+      ['gpt-astra-0.18', ['¥1.60', '¥8.00', '¥0.08', '¥9.60']],
       ['full', ['¥2.08', '¥10.40', '¥0.10', '¥12.48']],
       ['gpt-0.35', ['¥2.80', '¥14.00', '¥0.14', '¥16.80']],
       ['gpt-ultrafast', ['¥4.40', '¥22.00', '¥0.22', '¥26.40']],
@@ -124,7 +124,7 @@ test('renders GPT-6.3 Astra standard prices and the applicable model rows in eac
         const prices = [...astra.matchAll(/<strong class="(?:group|official)-price">([^<]+)</g)].map((match) => match[1])
         assert.deepEqual(prices, priceMode === 'group' ? groupPrices : ['¥56.00', '¥280.00', '¥2.80', '¥336.00'], groupId)
         if (groupId === 'gpt-astra-0.18') {
-          assert.match(html, /GPT 6\.3 Astra 分组0\.18/)
+          assert.match(html, /GPT 6\.3 Astra 分组0\.2/)
           assert.deepEqual(rows.filter((row) => row.includes('aria-label="复制 ')), [astra])
           assert.doesNotMatch(html, /GPT-6 Astra 缓存读取按实测|class="astra-pricing-note"/)
           continue

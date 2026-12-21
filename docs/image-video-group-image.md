@@ -72,6 +72,8 @@ curl -fsSL https://docs.usegoodai.com/install/usegoodai-imagines-tool/install.sh
 
 Nano Banana 3 默认请求 1K 方图；要 2K、4K、8K 或其他比例，直接写在要求里。8K 生图和放大已有图片是两种操作：放大时提供一张原图；蒙版编辑提供一张底图和一张蒙版。蒙版、SVG 和放大的结果以上游实际返回为准，不能保证选区外像素不变或无损放大。自己写程序时看 [原生异步的请求参数](/images/params#nano-banana-async)。
 
+从生图工具 V0.14.0 起，Codex 会根据你的高级绘图要求自动声明对应能力。例如，要求精确修改 SVG 源码、把图片转成带指定 ID 的 SVG，或拆分成多张独立 PNG 图层，直接在 Codex 对话中描述即可。普通生图照常使用；直接调用工具时可按需传 `--capability 'svg_xml_edit'` 等参数，自己写程序时参照[可选能力声明](/images/params#nano-banana-capabilities)。已有安装可以对 Codex 说“更新生图工具”。
+
 要在程序里用 ID 找到 SVG 元素，下载原件后核对 `id` 是否逐字匹配。图层、文字和图片元素的写法见 [生成分层 SVG 并指定元素 ID](/images/params#nano-banana-svg-ids)。
 
 ### 用 Muse Image 2.0 画图和改图

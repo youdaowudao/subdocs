@@ -1,26 +1,26 @@
 {
-  "version": "0.13.0",
-  "release": "V0.13.0",
+  "version": "0.14.0",
+  "release": "V0.14.0",
   "files": {
     "windows/amd64": {
-      "path": "releases/v0.13.0/usegoodai-imagines-tool-v0.13.0-windows-amd64.exe",
-      "sha256": "0b8c53d0c89af6ee26c13f4fdfee1528e2ce09b0641dc8ef8335ab4ca96ce26c",
-      "size": 7856640
+      "path": "releases/v0.14.0/usegoodai-imagines-tool-v0.14.0-windows-amd64.exe",
+      "sha256": "ee9078dcf965754b50927953fc035d21a8b367c788f8cd791c98aea11903c7d7",
+      "size": 7865344
     },
     "darwin/arm64": {
-      "path": "releases/v0.13.0/usegoodai-imagines-tool-v0.13.0-darwin-arm64",
-      "sha256": "bbd480d5cf6aaebbe1af8ba25e6b1176ddc6345a609e4a6515f1125ec539e7a7",
-      "size": 7282194
+      "path": "releases/v0.14.0/usegoodai-imagines-tool-v0.14.0-darwin-arm64",
+      "sha256": "d33594ce4cd768de31f96212baaaabe83581bbfa4e81d247587e3153352e9ca6",
+      "size": 7282274
     },
     "darwin/amd64": {
-      "path": "releases/v0.13.0/usegoodai-imagines-tool-v0.13.0-darwin-amd64",
-      "sha256": "2930254245c7641fefcafedd2ca6860c95106c144fbc65b05c0205ccd680016f",
-      "size": 7811568
+      "path": "releases/v0.14.0/usegoodai-imagines-tool-v0.14.0-darwin-amd64",
+      "sha256": "fdcfd5ff5acacbc80b524ea65a4402ee61f832011be3fd6a16cd7af19f461d06",
+      "size": 7823952
     },
     "linux/amd64": {
-      "path": "releases/v0.13.0/usegoodai-imagines-tool-v0.13.0-linux-amd64",
-      "sha256": "6e4b42b7a580197eb9733de0ac318b418095fa580f671b04b0bce0fe7c1dbcde",
-      "size": 7663800
+      "path": "releases/v0.14.0/usegoodai-imagines-tool-v0.14.0-linux-amd64",
+      "sha256": "6d6efd0649adf9709b16f89e24b728b55d1cc124c6787baa13a6417619c87340",
+      "size": 7671992
     }
   }
 }

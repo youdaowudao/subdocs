@@ -34,7 +34,7 @@ test('includes the updated text pricing groups in order', () => {
     [
       { id: 'pro-plus', name: 'GPT Plus 特惠分组（最近不稳定）', multiplier: 0.095 },
       { id: 'gpt-0.18', name: 'GPT Pro / Plus 混池分组', multiplier: 0.145 },
-      { id: 'gpt-astra-0.18', name: 'GPT 6.3 Astra 分组0.18', multiplier: 0.18 },
+      { id: 'gpt-astra-0.18', name: 'GPT 6.3 Astra 分组0.2', multiplier: 0.2 },
       { id: 'full', name: 'GPT 正价 Pro 满血分组', multiplier: 0.26 },
       { id: 'gpt-0.35', name: 'GPT VIP 分组', multiplier: 0.35 },
       { id: 'gpt-ultrafast', name: 'GPT UltraFast 分组', multiplier: 0.55 },

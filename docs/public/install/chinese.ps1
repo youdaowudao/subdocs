@@ -1,4 +1,4 @@
-# UseGoodAI Codex 中文化 1.1.8
+# UseGoodAI Codex 中文化 1.1.10
 # 由 codex-zh/build.py 生成。
 # MIT License
 #
@@ -411,7 +411,7 @@ function Start-CodexWithDebugPort {
     }
 
     # UseGoodAI：说明上游原有的临时启动用途，完成后不正常重开。
-    Write-Host '正在临时打开 ChatGPT 以写入语言缓存，完成后会自动关闭……'
+    Write-Host '正在临时打开 ChatGPT 以处理语言缓存，完成后会自动关闭……'
     Add-AppActivationInterop
     [uint32]$processId = 0
     $arguments = "--remote-debugging-port=$DebugPort --remote-allow-origins=http://127.0.0.1:$DebugPort"
@@ -745,15 +745,10 @@ function Save-CodexStorage {
 }
 
 function Confirm-CurrentCacheAfterReload {
-    param(
-        [int]$DebugPort,
-        [string]$CurrentCacheKey,
-        [int]$TimeoutSeconds
-    )
+    param([int]$DebugPort, [int]$TimeoutSeconds)
 
     $target = Wait-CdpTarget -DebugPort $DebugPort -WaitSeconds $TimeoutSeconds
     $webSocketUrl = Get-WebSocketUrl -Target $target
-
     try {
         $null = Invoke-CdpExpression `
             -WebSocketUrl $webSocketUrl `
@@ -763,102 +758,16 @@ function Confirm-CurrentCacheAfterReload {
     catch {
         # Reload normally closes the old CDP connection.
     }
-
     Start-Sleep -Milliseconds 750
-    $escapedKey = $CurrentCacheKey.Replace('\', '\\').Replace("'", "\'")
-    $verifyExpression = @"
-(() => {
-    const key = '$escapedKey';
-    const raw = localStorage.getItem(key);
-    if (raw === null) {
-        return JSON.stringify({ ok: false, reason: "cache-key-missing", key });
-    }
-    try {
-        const wrapper = JSON.parse(raw);
-        const payload = typeof wrapper.data === "string"
-            ? JSON.parse(wrapper.data)
-            : wrapper.data;
-        const values = payload?.values;
-        let value = null;
-        for (const metadata of Object.values(payload?.layer_configs || {})) {
-            if (!metadata || typeof metadata !== "object") continue;
-            const candidates = [];
-            if (metadata.v !== undefined && values) {
-                candidates.push(values[String(metadata.v)]);
-            }
-            candidates.push(metadata.value, metadata);
-            value = candidates.find(candidate =>
-                candidate &&
-                Object.prototype.hasOwnProperty.call(candidate, "enable_i18n")
-            ) || null;
-            if (value) break;
-        }
-        return JSON.stringify({
-            ok: Boolean(value && value.enable_i18n === true),
-            key,
-            cachedEnableI18n: value?.enable_i18n ?? null,
-            cachedLocaleSource: value?.locale_source ?? null
-        });
-    }
-    catch (error) {
-        return JSON.stringify({
-            ok: false,
-            reason: "cache-parse-failed",
-            key,
-            error: String(error)
-        });
-    }
-})()
-"@
-
-    $lastVerification = $null
-    $watch = [Diagnostics.Stopwatch]::StartNew()
-    $nextProgress = 5
-    for ($attempt = 1; $attempt -le 10; $attempt++) {
-        try {
-            $target = Wait-CdpTarget -DebugPort $DebugPort -WaitSeconds 5
-            $webSocketUrl = Get-WebSocketUrl -Target $target
-            $rawVerification = Invoke-CdpExpression `
-                -WebSocketUrl $webSocketUrl `
-                -Expression $verifyExpression `
-                -Stage '正在检查语言缓存' `
-                -WaitSeconds 10
-            $verificationText = @($rawVerification) |
-                Where-Object { $_ -is [string] } |
-                Select-Object -Last 1
-
-            if (-not [string]::IsNullOrWhiteSpace($verificationText)) {
-                $lastVerification = $verificationText | ConvertFrom-Json
-                if ($lastVerification.ok -eq $true) {
-                    return $lastVerification
-                }
-            }
-        }
-        catch {
-            # The app may still be recreating the renderer after reload.
-        }
-
-        if ($watch.Elapsed.TotalSeconds -ge $nextProgress) {
-            Write-Host "正在检查刷新后的语言缓存，已等待 $([int]$watch.Elapsed.TotalSeconds) 秒……"
-            $nextProgress = $watch.Elapsed.TotalSeconds + 5
-        }
-        Start-Sleep -Milliseconds 500
-    }
-
-    if ($null -ne $lastVerification) {
-        throw (
-            '刷新后读取的语言缓存未启用中文。'
-        )
-    }
-
-    throw '刷新后未能确认语言缓存已保留。'
+    return Get-CurrentCacheSnapshot -DebugPort $DebugPort -TimeoutSeconds $TimeoutSeconds
 }
 
 function Get-CurrentCacheSnapshot {
     param(
         [int]$DebugPort,
         [int]$TimeoutSeconds,
-        [string]$Stage = '正在等待 ChatGPT 刷新后加载'
+        [string]$Stage = '正在等待 ChatGPT 刷新后加载',
+        [switch]$WaitForPage
     )
 
     $target = Wait-CdpTarget -DebugPort $DebugPort -WaitSeconds $TimeoutSeconds
@@ -867,80 +776,115 @@ function Get-CurrentCacheSnapshot {
 (async () => {
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const deadline = Date.now() + __READY_TIMEOUT_MS__;
+    const waitForPage = __WAIT_FOR_PAGE__;
     const targetLayer = "72216192";
+    const targetLayerHash = "4269166702";
     const cachePrefix = "statsig.cached.evaluations.";
-
-    const getRoot = () => window.__STATSIG__ || globalThis.__STATSIG__;
     const getClient = () => {
-        const root = getRoot();
-        if (!root) return null;
-        return root.firstInstance ||
-            (typeof root.instance === "function" ? root.instance() : null);
+        const root = window.__STATSIG__ || globalThis.__STATSIG__;
+        return root?.firstInstance || (typeof root?.instance === "function" ? root.instance() : null);
     };
 
-    let client = getClient();
-    while (
-        (!client || String(client.loadingStatus || "") !== "Ready") &&
-        Date.now() < deadline
-    ) {
-        await sleep(250);
-        client = getClient();
+    // 只匹配当前窗口的固定界面控件，不返回页面文字、账号或输入内容。
+    const pageState = () => {
+        try {
+            const controls = Array.from(document.querySelectorAll('button,a,[role="button"],h1,h2,[role="heading"]'))
+                .filter(element => {
+                    if (!element.getClientRects().length || element.closest('[hidden],[aria-hidden="true"]')) return false;
+                    if (typeof element.checkVisibility === "function") {
+                        return element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+                    }
+                    const style = getComputedStyle(element);
+                    return style.visibility === "visible" && style.opacity !== "0";
+                });
+            const hasLabel = pattern => controls.some(element =>
+                pattern.test((element.getAttribute('aria-label') || '').trim()) ||
+                pattern.test((element.innerText || '').trim()));
+            if (hasLabel(/^(登录\s*ChatGPT|继续登录)$/)) return { pageState: "signin", pageChinese: true };
+            if (hasLabel(/^(Sign in to ChatGPT|Log in to ChatGPT|Continue to sign in)$/)) return { pageState: "signin", pageChinese: false };
+            if (hasLabel(/^(你从事什么工作[？?]?|欢迎使用 ChatGPT 桌面版|哪一项最能描述你的工作[？?]?)$/)) return { pageState: "onboarding", pageChinese: true };
+            if (hasLabel(/^(What kind of work.*|Welcome to ChatGPT desktop)$/)) return { pageState: "onboarding", pageChinese: false };
+            if (document.querySelector('textarea,[contenteditable="true"]')) {
+                if (hasLabel(/^新聊天$/)) return { pageState: "main", pageChinese: true };
+                if (hasLabel(/^New chat$/)) return { pageState: "main", pageChinese: false };
+            }
+        } catch { /* A changed page layout must not invalidate the cache read. */ }
+        return { pageState: "unknown", pageChinese: null };
+    };
+
+    try {
+        let previousClient = null, previousKey = null, stableSince = 0;
+        let pageDeadline = null;
+        while (Date.now() < deadline) {
+            const client = getClient();
+            if (!client || client.loadingStatus !== "Ready") {
+                previousClient = null;
+                await sleep(250);
+                continue;
+            }
+            const context = client.getContext();
+            const currentCacheKey = String(client.dataAdapter._getCacheKey(context.user));
+            if (client !== previousClient || currentCacheKey !== previousKey) {
+                previousClient = client;
+                previousKey = currentCacheKey;
+                stableSince = Date.now();
+                pageDeadline = null;
+            }
+            if (Date.now() - stableSince < 3000) {
+                await sleep(250);
+                continue;
+            }
+            const raw = localStorage.getItem(currentCacheKey);
+            let cachedEnableI18n = null, cacheValid = false;
+            if (raw !== null) {
+                let wrapper, payload;
+                try {
+                    wrapper = JSON.parse(raw);
+                    payload = typeof wrapper.data === "string" ? JSON.parse(wrapper.data) : wrapper.data;
+                } catch {
+                    return JSON.stringify({ ok: false, error: "当前语言缓存无法解析，无法确认中文设置。" });
+                }
+                cacheValid = wrapper != null && typeof wrapper === "object" &&
+                    Object.prototype.hasOwnProperty.call(wrapper, "source") &&
+                    typeof wrapper.data === "string" && payload?.has_updates === true &&
+                    (wrapper.stableID == null || wrapper.stableID === context.stableID);
+                const layers = payload?.layer_configs;
+                const entry = layers?.[targetLayer] ?? layers?.[targetLayerHash];
+                const value = payload?.response_format === "init-v2"
+                    ? (entry?.v != null ? payload.values?.[String(entry.v)] : null) : entry?.value;
+                cachedEnableI18n = typeof value?.enable_i18n === "boolean" ? value.enable_i18n : null;
+            }
+            const layer = client.getLayer(targetLayer, { disableExposureLog: true });
+            const liveFlag = layer?.get("enable_i18n", null);
+            const liveEnableI18n = typeof liveFlag === "boolean" ? liveFlag : null;
+            const failure = raw === null ? "当前语言缓存缺失" :
+                !cacheValid ? "当前语言缓存未通过配置有效性检查" :
+                cachedEnableI18n !== true ? "当前缓存的目标语言开关未开启" :
+                liveEnableI18n !== true ? "运行中的语言开关未开启" : null;
+            const snapshot = {
+                ok: true, currentCacheKey, currentCacheKeyExists: raw !== null,
+                cacheValid, cachedEnableI18n, liveEnableI18n, failure, verified: failure === null,
+                allCacheKeys: Object.keys(localStorage).filter(key => key.startsWith(cachePrefix)).sort(),
+                htmlLang: String(document.documentElement.lang || ""), statsigStatus: client.loadingStatus,
+                ...pageState()
+            };
+            if (!waitForPage || failure !== null || snapshot.pageChinese === true) return JSON.stringify(snapshot);
+            // 已验证缓存及运行开关，只等待界面渲染，不为此重复写入。
+            pageDeadline ??= Math.min(deadline - 1500, Date.now() + 45000);
+            if (Date.now() >= pageDeadline) return JSON.stringify(snapshot);
+            await sleep(Math.min(1000, pageDeadline - Date.now()));
+        }
+        return JSON.stringify({ ok: false, error: "等待 ChatGPT 配置服务及当前缓存键稳定超时。" });
+    } catch (error) {
+        const kind = ["Error", "TypeError", "SyntaxError", "SecurityError", "RangeError"].includes(error?.name) ? error.name : "未知异常";
+        return JSON.stringify({ ok: false, error: "读取 ChatGPT 当前语言缓存时发生异常：" + kind });
     }
-
-    const htmlLang = String(document.documentElement.lang || "");
-    if (!client) {
-        return JSON.stringify({
-            ok: false,
-            error: "ChatGPT 配置服务未能启动。",
-            currentCacheKey: null,
-            currentCacheKeyExists: false,
-            liveEnableI18n: null,
-            allCacheKeys: [],
-            htmlLang,
-            statsigStatus: null
-        });
-    }
-
-    const statsigStatus = String(client.loadingStatus || "");
-    if (statsigStatus !== "Ready") {
-        return JSON.stringify({
-            ok: false,
-            error: "等待 ChatGPT 配置服务超过 60 秒，尚未就绪。",
-            currentCacheKey: null,
-            currentCacheKeyExists: false,
-            liveEnableI18n: null,
-            allCacheKeys: [],
-            htmlLang,
-            statsigStatus
-        });
-    }
-
-    const context = client.getContext();
-    const currentCacheKey = String(
-        client.dataAdapter._getCacheKey(context.user)
-    );
-    const layer = client.getLayer(targetLayer, {
-        disableExposureLog: true
-    });
-    const allCacheKeys = Object.keys(localStorage)
-        .filter(key => key.startsWith(cachePrefix))
-        .sort();
-
-    return JSON.stringify({
-        ok: true,
-        currentCacheKey,
-        currentCacheKeyExists: localStorage.getItem(currentCacheKey) !== null,
-        liveEnableI18n: layer ? layer.get("enable_i18n", null) : null,
-        allCacheKeys,
-        htmlLang,
-        statsigStatus
-    });
 })()
 '@
     $snapshotExpression = $snapshotExpression.Replace(
         '__READY_TIMEOUT_MS__',
-        [string]([Math]::Min(60000, $TimeoutSeconds * 1000))
-    )
+        [string]([Math]::Min(60000, ($TimeoutSeconds - 1) * 1000))
+    ).Replace('__WAIT_FOR_PAGE__', $(if ($WaitForPage) { 'true' } else { 'false' }))
 
     $rawSnapshot = Invoke-CdpExpression `
         -WebSocketUrl $webSocketUrl `
@@ -1044,194 +988,151 @@ $pageExpression = @'
         });
     }
 
-    const parseCurrentPayload = () => {
-        if (currentCacheValue === null) return null;
-        const wrapper = JSON.parse(currentCacheValue);
-        const dataWasString = typeof wrapper.data === "string";
-        const payload = dataWasString ? JSON.parse(wrapper.data) : wrapper.data;
-        return { wrapper, payload, dataWasString };
+    const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+    const hasOwn = (value, key) => isRecord(value) && Object.prototype.hasOwnProperty.call(value, key);
+    // Match the SDK's V1/V2 layer lookup. A raw name takes precedence over its hash.
+    const layerName = value => value?.layer_configs?.[targetLayer] != null ? targetLayer :
+        value?.layer_configs?.[targetLayerHash] != null ? targetLayerHash : targetLayer;
+    const findCachedI18nValue = value => {
+        const entry = value?.layer_configs?.[layerName(value)];
+        if (entry == null) return null;
+        return value?.response_format === "init-v2" ? value.values?.[entry?.v] : entry?.value;
+    };
+    const validRecord = (record, value) => hasOwn(record, "source") &&
+        typeof record.data === "string" && value?.has_updates === true;
+
+    const patchExistingLayer = value => {
+        const name = layerName(value);
+        const entry = value.layer_configs?.[name];
+        const previous = findCachedI18nValue(value);
+        if (!hasOwn(previous, "enable_i18n") && noBootstrap) return false;
+        value.has_updates = true;
+        if (previous?.enable_i18n === true) return true;
+        // Do not mutate another evaluation sharing a V2 value index.
+        const next = { ...(isRecord(previous) ? previous : {}), enable_i18n: true };
+        if (!hasOwn(next, "locale_source")) next.locale_source = "SYSTEM";
+        value.layer_configs = isRecord(value.layer_configs) ? value.layer_configs : {};
+        if (value.response_format === "init-v2") {
+            value.values = isRecord(value.values) ? value.values : {};
+            const references = [
+                ...Object.values(value.layer_configs),
+                ...Object.values(value.dynamic_configs || {})
+            ].filter(item => item?.v != null).map(item => String(item.v));
+            let index = entry?.v != null ? String(entry.v) : null;
+            if (index === null || !hasOwn(value.values, index) ||
+                    references.filter(reference => reference === index).length > 1) {
+                let free = 0;
+                while (hasOwn(value.values, String(free)) || references.includes(String(free))) free += 1;
+                index = String(free);
+            }
+            value.values[index] = next;
+            value.layer_configs[name] = {
+                ...(isRecord(entry) ? entry : { r: "codex-current-key", s: [], is_device_based: true }),
+                v: index
+            };
+        } else {
+            value.layer_configs[name] = {
+                ...(isRecord(entry) ? entry : {
+                    name: targetLayer, rule_id: "codex-current-key", secondary_exposures: [],
+                    undelegated_secondary_exposures: [], explicit_parameters: [], is_device_based: true
+                }),
+                value: next
+            };
+        }
+        return true;
     };
 
-    let parsed = null;
-    try {
-        parsed = parseCurrentPayload();
+    const minimalPayload = () => ({
+        has_updates: true, response_format: "init-v2", time: Date.now(),
+        feature_gates: {}, dynamic_configs: {}, layer_configs: {}, values: {},
+        param_stores: {}, sdk_flags: {}, exposures: {}
+    });
+    let wrapper = null, payload = null;
+    if (currentCacheValue !== null) {
+        try {
+            const candidate = JSON.parse(currentCacheValue);
+            const candidatePayload = typeof candidate?.data === "string" ? JSON.parse(candidate.data) : candidate?.data;
+            if (isRecord(candidate) && isRecord(candidatePayload)) {
+                wrapper = candidate;
+                payload = candidatePayload;
+            }
+        } catch { /* Recover from an unreadable cache using the current configuration. */ }
     }
-    catch {
-        parsed = null;
-    }
-
-    let wrapper = parsed?.wrapper ?? null;
-    let dataWasString = parsed?.dataWasString ?? true;
-    let payload = parsed?.payload ?? null;
     step = "准备语言配置";
-    let seededFrom = parsed ? "current-cache" : null;
-    if (parsed) source = "已有缓存";
-
+    let seededFrom = payload ? "current-cache" : null;
+    if (payload) source = "已有缓存";
     if (!payload && context.values && context.values.has_updates === true) {
         source = "当前配置";
         payload = JSON.parse(JSON.stringify(context.values));
         seededFrom = "context-values";
     }
-
     if (!payload && !noBootstrap) {
-        payload = {
-            has_updates: true,
-            response_format: "init-v2",
-            time: Date.now(),
-            feature_gates: {},
-            dynamic_configs: {},
-            layer_configs: {},
-            values: {},
-            param_stores: {},
-            sdk_flags: {},
-            exposures: {}
-        };
+        payload = minimalPayload();
         seededFrom = "minimal-bootstrap";
         source = "补建缓存";
     }
-
     if (!payload) {
         return JSON.stringify({
-            ok: false,
-            error: "当前语言缓存不存在，且未启用补建缓存。",
-            currentCacheKey,
-            allCacheKeys,
-            staleCacheKeys,
-            liveEnableI18n
+            ok: false, error: "当前语言缓存不存在，且未启用补建缓存。",
+            currentCacheKey, allCacheKeys, staleCacheKeys, liveEnableI18n
         });
     }
 
-    const hasOwn = (value, key) =>
-        value !== null &&
-        typeof value === "object" &&
-        Object.prototype.hasOwnProperty.call(value, key);
+    const alreadyEnabled = validRecord(wrapper, payload) &&
+        (wrapper.stableID == null || wrapper.stableID === context.stableID) &&
+        findCachedI18nValue(payload)?.enable_i18n === true;
 
-    const patchExistingLayer = targetPayload => {
-        const layerMap = targetPayload?.layer_configs;
-        const values = targetPayload?.values;
-        if (!layerMap || typeof layerMap !== "object") return false;
-
-        for (const [name, metadata] of Object.entries(layerMap)) {
-            if (!metadata || typeof metadata !== "object") continue;
-
-            const isTarget = name === targetLayer || name === targetLayerHash;
-            const candidates = [];
-            if (metadata.v !== undefined && values && typeof values === "object") {
-                candidates.push(values[String(metadata.v)]);
-            }
-            if (metadata.value && typeof metadata.value === "object") {
-                candidates.push(metadata.value);
-            }
-            if (isTarget) candidates.push(metadata);
-
-            for (const candidate of candidates) {
-                if (candidate && hasOwn(candidate, "enable_i18n")) {
-                    candidate.enable_i18n = true;
-                    if (!hasOwn(candidate, "locale_source")) {
-                        candidate.locale_source = "SYSTEM";
-                    }
-                    return true;
-                }
-            }
-        }
-
-        return false;
+    const saveCurrent = () => {
+        step = "序列化配置";
+        wrapper = wrapper || {};
+        wrapper.source = wrapper.source || "Bootstrap";
+        wrapper.data = JSON.stringify(payload);
+        wrapper.receivedAt = Date.now();
+        wrapper.stableID = context.stableID ?? wrapper.stableID ?? null;
+        wrapper.fullUserHash = wrapper.fullUserHash ?? null;
+        const serialized = JSON.stringify(wrapper);
+        length = serialized.length; // UTF-16 code units, not bytes
+        step = "写入当前缓存";
+        localStorage.setItem(currentCacheKey, serialized);
     };
 
-    const insertI18nLayer = targetPayload => {
-        targetPayload.has_updates = true;
-        targetPayload.layer_configs = targetPayload.layer_configs || {};
-
-        if (targetPayload.response_format === "init-v2" || targetPayload.values) {
-            targetPayload.response_format = "init-v2";
-            targetPayload.values = targetPayload.values || {};
-            let index = 0;
-            while (hasOwn(targetPayload.values, String(index))) index += 1;
-            targetPayload.values[String(index)] = {
-                enable_i18n: true,
-                locale_source: "SYSTEM"
-            };
-            targetPayload.layer_configs[targetLayer] = {
-                v: String(index),
-                r: "codex-current-key",
-                s: [],
-                is_device_based: true
-            };
+    if (!alreadyEnabled) {
+        if (!patchExistingLayer(payload)) {
+            return JSON.stringify({
+                ok: false, error: "当前缓存没有语言开关，且未启用补建缓存。",
+                currentCacheKey, allCacheKeys, staleCacheKeys, liveEnableI18n
+            });
         }
-        else {
-            targetPayload.layer_configs[targetLayer] = {
-                enable_i18n: true,
-                locale_source: "SYSTEM"
-            };
-        }
-    };
-
-    const findCachedI18nValue = currentPayload => {
-        const layerMap = currentPayload?.layer_configs;
-        const values = currentPayload?.values;
-        if (!layerMap || typeof layerMap !== "object") return null;
-
-        for (const metadata of Object.values(layerMap)) {
-            if (!metadata || typeof metadata !== "object") continue;
-
-            const candidates = [];
-            if (metadata.v !== undefined && values && typeof values === "object") {
-                candidates.push(values[String(metadata.v)]);
-            }
-            if (metadata.value && typeof metadata.value === "object") {
-                candidates.push(metadata.value);
-            }
-            candidates.push(metadata);
-
-            for (const candidate of candidates) {
-                if (
-                    candidate &&
-                    hasOwn(candidate, "enable_i18n")
-                ) {
-                    return candidate;
-                }
+        try {
+            saveCurrent();
+        } catch (error) {
+            // Storage.setItem is atomic. Only an originally empty slot can safely fall back.
+            if (error?.name !== "QuotaExceededError" || currentCacheValue !== null ||
+                    seededFrom !== "context-values" || noBootstrap) throw error;
+            const firstLength = length;
+            wrapper = null;
+            payload = minimalPayload();
+            seededFrom = "minimal-bootstrap";
+            source = "补建缓存";
+            patchExistingLayer(payload);
+            try {
+                saveCurrent();
+            } catch {
+                // Keep the original quota failure and its diagnostics if the fallback also fails.
+                source = "当前配置";
+                length = firstLength;
+                step = "写入当前缓存";
+                throw error;
             }
         }
-
-        return null;
-    };
-
-    let layerPatched = patchExistingLayer(payload);
-    if (!layerPatched && !noBootstrap) {
-        insertI18nLayer(payload);
-        layerPatched = true;
     }
-
-    if (!layerPatched) {
-        return JSON.stringify({
-            ok: false,
-            error: "当前缓存没有语言开关，且未启用补建缓存。",
-            currentCacheKey,
-            allCacheKeys,
-            staleCacheKeys,
-            liveEnableI18n
-        });
-    }
-
-    step = "序列化配置";
-    wrapper = wrapper || {};
-    wrapper.source = wrapper.source || "Bootstrap";
-    wrapper.data = dataWasString ? JSON.stringify(payload) : payload;
-    wrapper.receivedAt = Date.now();
-    wrapper.stableID = context.stableID ?? wrapper.stableID ?? null;
-    wrapper.fullUserHash = wrapper.fullUserHash ?? null;
-
-    const serialized = JSON.stringify(wrapper);
-    length = serialized.length; // UTF-16 code units, not bytes
-    step = "写入当前缓存";
-    localStorage.setItem(currentCacheKey, serialized);
 
     step = "回读当前缓存";
     const savedWrapper = JSON.parse(localStorage.getItem(currentCacheKey));
-    const savedPayload = typeof savedWrapper.data === "string"
-        ? JSON.parse(savedWrapper.data)
-        : savedWrapper.data;
-    const savedValue = findCachedI18nValue(savedPayload);
+    const savedPayload = typeof savedWrapper?.data === "string" ? JSON.parse(savedWrapper.data) : null;
+    const savedValue = validRecord(savedWrapper, savedPayload) &&
+        (savedWrapper.stableID == null || savedWrapper.stableID === context.stableID)
+        ? findCachedI18nValue(savedPayload) : null;
 
     step = "检查旧缓存";
     const staleCacheResults = [];
@@ -1250,34 +1151,23 @@ $pageExpression = @'
                 }
 
                 const staleWrapper = JSON.parse(staleRaw);
-                const staleDataWasString = typeof staleWrapper.data === "string";
-                const stalePayload = staleDataWasString
-                    ? JSON.parse(staleWrapper.data)
-                    : staleWrapper.data;
-                const beforeValue = findCachedI18nValue(stalePayload);
-                const wasTrue = beforeValue?.enable_i18n === true;
-
-                let stalePatched = patchExistingLayer(stalePayload);
-                let status = wasTrue ? "already-true" : "patched";
-
-                if (!stalePatched && !noBootstrap) {
-                    insertI18nLayer(stalePayload);
-                    stalePatched = true;
-                    status = "layer-inserted";
-                }
-
-                if (!stalePatched) {
-                    staleCacheResults.push({
-                        key: staleKey,
-                        status: "layer-missing-bootstrap-disabled"
-                    });
+                const stalePayload = typeof staleWrapper?.data === "string"
+                    ? JSON.parse(staleWrapper.data) : staleWrapper?.data;
+                if (!isRecord(staleWrapper) || !isRecord(stalePayload)) {
+                    staleCacheResults.push({ key: staleKey, status: "invalid" });
                     continue;
                 }
-
-                if (!wasTrue || status === "layer-inserted") {
-                    staleWrapper.data = staleDataWasString
-                        ? JSON.stringify(stalePayload)
-                        : stalePayload;
+                const beforeValue = findCachedI18nValue(stalePayload);
+                const wasTrue = beforeValue?.enable_i18n === true;
+                let status = "already-true";
+                if (!wasTrue || !validRecord(staleWrapper, stalePayload)) {
+                    if (!patchExistingLayer(stalePayload)) {
+                        staleCacheResults.push({ key: staleKey, status: "layer-missing-bootstrap-disabled" });
+                        continue;
+                    }
+                    status = beforeValue == null ? "layer-inserted" : "patched";
+                    staleWrapper.source = staleWrapper.source || "Bootstrap";
+                    staleWrapper.data = JSON.stringify(stalePayload);
                     staleWrapper.receivedAt = Date.now();
                     localStorage.setItem(staleKey, JSON.stringify(staleWrapper));
                     staleCachesModified += 1;
@@ -1294,7 +1184,7 @@ $pageExpression = @'
                 staleCacheResults.push({
                     key: staleKey,
                     status: "error",
-                    error: String(error)
+                    error: error?.name === "QuotaExceededError" ? "QuotaExceededError" : "旧缓存更新失败"
                 });
             }
         }
@@ -1314,6 +1204,7 @@ $pageExpression = @'
         currentCacheKey,
         currentCacheKeyExists: currentCacheValue !== null,
         seededFrom,
+        currentCacheWritten: !alreadyEnabled,
         liveEnableI18n,
         cachedEnableI18n: savedValue?.enable_i18n ?? null,
         cachedLocaleSource: savedValue?.locale_source ?? null,
@@ -1350,150 +1241,114 @@ $effectiveExpression = $pageExpression.Replace(
     [string]([Math]::Min(60000, $TimeoutSeconds * 1000))
 )
 
+function Write-CodexLanguageCache {
+    param([int]$DebugPort, [int]$TimeoutSeconds, [string]$Expression)
+    Write-Host '正在连接 ChatGPT 页面……'
+    $target = Wait-CdpTarget -DebugPort $DebugPort -WaitSeconds $TimeoutSeconds
+    Write-Host '正在等待 ChatGPT 配置服务加载……'
+    $rawResult = Invoke-CdpExpression `
+        -WebSocketUrl (Get-WebSocketUrl -Target $target) `
+        -Expression $Expression `
+        -Stage '正在等待 ChatGPT 配置服务加载' `
+        -WaitSeconds $TimeoutSeconds
+    $cleanResult = @($rawResult) | Where-Object { $_ -is [string] } | Select-Object -Last 1
+    if ([string]::IsNullOrWhiteSpace($cleanResult)) {
+        throw 'ChatGPT 页面未返回有效结果。'
+    }
+    $result = $cleanResult | ConvertFrom-Json
+    if ($result.PSObject.Properties['seededFrom']) {
+        $sourceLabel = switch ($result.seededFrom) {
+            'current-cache' { '已有缓存' }
+            'context-values' { '当前配置' }
+            'minimal-bootstrap' { '补建缓存' }
+            default { '当前缓存' }
+        }
+        Write-Host "缓存来源：$sourceLabel"
+    }
+    if (-not $result.ok) {
+        if ($result.PSObject.Properties['error']) { throw [string]$result.error }
+        throw '语言缓存写入失败。'
+    }
+    if (-not $InspectOnly) {
+        if ($result.currentCacheWritten) { Write-Host '语言缓存已写入。' }
+        else { Write-Host '当前语言缓存已开启，无需重复写入。' }
+        if ($result.patchAllExisting) {
+            Write-Host "已同步 $($result.staleCacheModifiedCount) 项旧缓存。"
+        } else {
+            Write-Host '已保留其他旧缓存。'
+        }
+    }
+    return $result
+}
+
+function Confirm-CodexLanguagePersistence {
+    param([int]$DebugPort, [int]$TimeoutSeconds, [string]$Expression, $InitialResult)
+    $result = $InitialResult
+    $failedChecks = @{}
+    for ($round = 1; $round -le 3; $round++) {
+        Write-Host '正在刷新页面，检查当前语言缓存……'
+        $before = Confirm-CurrentCacheAfterReload -DebugPort $DebugPort -TimeoutSeconds $TimeoutSeconds
+        if (-not $before.ok) { throw [string]$before.error }
+        if ($before.verified) { Write-Host '刷新检查通过，当前语言开关已开启。' }
+        else { Write-Host "刷新检查：$($before.failure)，将在完整重开后复核。" }
+        Assert-CodexStorageHealthy
+
+        $restartPort = if ($DiagnoseAfterRestart -and $DiagnosticPort -gt 0) {
+            if ($DiagnosticPort -eq $DebugPort) { throw '诊断端口必须与初始调试端口不同。' }
+            $DiagnosticPort
+        } else { Find-FreePort -ExcludePort @($DebugPort) }
+        Write-Host '正在保存语言缓存并关闭 ChatGPT……'
+        Save-CodexStorage
+        Stop-CodexRuntimeProcesses
+        Write-Host "正在进行第 $round/3 轮完整重开检查……"
+        Start-CodexWithDebugPort -DebugPort $restartPort
+        $DebugPort = $restartPort
+        $latest = Get-CurrentCacheSnapshot -DebugPort $DebugPort -TimeoutSeconds $TimeoutSeconds `
+            -Stage '正在核对重开后的语言缓存和界面' -WaitForPage
+        if (-not $latest.ok) { throw [string]$latest.error }
+        Assert-CodexStorageHealthy
+        Write-Host ('重开后的缓存键：' + $(if ($latest.currentCacheKey -eq $result.currentCacheKey) { '一致' } else { '已变化' }))
+
+        if ($latest.verified) {
+            Write-Host '完整重开检查通过，当前缓存和运行中的中文开关均已确认。'
+            if ($latest.pageState -eq 'signin') {
+                Write-Host '本次验证范围为登录页。请先完成接入，再运行一次中文化。' -ForegroundColor Yellow
+            }
+            if ($latest.pageChinese -ne $true) {
+                Write-Host '中文开关已确认，界面语言尚待确认。' -ForegroundColor Yellow
+            }
+            if ($DiagnoseAfterRestart) {
+                Write-Host "诊断窗口保持打开，本机诊断端口：$DebugPort。" -ForegroundColor Yellow
+            } else {
+                Write-Host '正在保存语言缓存并关闭 ChatGPT……'
+                Save-CodexStorage
+                Stop-CodexRuntimeProcesses
+                Assert-CodexStorageHealthy
+            }
+            return
+        }
+
+        Write-Host "第 $round/3 轮重开检查：$($latest.failure)。" -ForegroundColor Yellow
+        $failureKey = "$($latest.currentCacheKey)|$($latest.failure)"
+        if ($round -eq 3 -or $failedChecks.ContainsKey($failureKey) -or $DiagnoseAfterRestart) {
+            throw "完整重开后未能确认中文设置：$($latest.failure)。"
+        }
+        $failedChecks[$failureKey] = $true
+        Write-Host '正在为实际生效的缓存键补写语言设置……'
+        $result = Write-CodexLanguageCache -DebugPort $DebugPort -TimeoutSeconds $TimeoutSeconds -Expression $Expression
+    }
+}
+
 $debugPort = Resolve-DebugPort
-Write-Host "正在连接 ChatGPT 页面……"
-$target = Wait-CdpTarget -DebugPort $debugPort -WaitSeconds $TimeoutSeconds
-Write-Host '正在等待 ChatGPT 配置服务加载……'
-$webSocketUrl = Get-WebSocketUrl -Target $target
-$rawResult = Invoke-CdpExpression `
-    -WebSocketUrl $webSocketUrl `
-    -Expression $effectiveExpression `
-    -Stage '正在等待 ChatGPT 配置服务加载' `
-    -WaitSeconds $TimeoutSeconds
-
-$cleanResult = @($rawResult) |
-    Where-Object { $_ -is [string] } |
-    Select-Object -Last 1
-
-if ([string]::IsNullOrWhiteSpace($cleanResult)) {
-    throw 'ChatGPT 页面未返回有效结果。'
-}
-
-$result = $cleanResult | ConvertFrom-Json
-# UseGoodAI：只显示简短中文，不向用户输出上游英文诊断表。
-if ($result.PSObject.Properties['seededFrom']) {
-    $sourceLabel = switch ($result.seededFrom) {
-        'current-cache' { '已有缓存' }
-        'context-values' { '当前配置' }
-        'minimal-bootstrap' { '补建缓存' }
-        default { '当前缓存' }
-    }
-    Write-Host "缓存来源：$sourceLabel"
-}
-
-if (-not $result.ok) {
-    $errorProperty = $result.PSObject.Properties['error']
-    if ($null -ne $errorProperty) {
-        throw [string]$errorProperty.Value
-    }
-    throw '语言缓存写入失败。'
-}
-
+$result = Write-CodexLanguageCache -DebugPort $debugPort -TimeoutSeconds $TimeoutSeconds -Expression $effectiveExpression
 if ($InspectOnly) {
     Write-Host '检查完成，未修改缓存。'
     return
 }
-
-Write-Host ''
-Write-Host "语言缓存已写入。"
-
-if ($result.patchAllExisting) {
-    Write-Host "已同步 $($result.staleCacheModifiedCount) 项旧缓存。"
-}
-else {
-    Write-Host "已保留其他旧缓存。"
-}
-
 if ($RestartAfterSuccess -or $DiagnoseAfterRestart) {
-    Write-Host "正在刷新页面，检查语言缓存……"
-    $persistence = Confirm-CurrentCacheAfterReload `
-        -DebugPort $debugPort `
-        -CurrentCacheKey $result.currentCacheKey `
-        -TimeoutSeconds $TimeoutSeconds
-    Write-Host "刷新检查通过，语言缓存已保留。"
-
-    for ($check = 1; $check -le 2; $check++) {
-        Write-Host (
-            "正在等待第 $check/2 次复查（3 秒）……"
-        )
-        Start-Sleep -Seconds 3
-
-        Write-Host "第 $check/2 次复查：正在读取语言缓存……"
-        $beforeRestart = Get-CurrentCacheSnapshot `
-            -DebugPort $debugPort `
-            -TimeoutSeconds $TimeoutSeconds `
-            -Stage "第 $check/2 次复查：正在等待 ChatGPT 加载"
-
-        if (-not $beforeRestart.ok) { throw "第 $check/2 次复查未完成，ChatGPT 配置服务尚未就绪。" }
-        if (-not $beforeRestart.currentCacheKeyExists) { throw "第 $check/2 次复查未找到语言缓存。" }
-        Write-Host "第 $check/2 次复查通过，语言缓存已保留。" -ForegroundColor Cyan
-    }
-
-    Assert-CodexStorageHealthy
-
-    if ($DiagnoseAfterRestart) {
-        if ($DiagnosticPort -gt 0) {
-            if ($DiagnosticPort -eq $debugPort) {
-                throw '诊断端口必须与初始调试端口不同。'
-            }
-            $restartPort = $DiagnosticPort
-        }
-        else {
-            $restartPort = Find-FreePort -ExcludePort @($debugPort)
-        }
-
-        Write-Host (
-            "正在关闭初始调试实例，并使用诊断端口 $restartPort 重新打开 ChatGPT……"
-        )
-        Stop-CodexRuntimeProcesses
-        Start-CodexWithDebugPort -DebugPort $restartPort
-
-        $latest = Get-CurrentCacheSnapshot `
-            -DebugPort $restartPort `
-            -TimeoutSeconds $TimeoutSeconds
-
-        Write-Host ''
-        Write-Host '========== ChatGPT 重开状态 ==========' -ForegroundColor Cyan
-        Write-Host ('语言缓存：' + $(if ($latest.currentCacheKeyExists) { '已保留' } else { '未找到' }))
-        Write-Host "本机诊断端口：$restartPort"
-        Write-Host (
-            '缓存检查：' + $(if ($latest.currentCacheKey -eq $result.currentCacheKey) { '一致' } else { '已变化' })
-        )
-
-        if ($latest.ok -ne $true) {
-            $errorProperty = $latest.PSObject.Properties['error']
-            if ($null -ne $errorProperty -and -not [string]::IsNullOrWhiteSpace(
-                [string]$errorProperty.Value
-            )) {
-                throw [string]$errorProperty.Value
-            }
-            throw 'ChatGPT 重开后尚未就绪。'
-        }
-
-        if (
-            $latest.currentCacheKeyExists -ne $true -or
-            $latest.liveEnableI18n -ne $true
-        ) {
-            Write-Host (
-                '诊断窗口保持打开，供查看界面。'
-            ) -ForegroundColor Yellow
-            throw (
-                'ChatGPT 重开后未能加载语言缓存。'
-            )
-        }
-
-        Write-Host '诊断窗口保持打开，供查看界面。' `
-            -ForegroundColor Yellow
-    }
-    else {
-        # UseGoodAI：取消自动重启。先结束页面进程让缓存落盘，再关闭调试实例。
-        Write-Host '正在保存语言缓存……'
-        Save-CodexStorage
-        Write-Host '正在关闭 ChatGPT……'
-        Stop-CodexRuntimeProcesses
-    }
-}
-else {
+    Confirm-CodexLanguagePersistence -DebugPort $debugPort -TimeoutSeconds $TimeoutSeconds `
+        -Expression $effectiveExpression -InitialResult $result
+} else {
     Write-Host '请完全退出 ChatGPT，再重新打开以加载语言缓存。'
 }
 }
@@ -1527,7 +1382,7 @@ try {
         Write-Host '已跳过自动重启，请手动完全退出并重新打开 ChatGPT。' -ForegroundColor Yellow
     }
     else {
-        Write-Host '[成功] 中文缓存已经写入，ChatGPT 已关闭。' -ForegroundColor Green
+        Write-Host '[成功] 当前状态的中文缓存已通过完整重开验证，ChatGPT 已关闭。' -ForegroundColor Green
         Write-Host '请重新打开 ChatGPT，检查界面是否显示中文。' -ForegroundColor Green
     }
 }
