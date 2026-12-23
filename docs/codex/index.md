@@ -8,9 +8,31 @@ Codex 是 OpenAI 的编程助手，能读代码、改文件、运行命令。第
 
 ## 安装 Codex
 
-Windows 打开 [ChatGPT 下载页](https://chatgpt.com/download/)，选择 Windows，在 Microsoft Store 安装。打开 ChatGPT，在左上角切换到 **ChatGPT Codex**。
+<!-- 2026-12-23 文档版本 0.1.79，Windows 安装改为微软商店优先，补充官网和 QQ 群下载。 -->
 
-需要在终端里使用 Codex CLI 时，再运行：
+Codex 在 **ChatGPT** 桌面应用里，装好 ChatGPT 就能用 Codex。
+
+### 方法一：微软商店安装（推荐）
+
+点击 <a href="ms-windows-store://pdp/?productid=9PLM9XGG6VKS"><strong>打开微软商店的 ChatGPT 页面</strong></a>，浏览器询问时点 **打开**，然后在商店里点 **获取** 或 **安装**。
+
+点击后没有弹出商店，就从开始菜单打开：
+
+1. 按键盘上的 `Win` 键，或点任务栏的 **开始** 按钮。
+2. 直接输入 `Microsoft Store`，点搜索结果左上角第一个。
+3. 在商店顶部搜索 `ChatGPT`，选择发行者为 **OpenAI** 的那个，点 **获取** 或 **安装**。
+
+### 方法二：官网下载
+
+打开 [ChatGPT 官网下载页](https://chatgpt.com/download/)，选择 Windows。网页打不开时，用方法一或方法三。
+
+### 方法三：QQ 群下载
+
+加入 QQ 群 <span style="color: #d93025;"><strong>1020015031</strong></span>，在群文件里下载安装包，下载后双击安装。
+
+### 在终端里使用 Codex CLI
+
+只用桌面应用时跳过这一步。需要在终端里使用时运行：
 
 ::: code-group
 
