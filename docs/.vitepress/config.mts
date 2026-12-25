@@ -71,6 +71,7 @@ const siteConfig = withSidebar(config, {
     'desktop.md',
     'domestic',
     'kimi-code.md',
+    'deepseek-harness.md',
     'qwen-code.md',
     'workbuddy.md',
     'trae.md',
