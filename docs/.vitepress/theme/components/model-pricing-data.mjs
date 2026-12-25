@@ -255,7 +255,7 @@ export const TEXT_GROUPS = [
 export const VIDEO_GROUP = {
   id: 'video',
   name: '专门画图分组（视频）',
-  description: '更新于 2026-12-16。先按是否上传参考视频选价，再看分辨率和时长。示例折扣只适用于标明的画幅和时长。',
+  description: '更新于 2026-12-25。先按是否上传参考视频选价，再看分辨率和时长。示例折扣只适用于标明的画幅和时长。',
 }
 
 export const VIDEO_MODELS = [
@@ -679,6 +679,29 @@ export const VIDEO_MODELS = [
         "label": "60 秒",
         "cny": 4.7385,
         "official": {"amount": 19.8, "discount": 2.4}
+      }
+    ]
+  },
+  {
+    "id": "muse-video-2.0",
+    "description": "混合图片、视频、音频参考，可只给尾帧，也能续写上一段视频。",
+    "billing": "second",
+    "images": "最多 20 张（含首帧、尾帧）",
+    "videos": "最多 5 段",
+    "audios": "最多 5 段",
+    "duration": "4–30 秒",
+    "materialNote": "素材合计最多 26 份，带参考视频时最多 31 份",
+    "hideOfficial": true,
+    "prices": [
+      {
+        "label": "720p",
+        "cny": 0.16
+      }
+    ],
+    "referencePrices": [
+      {
+        "label": "720p",
+        "cny": 0.16
       }
     ]
   }
@@ -1209,6 +1232,16 @@ export const IMAGE_MODELS = [
     route: '/v1/images/generations · /v1/images/edits',
     spec: '文生图 1K / 2K / 4K；修图不传尺寸',
     groupCnyPerImage: 0.10,
+  },
+  // Muse Image 2.0（2026-12-25，文档 0.1.81）：各尺寸同价，主站组 8 已准入。
+  {
+    id: 'muse-image-2.0',
+    name: 'Muse Image 2.0',
+    description: '文生图、多张参考图编辑，支持自动尺寸和指定画幅',
+    route: '/v1/images/generations/async · /v1/images/edits/async',
+    spec: '自动尺寸 / 指定画幅',
+    priceNote: '各尺寸同价',
+    groupCnyPerImage: 0.15,
   },
   // Nano Banana 价目（2026-12-18，文档 0.1.71）：原生异步入口，香蕉三四档同价。
   {

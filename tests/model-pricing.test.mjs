@@ -1090,7 +1090,15 @@ test('places GPT Image 2.6 first with the same prices as GPT Image 2.5', () => {
 
 test('does not expose the inactive Adobe image model', () => {
   assert.ok(!IMAGE_MODELS.some((model) => model.id === 'gpt-image-2-adobe'))
-  assert.equal(IMAGE_MODELS.length, 11)
+  assert.equal(IMAGE_MODELS.length, 12)
+})
+
+test('publishes Muse Image 2.0 at one RMB price for every size', () => {
+  const muse = IMAGE_MODELS.find((model) => model.id === 'muse-image-2.0')
+  assert.ok(muse)
+  assert.equal(calculateImagePriceCny(muse.groupCnyPerImage), 0.15)
+  assert.equal(muse.priceNote, '各尺寸同价')
+  assert.equal(muse.sizePricesCny, undefined)
 })
 
 test('removes nonexistent GPT Image size aliases and the YS model from the pricing page', () => {
@@ -1213,10 +1221,11 @@ test('video sale prices match the in-sale price table and corrected Pro specific
     ['minimax-h3(9图3视频3音频/5-15秒/768P/按秒)', 'second', [['768p', 0.48, [0.5, 9.6]]], [['768p', 0.48, '含参考', [5, 5, '', 2.4, 5, 4.8]]]],
     ['grok-imagine-video-1.5', 'second', [['480p', 0.144, [0.534, 2.7]], ['720p', 0.192, [0.934, 2.1]], ['1080p', 0.3, [1.668, 1.8]]], []],
     ['muse-video', 'item', [['10 秒', 1.404, [3.3, 4.3]], ['20 秒', 2.28, [6.6, 3.5]], ['30 秒', 2.6325, [9.9, 2.7]], ['40 秒', 3.3345, [13.2, 2.5]], ['50 秒', 4.0365, [16.5, 2.4]], ['60 秒', 4.7385, [19.8, 2.4]]], []],
+    ['muse-video-2.0', 'second', [['720p', 0.16, null]], [['720p', 0.16, '含参考', null]]],
   ]
   function comparable(price, billing) {
     const o = price.official
-    if (o === null) return null
+    if (o == null) return null
     if (o.unavailable) return '无可比'
     if (!o.outputSeconds) return [o.amount, o.discount]
     return [o.outputSeconds, o.referenceSeconds ?? 0, o.aspectRatio ?? '',
@@ -1230,8 +1239,10 @@ test('video sale prices match the in-sale price table and corrected Pro specific
     ]),
     expected,
   )
-  assert.equal(VIDEO_MODELS.flatMap((model) => model.prices).length, 34)
-  assert.equal(VIDEO_MODELS.flatMap((model) => model.referencePrices ?? []).length, 12)
+  assert.equal(VIDEO_MODELS.flatMap((model) => model.prices).length, 35)
+  assert.equal(VIDEO_MODELS.flatMap((model) => model.referencePrices ?? []).length, 13)
+  // Muse Video 2.0 按用户要求只展示本站售价，不放官方对照。
+  assert.deepEqual(VIDEO_MODELS.filter((model) => model.hideOfficial).map((model) => model.id), ['muse-video-2.0'])
   for (const model of VIDEO_MODELS) {
     for (const field of ['images', 'videos', 'audios', 'duration', 'description']) assert.ok(model[field], model.id + ' ' + field)
     assert.equal(Boolean(model.referencePrices), model.videos !== '不支持', model.id)

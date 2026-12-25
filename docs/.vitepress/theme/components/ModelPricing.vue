@@ -571,7 +571,8 @@ const PRICE_FIELDS = [
                         </span>
                         <span v-if="side" class="video-reference-rate">参考视频不另收费</span>
                       </template>
-                      <span v-if="!price.official" class="video-official">暂无官方资料</span>
+                      <template v-if="model.hideOfficial"></template>
+                      <span v-else-if="!price.official" class="video-official">暂无官方资料</span>
                       <span v-else-if="price.official.unavailable" class="video-official">无可比官价，暂无同条件公开价</span>
                       <div v-else-if="price.official.outputSeconds" class="video-example">
                         <span class="video-example-condition">

@@ -744,7 +744,7 @@ test('video category renders sale prices, official discounts and reference limit
     // iframe 内嵌时主站链接会被浏览器拦截，视频分类不得再跳主站。
     assert.doesNotMatch(html, /api\.usegoodai\.com|my-videos|video-catalog/)
     assert.doesNotMatch(html.replace('低成本视频创作', ''), /成本|采购|NaN|undefined/)
-    assert.equal((html.match(/class="video-price-line"/g) ?? []).length, 46)
+    assert.equal((html.match(/class="video-price-line"/g) ?? []).length, 48)
     assert.equal((html.match(/class="video-example"/g) ?? []).length, 30)
     assert.equal((html.match(/官方 ¥/g) ?? []).length, 16)
     assert.equal((html.match(/参考 5 秒/g) ?? []).length, 12)
@@ -759,7 +759,7 @@ test('video category renders sale prices, official discounts and reference limit
     const rowFor = (id) => rows.find((row) => row.includes(`class="video-model-id">${id}<`))
     for (const model of VIDEO_MODELS) assert.ok(rowFor(model.id), model.id)
 
-    assert.equal(rows.length, 15)
+    assert.equal(rows.length, 16)
     for (const note of ['多素材联合创作', '长视频更划算', '短视频创作', '一次直出最长45秒', '低成本视频创作']) {
       assert.equal(rows.filter((row) => row.includes(note)).length, 1, note)
     }
@@ -788,6 +788,12 @@ test('video category renders sale prices, official discounts and reference limit
     const perItem = rowFor('seedance2.0-fast(9图/无视频/5-15秒/480P-720P/按次)')
     assert.match(perItem, /¥3\.348.*15 秒示例.*本站 ¥3\.348\/条.*官价约 ¥5\.57\/条.*¥7\.20.*官价约 ¥11\.99\/条.*6折/s)
     assert.match(rowFor('vidu-q4(15图/无视频/5-10秒/720P-1080P/按次)'), /¥2\.375/)
+    const muse2 = rowFor('muse-video-2.0')
+    assert.match(muse2, /无视频参考.*720p.*¥0\.16<\/strong><span class="price-unit">\/ 秒.*有视频参考.*¥0\.16<\/strong>.*参考视频不另收费/s)
+    assert.match(muse2, /data-label="参考图">最多 20 张（含首帧、尾帧）</)
+    assert.match(muse2, /data-label="时长">4–30 秒</)
+    assert.match(muse2, /素材合计最多 26 份，带参考视频时最多 31 份/)
+    assert.doesNotMatch(muse2, /官方|官价|折</)
     const h3 = rowFor('minimax-h3(9图3视频3音频/5-15秒/768P/按秒)')
     assert.match(h3, /¥0\.48.*参考视频不另收费/s)
     assert.match(h3, /官方 ¥0\.50\/秒.*9\.6折.*参考 5 秒.*本站 ¥2\.40\/条.*官价约 ¥5\.00\/条.*4\.8折/s)
@@ -837,6 +843,12 @@ test('video category renders sale prices, official discounts and reference limit
     assert.doesNotMatch(imageHtml, /复制 gpt-image-2-adobe/)
     assert.match(imageHtml, /muse-tts：0\.138 元\/次/)
     assert.match(grokRow, /¥0\.10/)
+    const museImageRow = [...imageHtml.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)]
+      .map(([row]) => row)
+      .find((row) => row.includes('复制 muse-image-2.0'))
+    assert.ok(museImageRow, 'renders Muse Image 2.0')
+    assert.match(museImageRow, /¥0\.15/)
+    assert.match(museImageRow, /各尺寸同价/)
     assert.doesNotMatch(imageHtml, /复制 grok-imagine-image"|复制 grok-imagine-image-quality"/)
     assert.doesNotMatch(imageHtml, /video-catalog-entry|NaN/)
   } finally {
