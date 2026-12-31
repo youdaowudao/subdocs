@@ -23,6 +23,8 @@
 /clients/claude-code-desktop.html /claude/desktop 301
 /clients/cc-switch /claude/claude-code 301
 /clients/cc-switch.html /claude/claude-code 301
+/clients/gemini-cli /clients/antigravity 301
+/clients/gemini-cli.html /clients/antigravity 301
 /kimi-code /domestic/kimi-code 301
 /kimi-code.html /domestic/kimi-code 301
 /hy4 /domestic/workbuddy 301

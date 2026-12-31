@@ -80,7 +80,6 @@ const siteConfig = withSidebar(config, {
     'antigravity.md',
     'vscode.md',
     'jetbrains.md',
-    'gemini-cli.md',
     'open-webui.md',
     'librechat.md',
     'openclaw.md',

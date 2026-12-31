@@ -5,7 +5,7 @@ sidebarTitle: Antigravity 接入
 
 # Antigravity 接入
 
-Antigravity（反重力）是 Google 的 AI 编程助手，能写代码、改文件、跑命令。接入后，**App 桌面版**和 **CLI 终端版**（命令 `agy`）都用本站的 Gemini 模型。Windows 会更新当前用户的网关变量，Mac 和 Linux 会写入 `~/.gemini/config/config.json`。本文不适用于 Antigravity IDE 和 Gemini CLI。
+Antigravity（反重力）是 Google 的 AI 编程助手，能写代码、改文件、跑命令。接入后，**App 桌面版**和 **CLI 终端版**（命令 `agy`）都用本站的 Gemini 模型。Windows 会更新当前用户的网关变量，Mac 和 Linux 会写入 `~/.gemini/config/config.json`。本文不适用于 Antigravity IDE。
 
 <a id="_2-安装-antigravity"></a>
 

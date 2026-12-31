@@ -4,7 +4,7 @@ sidebarTitle: 其他工具
 
 # 其他工具接入
 
-本目录是 Antigravity、VS Code、JetBrains、Gemini CLI、Open WebUI、LibreChat、OpenClaw、Hermes 的接入教程。Codex、Claude 和国产工具各有目录：[Codex](/codex/)、[Claude](/claude/)、[国产工具](/domestic/)。
+本目录是 Antigravity、VS Code、JetBrains、Open WebUI、LibreChat、OpenClaw、Hermes 的接入教程。Codex、Claude 和国产工具各有目录：[Codex](/codex/)、[Claude](/claude/)、[国产工具](/domestic/)。
 
 ## 模型怎么填
 
@@ -35,6 +35,5 @@ Codex（Responses 配置）、Claude Code / Desktop（原生 Anthropic 配置）
 | VS Code | [VS Code](/clients/vscode) | IDE 内的 AI 设置 |
 | JetBrains IDE | [JetBrains](/clients/jetbrains) | 进入页面按目标选择 |
 | 自部署聊天面板（需要 Docker） | [Open WebUI](/clients/open-webui) / [LibreChat](/clients/librechat) | 管理后台或项目配置文件 |
-| 终端编程 Agent（Gemini 模型） | [Gemini CLI](/clients/gemini-cli) | `.gemini/.env` |
 | Agent / Gateway | [OpenClaw](/clients/openclaw) / [Hermes](/clients/hermes) | Gateway 配置或终端向导 |
 | 图片创作 | [安装生图工具](/image-video-group-image) / [无限画布](/images/infinite-canvas) | 生图工具或画布设置 |
